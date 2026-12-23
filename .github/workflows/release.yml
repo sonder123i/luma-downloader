@@ -110,6 +110,7 @@ jobs:
           CHANNEL: ${{ steps.target.outputs.channel }}
           SIGN_KEY: ${{ secrets.LUMA_UPDATE_SIGNING_KEY_PEM }}
           GITEE_OWNER: ${{ vars.GITEE_REPO_OWNER }}
+          MIRROR_BASE: ${{ vars.LUMA_MIRROR_BASE_URL }}
         run: |
           if (-not $env:SIGN_KEY) {
             Write-Output "LUMA_UPDATE_SIGNING_KEY_PEM not configured; skipping signed manifest."
@@ -119,6 +120,8 @@ jobs:
           $keyFile = Join-Path $env:RUNNER_TEMP "luma-sign.pem"
           try {
             $env:SIGN_KEY | Set-Content -LiteralPath $keyFile -Encoding ascii
+            $setupPath = (Resolve-Path -LiteralPath "build\release\Luma-Setup.exe").Path
+            $setupSize = (Get-Item -LiteralPath $setupPath).Length
             $ghUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/Luma-Setup.exe"
             $argsList = @(
               "scripts\make_update_manifest.py",
@@ -130,9 +133,19 @@ jobs:
               "--mirror", "github=GitHub Release=$ghUrl",
               "--out", "build\release\$env:CHANNEL.json"
             )
+            if ($env:MIRROR_BASE) {
+              $baseTrim = $env:MIRROR_BASE.TrimEnd('/')
+              $cdnUrl = "$baseTrim/$env:TAG/Luma-Setup.exe"
+              $argsList += @("--mirror", "cdn=国内镜像=$cdnUrl")
+            }
             if ($env:GITEE_OWNER) {
-              $geUrl = "https://gitee.com/$env:GITEE_OWNER/luma-downloader/releases/download/$env:TAG/Luma-Setup.exe"
-              $argsList += @("--mirror", "gitee=Gitee 镜像=$geUrl")
+              # Gitee community Release attachment cap is 100 MiB per file.
+              if ($setupSize -le 104857600) {
+                $geUrl = "https://gitee.com/$env:GITEE_OWNER/luma-downloader/releases/download/$env:TAG/Luma-Setup.exe"
+                $argsList += @("--mirror", "gitee=Gitee 镜像=$geUrl")
+              } else {
+                Write-Warning "Luma-Setup.exe is $setupSize bytes (>100 MiB Gitee Release limit); skipping Gitee mirror URL. Configure LUMA_MIRROR_BASE_URL (e.g. Cloudflare R2) instead."
+              }
             }
             .\.venv\Scripts\python.exe @argsList
             "signed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8

@@ -453,7 +453,12 @@ Window {
                         paletteTokens: tokens
                         visible: Boolean(ctrl.updater && ctrl.updater.available)
                         soft: true
-                        text: ctrl.updater && ctrl.updater.version ? ("新版本 " + ctrl.updater.version + " · 查看") : "新版本 · 查看"
+                        text: {
+                            const u = ctrl.updater
+                            if (!u) return "新版本 · 查看"
+                            if (u.canInstall) return "新版本 " + u.version + " · 安装"
+                            return u.version ? ("新版本 " + u.version + " · 查看") : "新版本 · 查看"
+                        }
                         inset: 10
                         size: 12
                         onClicked: ctrl.openSettings()

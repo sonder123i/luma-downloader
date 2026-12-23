@@ -414,13 +414,17 @@ Item {
                                 Row {
                                     width: parent.width; spacing: 10
                                     Column {
-                                        width: parent.width - 106; spacing: 2
+                                        width: Math.max(80, parent.width - updActions.implicitWidth - 10); spacing: 2
                                         Text {
                                             width: parent.width; elide: Text.ElideRight
                                             text: {
                                                 const u = appUpdateCard.upd
                                                 if (!u) return "软件更新"
-                                                return u.available ? ("发现新版本 v" + u.version) : ("当前版本 v" + u.currentVersion)
+                                                if (u.available) {
+                                                    const sz = u.sizeLabel ? (" · " + u.sizeLabel) : ""
+                                                    return "发现新版本 v" + u.version + sz
+                                                }
+                                                return "当前版本 v" + u.currentVersion
                                             }
                                             color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro; font.weight: Font.DemiBold
                                         }
@@ -432,32 +436,58 @@ Item {
                                             color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
                                         }
                                     }
-                                    LinkButton {
-                                        objectName: "checkAppUpdateBtn"
-                                        paletteTokens: tokens
+                                    Row {
+                                        id: updActions
                                         anchors.verticalCenter: parent.verticalCenter
-                                        soft: true
-                                        size: 12; inset: 10
-                                        text: {
-                                            const u = appUpdateCard.upd
-                                            if (!u) return "检查更新"
-                                            if (u.status === "checking") return "检查中…"
-                                            if (u.status === "downloading") return u.progress + "%"
-                                            if (u.canInstall) return "安装重启"
-                                            if (u.available) return "下载更新"
-                                            return "检查更新"
+                                        spacing: 6
+                                        LinkButton {
+                                            objectName: "openReleasesBtn"
+                                            paletteTokens: tokens
+                                            visible: Boolean(appUpdateCard.upd && (appUpdateCard.upd.status === "error" || (appUpdateCard.upd.message && appUpdateCard.upd.message.indexOf("尚未配置") >= 0)))
+                                            soft: true
+                                            size: 12; inset: 8
+                                            text: "发布页"
+                                            onClicked: if (appUpdateCard.upd) appUpdateCard.upd.openReleasesPage()
                                         }
-                                        enabled: {
-                                            const u = appUpdateCard.upd
-                                            return Boolean(u && u.status !== "checking" && u.status !== "downloading")
+                                        LinkButton {
+                                            objectName: "checkAppUpdateBtn"
+                                            paletteTokens: tokens
+                                            soft: true
+                                            size: 12; inset: 10
+                                            text: {
+                                                const u = appUpdateCard.upd
+                                                if (!u) return "检查更新"
+                                                if (u.status === "checking") return "检查中…"
+                                                if (u.status === "downloading") return u.progress + "%"
+                                                if (u.canInstall) return "安装重启"
+                                                if (u.status === "error" && u.available) return "重试下载"
+                                                if (u.available) return "下载更新"
+                                                return "检查更新"
+                                            }
+                                            enabled: {
+                                                const u = appUpdateCard.upd
+                                                return Boolean(u && u.status !== "checking" && u.status !== "downloading")
+                                            }
+                                            onClicked: {
+                                                const u = appUpdateCard.upd
+                                                if (!u) return
+                                                if (u.canInstall) u.installUpdate()
+                                                else if (u.available) u.downloadUpdate()
+                                                else u.checkForUpdates()
+                                            }
                                         }
-                                        onClicked: {
-                                            const u = appUpdateCard.upd
-                                            if (!u) return
-                                            if (u.canInstall) u.installUpdate()
-                                            else if (u.available) u.downloadUpdate()
-                                            else u.checkForUpdates()
-                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    objectName: "appUpdateProgressBar"
+                                    visible: Boolean(appUpdateCard.upd && appUpdateCard.upd.status === "downloading")
+                                    width: parent.width; height: 4; radius: 2
+                                    color: tokens.borderHairline
+                                    Rectangle {
+                                        height: parent.height; radius: 2
+                                        width: parent.width * Math.max(0, Math.min(100, appUpdateCard.upd ? appUpdateCard.upd.progress : 0)) / 100
+                                        color: tokens.accentBlue
+                                        Behavior on width { NumberAnimation { duration: 120 } }
                                     }
                                 }
                                 Row {

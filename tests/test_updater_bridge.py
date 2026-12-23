@@ -146,6 +146,75 @@ class TestUpdaterBridge(unittest.TestCase):
         self.assertEqual(bridge2.status, "error")
         self.assertFalse(bridge2.available)
 
+    def test_manifest_fallback_on_network_error_and_fail_closed_on_tamper(self):
+        manifest = _make_signed_manifest(self.key, "k1", self.payload, version="0.2.0")
+        calls = []
+
+        def flaky_fetch(url):
+            calls.append(url)
+            if "github.com" in url:
+                raise ConnectionError("network timeout")
+            return manifest
+
+        bridge = UpdaterBridge(
+            current_version="0.1.0",
+            manifest_url="https://github.com/example/luma/releases/latest/download/stable.json",
+            manifest_urls=["https://gitee.com/example/luma/raw/main/docs/update/stable.json"],
+            keys_path=self.keys_file,
+            fetcher=flaky_fetch,
+            download_dir=self.dl_dir,
+        )
+        self.assertTrue(bridge.check_now_sync())
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(bridge.version, "0.2.0")
+        self.assertEqual(bridge.sizeLabel, "0 KB")
+
+        # Tampered manifest on URL #1 must fail closed and NEVER query URL #2.
+        tampered = _make_signed_manifest(self.key, "k1", self.payload, version="0.3.0")
+        tampered["releaseNotes"] = "evil"
+        calls2 = []
+
+        def tampered_fetch(url):
+            calls2.append(url)
+            return tampered if "github.com" in url else manifest
+
+        bridge2 = UpdaterBridge(
+            current_version="0.1.0",
+            manifest_url="https://github.com/example/luma/releases/latest/download/stable.json",
+            manifest_urls=["https://gitee.com/example/luma/raw/main/docs/update/stable.json"],
+            keys_path=self.keys_file,
+            fetcher=tampered_fetch,
+            download_dir=self.dl_dir,
+        )
+        self.assertFalse(bridge2.check_now_sync())
+        self.assertEqual(len(calls2), 1)
+        self.assertEqual(bridge2.status, "error")
+
+    def test_size_label_and_open_releases_https_guard(self):
+        big = b"Z" * 1024
+        opened = []
+        bridge = UpdaterBridge(
+            current_version="0.1.0",
+            keys_path=self.keys_file,
+            releases_url="https://github.com/sonder123i/luma-downloader/releases",
+            browser_opener=lambda u: opened.append(u),
+            download_dir=self.dl_dir,
+        )
+        self.assertEqual(bridge.sizeLabel, "")
+        self.assertTrue(bridge.openReleasesPage())
+        self.assertEqual(opened, ["https://github.com/sonder123i/luma-downloader/releases"])
+
+        insecure = UpdaterBridge(
+            current_version="0.1.0",
+            keys_path=self.keys_file,
+            releases_url="http://example.com/releases",
+            browser_opener=lambda u: opened.append(u),
+            download_dir=self.dl_dir,
+        )
+        self.assertFalse(insecure.openReleasesPage())
+        self.assertEqual(len(opened), 1)
+        self.assertIsNotNone(big)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,8 +15,10 @@ import subprocess
 import tempfile
 import threading
 import urllib.request
+import webbrowser
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
@@ -24,8 +26,41 @@ from .. import public_network, update_manifest
 from ..brand import VERSION
 
 DEFAULT_MANIFEST_URL = "https://github.com/sonder123i/luma-downloader/releases/latest/download/stable.json"
+DEFAULT_RELEASES_URL = "https://github.com/sonder123i/luma-downloader/releases"
 DEFAULT_CHANNEL = "stable"
 _HEX16 = re.compile(r"\A[0-9a-f]{16}\Z")
+
+
+def _format_size(num_bytes: int) -> str:
+    if num_bytes <= 0:
+        return ""
+    if num_bytes < 1024 * 1024:
+        return f"{num_bytes / 1024:.0f} KB"
+    return f"{num_bytes / (1024 * 1024):.1f} MB"
+
+
+def _parse_manifest_urls(primary: str | None, fallbacks: list[str] | tuple[str, ...] | None) -> tuple[str, ...]:
+    urls: list[str] = []
+    if primary:
+        urls.append(primary.strip())
+    env_list = os.environ.get("LUMA_UPDATE_MANIFEST_URLS", "")
+    if env_list:
+        for item in env_list.split(","):
+            val = item.strip()
+            if val:
+                urls.append(val)
+    if fallbacks:
+        for item in fallbacks:
+            val = str(item).strip()
+            if val:
+                urls.append(val)
+    if not urls:
+        urls.append(DEFAULT_MANIFEST_URL)
+    dedup: list[str] = []
+    for u in urls:
+        if u not in dedup:
+            dedup.append(u)
+    return tuple(dedup)
 
 
 def _default_fetch_json(url: str) -> dict[str, Any]:
@@ -68,22 +103,29 @@ class UpdaterBridge(QObject):
         *,
         current_version: str = VERSION,
         manifest_url: str | None = None,
+        manifest_urls: list[str] | tuple[str, ...] | None = None,
+        releases_url: str | None = None,
         keys_path: Path | None = None,
         expected_channel: str = DEFAULT_CHANNEL,
         fetcher: Callable[[str], dict[str, Any]] | None = None,
         downloader: Callable[[str, Path, int, Callable[[int], None]], None] | None = None,
         launcher: Callable[[list[str]], Any] | None = None,
+        browser_opener: Callable[[str], Any] | None = None,
         download_dir: Path | None = None,
     ) -> None:
         super().__init__(parent)
         self._current_version = str(current_version or VERSION)
         self._current_code = update_manifest.parse_version_code(self._current_version)
-        self._manifest_url = (manifest_url or os.environ.get("LUMA_UPDATE_MANIFEST_URL") or DEFAULT_MANIFEST_URL).strip()
+        primary_url = (manifest_url or os.environ.get("LUMA_UPDATE_MANIFEST_URL") or DEFAULT_MANIFEST_URL).strip()
+        self._manifest_urls = _parse_manifest_urls(primary_url, manifest_urls)
+        self._manifest_url = self._manifest_urls[0]
+        self._releases_url = (releases_url or DEFAULT_RELEASES_URL).strip()
         self._keys_path = keys_path
         self._expected_channel = expected_channel
         self._fetcher = fetcher or _default_fetch_json
         self._downloader = downloader or _default_download
         self._launcher = launcher or subprocess.Popen
+        self._browser_opener = browser_opener or webbrowser.open
         self._download_dir = Path(download_dir) if download_dir is not None else Path(tempfile.gettempdir()) / "luma-updates"
 
         self._status = "idle"
@@ -135,6 +177,25 @@ class UpdaterBridge(QObject):
     def canInstall(self) -> bool:
         return self._status == "ready" and self._downloaded_path is not None and self._downloaded_path.is_file()
 
+    @Property(str, notify=stateChanged)
+    def sizeLabel(self) -> str:
+        return _format_size(self._info.size) if self._info else ""
+
+    @Property(str, constant=True)
+    def releasesUrl(self) -> str:
+        return self._releases_url
+
+    @Slot(result=bool)
+    def openReleasesPage(self) -> bool:
+        parsed = urlsplit(self._releases_url)
+        if parsed.scheme.lower() != "https" or not parsed.netloc:
+            return False
+        try:
+            self._browser_opener(self._releases_url)
+            return True
+        except Exception:
+            return False
+
     def _set_state(self, status: str, message: str = "") -> None:
         self._status = status
         self._message = message
@@ -149,41 +210,56 @@ class UpdaterBridge(QObject):
             self.stateChanged.emit()
 
     def check_now_sync(self) -> bool:
-        """Synchronous check for unit tests and background threads."""
+        """Synchronous check for unit tests and background threads.
+
+        Tries configured manifest endpoints in order on *network* errors only.
+        Any ManifestError (bad signature, channel mismatch, tampered schema,
+        or already up-to-date) fails closed immediately without retrying other
+        endpoints.
+        """
         trusted = update_manifest.load_trusted_keys(self._keys_path)
         if not trusted:
             self._info = None
             self._set_state("idle", "当前内测版尚未配置更新签名公钥，请前往 GitHub Releases 手动获取。")
             return False
         self._set_state("checking", "正在检查更新…")
-        try:
-            raw = self._fetcher(self._manifest_url)
-            info = update_manifest.verify_manifest(
-                raw,
-                trusted,
-                current_version_code=self._current_code,
-                expected_channel=self._expected_channel,
-                require_newer=True,
-            )
-        except update_manifest.ManifestError as exc:
-            msg = str(exc)
-            self._info = None
-            if "当前已是最新版本" in msg:
-                self._set_state("up_to_date", f"已是最新版本（v{self._current_version}）。")
+        last_exc: Exception | None = None
+        for url in self._manifest_urls:
+            try:
+                raw = self._fetcher(url)
+            except update_manifest.ManifestError as exc:
+                self._info = None
+                self._set_state("error", str(exc))
                 return False
-            self._set_state("error", msg)
-            return False
-        except Exception as exc:
-            self._info = None
-            self._set_state("error", f"检查更新失败：{exc}")
-            return False
+            except Exception as exc:
+                last_exc = exc
+                continue
+            try:
+                info = update_manifest.verify_manifest(
+                    raw,
+                    trusted,
+                    current_version_code=self._current_code,
+                    expected_channel=self._expected_channel,
+                    require_newer=True,
+                )
+            except update_manifest.ManifestError as exc:
+                msg = str(exc)
+                self._info = None
+                if "当前已是最新版本" in msg:
+                    self._set_state("up_to_date", f"已是最新版本（v{self._current_version}）。")
+                    return False
+                self._set_state("error", msg)
+                return False
+            self._info = info
+            self._selected_mirror = 0
+            self._downloaded_path = None
+            self._progress = 0
+            self._set_state("available", f"发现新版本 v{info.version}，已通过签名校验。")
+            return True
 
-        self._info = info
-        self._selected_mirror = 0
-        self._downloaded_path = None
-        self._progress = 0
-        self._set_state("available", f"发现新版本 v{info.version}，已通过签名校验。")
-        return True
+        self._info = None
+        self._set_state("error", f"检查更新失败：{last_exc}")
+        return False
 
     @Slot()
     def checkForUpdates(self) -> None:
