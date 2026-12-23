@@ -400,6 +400,91 @@ Item {
                                 }
                             }
                         }
+                        // Signed app update card (ECDSA P-256, opt-in check, multi-mirror)
+                        Rectangle {
+                            id: appUpdateCard
+                            objectName: "appUpdateCard"
+                            readonly property var upd: stage.updater || null
+                            width: parent.width; height: updCol.implicitHeight + 20
+                            radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1
+                            border.color: (upd && upd.available) ? tokens.accentBlue : tokens.borderHairline
+                            Column {
+                                id: updCol
+                                anchors.fill: parent; anchors.margins: 10; spacing: 8
+                                Row {
+                                    width: parent.width; spacing: 10
+                                    Column {
+                                        width: parent.width - 106; spacing: 2
+                                        Text {
+                                            width: parent.width; elide: Text.ElideRight
+                                            text: {
+                                                const u = appUpdateCard.upd
+                                                if (!u) return "软件更新"
+                                                return u.available ? ("发现新版本 v" + u.version) : ("当前版本 v" + u.currentVersion)
+                                            }
+                                            color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro; font.weight: Font.DemiBold
+                                        }
+                                        Text {
+                                            width: parent.width; wrapMode: Text.Wrap
+                                            text: (appUpdateCard.upd && appUpdateCard.upd.message)
+                                                ? appUpdateCard.upd.message
+                                                : "使用 ECDSA 签名清单与 SHA-256 校验，仅在点击时联网检查。"
+                                            color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                        }
+                                    }
+                                    LinkButton {
+                                        objectName: "checkAppUpdateBtn"
+                                        paletteTokens: tokens
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        soft: true
+                                        size: 12; inset: 10
+                                        text: {
+                                            const u = appUpdateCard.upd
+                                            if (!u) return "检查更新"
+                                            if (u.status === "checking") return "检查中…"
+                                            if (u.status === "downloading") return u.progress + "%"
+                                            if (u.canInstall) return "安装重启"
+                                            if (u.available) return "下载更新"
+                                            return "检查更新"
+                                        }
+                                        enabled: {
+                                            const u = appUpdateCard.upd
+                                            return Boolean(u && u.status !== "checking" && u.status !== "downloading")
+                                        }
+                                        onClicked: {
+                                            const u = appUpdateCard.upd
+                                            if (!u) return
+                                            if (u.canInstall) u.installUpdate()
+                                            else if (u.available) u.downloadUpdate()
+                                            else u.checkForUpdates()
+                                        }
+                                    }
+                                }
+                                Row {
+                                    visible: Boolean(appUpdateCard.upd && appUpdateCard.upd.available && appUpdateCard.upd.mirrors && appUpdateCard.upd.mirrors.length > 1)
+                                    spacing: 6
+                                    Repeater {
+                                        model: (appUpdateCard.upd && appUpdateCard.upd.mirrors) ? appUpdateCard.upd.mirrors : []
+                                        delegate: LinkButton {
+                                            required property var modelData
+                                            required property int index
+                                            paletteTokens: tokens
+                                            size: 12; inset: 9
+                                            soft: true
+                                            selected: Boolean(appUpdateCard.upd && appUpdateCard.upd.selectedMirrorIndex === index)
+                                            text: String(modelData.name || modelData.id || ("线路 " + (index + 1)))
+                                            onClicked: if (appUpdateCard.upd) appUpdateCard.upd.selectMirror(index)
+                                        }
+                                    }
+                                }
+                                Text {
+                                    visible: Boolean(appUpdateCard.upd && appUpdateCard.upd.available && appUpdateCard.upd.releaseNotes)
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: appUpdateCard.upd ? String(appUpdateCard.upd.releaseNotes || "") : ""
+                                    color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                }
+                            }
+                        }
                         // Clipboard Watch Switch
                         Rectangle {
                             width: parent.width; height: 40; radius: tokens.radiusControl

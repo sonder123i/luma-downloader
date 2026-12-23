@@ -50,8 +50,8 @@ class TestUpdateManifest(unittest.TestCase):
             'gitee="Gitee 镜像"="https://gitee.com/example/luma-downloader/releases/download/v0.2.0/Luma-Setup.exe"',
         ]):
             cmd.extend(["--mirror", m])
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        self.assertEqual(res.returncode, 0, msg=res.stderr + "\n" + res.stdout)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        self.assertEqual(res.returncode, 0, msg=(res.stderr or "") + "\n" + (res.stdout or ""))
         return json.loads(self.out_json.read_text(encoding="utf-8"))
 
     def test_valid_signed_manifest_and_artifact_roundtrip(self):
@@ -101,7 +101,7 @@ class TestUpdateManifest(unittest.TestCase):
                     "--mirror", f'bad="Bad"="{bad_url}"',
                     "--out", str(self.out_json),
                 ]
-                res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+                res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
                 self.assertNotEqual(res.returncode, 0, msg=f"Should reject {bad_url}")
 
     def test_verify_artifact_catches_sha256_mismatch(self):
@@ -116,7 +116,7 @@ class TestUpdateManifest(unittest.TestCase):
         inside = ROOT / ".tmp" / "should-refuse-key"
         res = subprocess.run(
             [sys.executable, str(MAKE_SCRIPT), "--generate-key-pair", str(inside)],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
         )
         self.assertNotEqual(res.returncode, 0)
         self.assertFalse(inside.exists())

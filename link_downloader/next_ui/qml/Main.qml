@@ -448,6 +448,17 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 4
                     LinkButton {
+                        id: updateBadge
+                        objectName: "updateAvailableBadge"
+                        paletteTokens: tokens
+                        visible: Boolean(ctrl.updater && ctrl.updater.available)
+                        soft: true
+                        text: ctrl.updater && ctrl.updater.version ? ("新版本 " + ctrl.updater.version + " · 查看") : "新版本 · 查看"
+                        inset: 10
+                        size: 12
+                        onClicked: ctrl.openSettings()
+                    }
+                    LinkButton {
                         paletteTokens: tokens
                         id: optionsLauncher
                         objectName: "optionsLauncher"

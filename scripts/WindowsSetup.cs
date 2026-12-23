@@ -850,6 +850,20 @@ class WindowsSetup {
         return false;
     }
 
+    static string FriendlyError(Exception error) {
+        if (error == null) return "操作失败。";
+        string msg = error.Message ?? "";
+        int hr = error.HResult & 0xFFFF;
+        bool isLockOrAccess = error is UnauthorizedAccessException ||
+            (error is IOException && (hr == 5 || hr == 32 || hr == 33));
+        if (isLockOrAccess) {
+            return "文件写入或替换被拒绝，多半是杀毒软件（360、火绒、电脑管家等）正在查杀拦截，或有残留程序占用。\n\n"
+                + "请先确认已从托盘退出 Luma，等待几秒后重试；如仍失败，可暂时退出杀毒软件后重试。请勿强行跳过。\n\n"
+                + "系统原因：" + msg;
+        }
+        return msg;
+    }
+
     static int ShowSetup(string root, string menu, bool startInUninstallMode) {
         string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         Application.EnableVisualStyles();
@@ -918,7 +932,7 @@ class WindowsSetup {
                                 }));
                             } catch { }
                         });
-                    } catch (Exception error) { failure=error.Message; }
+                    } catch (Exception error) { failure=FriendlyError(error); }
                     window.BeginInvoke((Action)(() => {
                         busy=false;
                         installedFolder = folderOut;
@@ -1011,7 +1025,7 @@ class WindowsSetup {
             return 0;
         } catch (Exception error) {
             if (headless && errorLog != null) File.WriteAllText(errorLog, error.ToString());
-            else MessageBox.Show(error.Message, Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            else MessageBox.Show(FriendlyError(error), Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }

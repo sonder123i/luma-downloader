@@ -62,6 +62,7 @@ from ..ui.theme import resolved_mode
 from ..video_queue import VideoQueue
 from ..subscriptions import Subscriptions
 from .toolbox import Toolbox
+from .updater_bridge import UpdaterBridge
 from .models import (
     DownloadQueueModel,
     EpisodeListModel,
@@ -619,6 +620,7 @@ class RealStageController(QObject):
         self._pan_qr_epoch = 0
         self._accounts = AccountCenter(self)
         self._accounts.visibilityChanged.connect(self._sync_modal)
+        self._updater = UpdaterBridge(self)
         self._video_tasks_live: dict[str, dict[str, Any]] = {}
         self._pan_tasks_raw: dict[str, dict[str, Any]] = {}
         self._pan_recovery = PanRecoveryBridge(self)
@@ -916,6 +918,10 @@ class RealStageController(QObject):
     @Property(QObject, constant=True)
     def accounts(self):
         return self._accounts
+
+    @Property(QObject, constant=True)
+    def updater(self):
+        return self._updater
 
     def _sync_modal(self):
         self._modal_open = self._pan_auth_open or self._settings_open or self._accounts.visible
