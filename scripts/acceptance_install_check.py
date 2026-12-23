@@ -64,8 +64,10 @@ def find_uninstall_entry():
                             values[name] = winreg.QueryValueEx(entry, name)[0]
                         except OSError:
                             pass
-                blob = " ".join(str(v) for v in values.values())
-                if "unins000.exe" in blob.lower() and ("luma" in blob.lower() or APP_ID.lower() in sub.lower()):
+                blob = " ".join(str(v) for v in values.values()).lower()
+                if ("luma-uninstall.exe" in blob or "unins000.exe" in blob) and (
+                    "luma" in blob.lower() or APP_ID.lower() in sub.lower()
+                ):
                     return {"hive": "HKCU" if hive == winreg.HKEY_CURRENT_USER else "HKLM",
                             "key": root + "\\" + sub, "values": values}
             except OSError:
@@ -77,9 +79,10 @@ def parse_exe(uninstall_string: str) -> Path:
     parts = shlex.split(uninstall_string, posix=False)
     for part in parts:
         cleaned = part.strip('"')
-        if cleaned.lower().endswith("unins000.exe"):
+        low = cleaned.lower()
+        if low.endswith("luma-uninstall.exe") or low.endswith("unins000.exe"):
             return Path(cleaned)
-    raise RuntimeError(f"Could not locate unins000.exe in UninstallString: {uninstall_string!r}")
+    raise RuntimeError(f"Could not locate uninstaller in UninstallString: {uninstall_string!r}")
 
 
 def main(argv: list[str]) -> int:
@@ -127,6 +130,7 @@ def main(argv: list[str]) -> int:
             install_dir / "luma-install.ini",
             install_dir / "unins000.exe",
             install_dir / "unins000.dat",
+            install_dir / "Luma-Uninstall.exe",
         ]
         missing = [str(p.relative_to(install_dir)) for p in required if not p.is_file()]
         ini = (install_dir / "luma-install.ini").read_text(encoding="utf-8", errors="replace") \
@@ -163,7 +167,9 @@ def main(argv: list[str]) -> int:
         entry = find_uninstall_entry()
         report["registered_uninstall"] = entry
         report["checks"]["uninstall_registered"] = bool(
-            entry and "unins000.exe" in str(entry["values"].get("UninstallString", "")).lower()
+            entry
+            and "luma-uninstall.exe" in str(entry["values"].get("UninstallString", "")).lower()
+            and "/VERYSILENT" in str(entry["values"].get("QuietUninstallString", ""))
         )
         if not report["checks"]["uninstall_registered"]:
             raise RuntimeError("Registered uninstall entry missing after silent install")
@@ -212,10 +218,12 @@ def main(argv: list[str]) -> int:
             report["data_hashes"][label] = {"path": str(path), "exists": path.is_file(),
                                             "sha256": sha256(path) if path.is_file() else None}
 
-        # 5) Invoke the registered uninstaller (not a manually guessed path).
+        # 5) Invoke the registered quiet uninstaller (modern WPF shell -> Inno kernel).
         uninstaller = parse_exe(entry["values"]["UninstallString"])
-        uninst_cmd = [uninstaller, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
-                      f"/LOG={uninstall_log}"]
+        quiet = entry["values"].get("QuietUninstallString", "")
+        uninst_cmd = shlex.split(quiet, posix=False) if quiet else [str(uninstaller), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
+        uninst_cmd = [str(x).strip('"') for x in uninst_cmd]
+        uninst_cmd.append(f"/LOG={uninstall_log}")
         t0 = time.monotonic()
         uninst = run(uninst_cmd, timeout=600)
         report["uninstall"] = {"command": " ".join(str(x) for x in uninst_cmd),
@@ -246,6 +254,7 @@ def main(argv: list[str]) -> int:
         report["checks"]["uninstall_removed_app"] = (
             uninst.returncode == 0 and not (install_dir / "runtime" / "python" / "pythonw.exe").is_file()
             and not (install_dir / "unins000.dat").is_file()
+            and not (install_dir / "Luma-Uninstall.exe").is_file()
             and set(leftovers) <= {"unins000.exe"}
             and entry_after is None
         )

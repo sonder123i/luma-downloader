@@ -23,6 +23,9 @@
 #ifndef OutputBaseFilename
   #define OutputBaseFilename "Luma-Setup"
 #endif
+#ifndef UiBuildDir
+  #error "UiBuildDir must be defined (modern WPF uninstaller shell directory)."
+#endif
 #ifndef UseChineseIsl
   #define UseChineseIsl "0"
 #endif
@@ -89,9 +92,12 @@ MainShortcutDesc=Luma 微光下载器
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIconTask}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "startmenuicon"; Description: "添加到开始菜单（Luma）"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Modern WPF uninstaller shell: registered as the visible/quiet uninstall entry point.
+Source: "{#UiBuildDir}\Luma-Uninstall.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [INI]
 ; Marker read by link_downloader.next_ui.updater_bridge so in-app silent updates
@@ -107,12 +113,13 @@ Type: files; Name: "{group}\Link 链接下载.lnk"
 Type: files; Name: "{group}\Link 光学工作台.lnk"
 
 [Icons]
-Name: "{group}\{#MyShortName}"; Filename: "{#MyPythonExe}"; Parameters: "-E -s -B -m link_downloader --next-ui"; WorkingDir: "{app}"; IconFilename: "{#MyIconPath}"; Comment: "{cm:MainShortcutDesc}"; AppUserModelID: "{#MyAumid}"
-Name: "{group}\{#MyClassicName}"; Filename: "{#MyPythonExe}"; Parameters: "-E -s -B -m link_downloader --classic"; WorkingDir: "{app}"; IconFilename: "{#MyIconPath}"; Comment: "{cm:ClassicShortcutDesc}"; AppUserModelID: "{#MyAumid}"
+Name: "{group}\{#MyShortName}"; Filename: "{#MyPythonExe}"; Parameters: "-E -s -B -m link_downloader --next-ui"; WorkingDir: "{app}"; IconFilename: "{#MyIconPath}"; Comment: "{cm:MainShortcutDesc}"; AppUserModelID: "{#MyAumid}"; Tasks: startmenuicon
+Name: "{group}\{#MyClassicName}"; Filename: "{#MyPythonExe}"; Parameters: "-E -s -B -m link_downloader --classic"; WorkingDir: "{app}"; IconFilename: "{#MyIconPath}"; Comment: "{cm:ClassicShortcutDesc}"; AppUserModelID: "{#MyAumid}"; Tasks: startmenuicon
 Name: "{autodesktop}\{#MyShortName}"; Filename: "{#MyPythonExe}"; Parameters: "-E -s -B -m link_downloader --next-ui"; WorkingDir: "{app}"; IconFilename: "{#MyIconPath}"; Comment: "{cm:MainShortcutDesc}"; AppUserModelID: "{#MyAumid}"; Tasks: desktopicon
 
 [UninstallDelete]
 Type: files; Name: "{app}\luma-install.ini"
+Type: files; Name: "{app}\Luma-Uninstall.exe"
 
 [Run]
 Filename: "{#MyPythonExe}"; Parameters: "-E -s -B -m link_downloader --next-ui"; WorkingDir: "{app}"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent
@@ -135,4 +142,28 @@ function ShouldRelaunchSilent: Boolean;
 begin
   { Triggered by in-app updater via /LUMA_RELAUNCH=1 during silent updates. }
   Result := ExpandConstant('{param:LUMA_RELAUNCH|0}') = '1';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  UiLang: string;
+  ModernUninstaller: string;
+  UninstallKey: string;
+begin
+  if CurStep <> ssPostInstall then Exit;
+  UiLang := ExpandConstant('{param:UiLang|zh-CN}');
+  if UiLang <> 'en-US' then UiLang := 'zh-CN';
+  SetIniString('ui', 'lang', UiLang, ExpandConstant('{app}\luma-install.ini'));
+  RegWriteStringValue(HKCU, 'Software\LumaDownloader\Setup', 'Language', UiLang);
+
+  { Inno writes its own uninstall entry; point it at the modern WPF uninstaller
+    while keeping unins000.exe/unins000.dat as the data removal kernel. }
+  UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}';
+  ModernUninstaller := ExpandConstant('{app}\Luma-Uninstall.exe');
+  if FileExists(ModernUninstaller) then begin
+    RegWriteStringValue(HKCU, UninstallKey, 'UninstallString', '"' + ModernUninstaller + '"');
+    RegWriteStringValue(HKCU, UninstallKey, 'QuietUninstallString',
+      '"' + ModernUninstaller + '" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART');
+    RegWriteStringValue(HKCU, UninstallKey, 'DisplayIcon', ModernUninstaller + ',0');
+  end;
 end;

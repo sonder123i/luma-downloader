@@ -94,15 +94,9 @@ jobs:
           if (-not $zip) { throw "Portable ZIP missing" }
           $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe', 'C:\Program Files\Inno Setup 6\ISCC.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $iscc) {
-            $cmdIscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-            if ($cmdIscc) { $iscc = $cmdIscc.Source }
+            throw 'Inno Setup 6 (ISCC.exe) is required to build the modern setup package.'
           }
-          if ($iscc) {
-            .\.venv\Scripts\python.exe scripts\build_inno_setup.py --zip $zip.FullName --out-dir build\release --output-name Luma-Setup --version $env:VERSION --compression lzma2/max
-          } else {
-            Write-Output "ISCC.exe not found; falling back to WindowsSetup.cs."
-            .\scripts\build_setup.ps1 -Zip $zip.FullName -Output build\release\Luma-Setup.exe
-          }
+          .\.venv\Scripts\python.exe scripts\build_inno_setup.py --zip $zip.FullName --out-dir build\release --output-name Luma-Setup --version $env:VERSION --compression lzma2/max
           .\.venv\Scripts\python.exe scripts\verify_portable.py --zip $zip.FullName --work build\release-verify --expect-pan123
           $sums = @(
             "$((Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower())  $($zip.Name)",
