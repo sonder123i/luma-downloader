@@ -144,6 +144,17 @@ class TaskDeleteParityTests(unittest.TestCase):
         self.addCleanup(q2.shutdown)
         self.assertEqual(set(q2.tasks.keys()), {"r1", "q1"})
 
+    def test_mixed_pan_removal_never_deletes_finished_files(self):
+        ctrl, engine = self._new_controller()
+        ctrl._pan_tasks_raw.update({"a": {"status": "completed"}, "b": {"status": "paused"},
+                                    "c": {"status": "skipped"}, "d": {"status": "failed"}})
+        events = []
+        self.assertTrue(ctrl._remove_pan_records(["a", "b", "c", "d"], lambda *args: events.append(args)))
+        self.assertEqual(engine.calls, [
+            ("removeMany", {"ids": ["a", "c"], "deleteFile": False}),
+            ("removeMany", {"ids": ["b", "d"], "deleteFile": True})])
+        self.assertEqual(len(events), 1)
+
     def test_controller_remove_task_clear_completed_and_batch(self) -> None:
         ctrl, engine = self._new_controller()
         media = self.dl_dir / "saved.mp4"
@@ -176,7 +187,7 @@ class TaskDeleteParityTests(unittest.TestCase):
         # Remove paused pan & failed video directly
         engine.calls.clear()
         self.assertTrue(ctrl.removeTask("pan:pp"))
-        self.assertEqual(engine.calls, [("removeMany", {"ids": ["pp"], "deleteFile": False})])
+        self.assertEqual(engine.calls, [("removeMany", {"ids": ["pp"], "deleteFile": True})])
         self.assertTrue(ctrl.removeTask("video:vf"))
         self.assertNotIn("vf", ctrl._video_queue.tasks)
         self.assertNotIn("vf", ctrl._network_retries.plans)
@@ -201,7 +212,7 @@ class TaskDeleteParityTests(unittest.TestCase):
         self.assertNotIn("pan:pr", picked)
         self.assertEqual(ctrl.removePickedTasks(snap), 2)
         self.assertNotIn("vp", ctrl._video_queue.tasks)
-        self.assertIn(("removeMany", {"ids": ["pf"], "deleteFile": False}), engine.calls)
+        self.assertIn(("removeMany", {"ids": ["pf"], "deleteFile": True}), engine.calls)
 
 
 if __name__ == "__main__":

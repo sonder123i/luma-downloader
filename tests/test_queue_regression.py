@@ -238,7 +238,7 @@ class QueueTestCase(unittest.TestCase):
         self.assertFalse(point.exists())
         self.assertEqual(video.tasks[task]["status"], "cancelled")
 
-    def test_pause_then_remove_keeps_bytes_and_drops_retired_stage(self):
+    def test_pause_then_remove_discards_bytes_and_drops_retired_stage(self):
         video = self.make_video_queue()
         tid = self.enqueue_video(video)["id"]
         video.start_next()
@@ -250,8 +250,9 @@ class QueueTestCase(unittest.TestCase):
         video.pause(tid)
         self.assertEqual(video.tasks[tid]["status"], "paused")
         self.assertNotIn("stage", video.tasks[tid])
-        self.assertTrue(video.remove_tasks([tid]))
         self.assertEqual(point.read_bytes(), b"partial")
+        self.assertTrue(video.remove_tasks([tid]))
+        self.assertFalse(point.exists())
 
     def test_pause_with_unpublished_product_still_blocks_removal(self):
         video = self.make_video_queue()

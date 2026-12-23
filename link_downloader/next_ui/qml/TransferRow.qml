@@ -73,6 +73,7 @@ Rectangle {
     onFailedChanged: if (!failed) diagnosticKey = ""
     readonly property bool complete: status === "completed"
     readonly property bool paused: status === "paused"
+    readonly property bool discardPartial: paused || failed || status === "cancelled"
     readonly property bool removable: status === "completed" || status === "failed" || status === "cancelled" || status === "paused" || status === "skipped"
     readonly property bool retryable: canRetry && (failed || status === "cancelled")
     readonly property string sourceName: lane === "web" ? "直链" : lane === "local" ? operationLabel : providerLabel
@@ -301,8 +302,9 @@ Rectangle {
             Action {
                 objectName: "queueRemove-" + task.taskKey
                 visible: task.removable
-                glyph: "dismiss"; inset: 8
-                Accessible.name: "移出记录（不删除硬盘文件）"
+                glyph: task.discardPartial ? "" : "dismiss"; inset: 8
+                text: task.discardPartial ? "移除并清理" : ""
+                Accessible.name: task.discardPartial ? "移除并清理未完成的下载" : "移出记录，保留成品"
                 onClicked: task.stage.removeTask(task.taskKey)
             }
             Action {
@@ -418,8 +420,8 @@ Rectangle {
                 Action { visible: task.canCancel; text: "取消任务"; onClicked: task.stage.cancelTask(task.taskKey) }
                 Action {
                     visible: task.removable
-                    text: "移出队列"
-                    Accessible.name: "移出队列记录，不删除硬盘文件"
+                    text: task.discardPartial ? "移除并清理未完成下载" : "移出队列"
+                    Accessible.name: text
                     onClicked: task.stage.removeTask(task.taskKey)
                 }
             }

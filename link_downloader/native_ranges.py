@@ -1,6 +1,7 @@
 """Adaptive range reader feeding yt-dlp's ordinary single ordered file writer."""
 from urllib.parse import parse_qs, urlsplit
 import time
+from threading import Lock
 
 from . import http_resume, media_ranges
 from .media_resume import fingerprint
@@ -134,6 +135,60 @@ def rank_candidate_urls(urls, request, opener, *, probe_bytes=1024 * 1024, timeo
     return [unique[i] for i in sorted(range(len(unique)), key=lambda i: -speeds[i]) if not strict or speeds[i] > 0]
 
 
+class _Routes:
+    """A single real, validated block samples a different route during a slowdown."""
+    def __init__(self, urls):
+        self.lock = Lock()
+        self.primary = urls[0]
+        self.urls = urls
+        self.baseline = self.recent = None
+        self.slow = self.index = 0
+        self.next_trial = 0.
+        self.trial = None
+        self.generation = 0
+
+    def choose(self, now, eligible):
+        with self.lock:
+            primary = self.primary
+            others = [u for u in self.urls if u != primary]
+            sample = None
+            if (eligible and others and self.trial is None and now >= self.next_trial
+                    and self.slow >= 3):
+                sample = self.trial = others[self.index % len(others)]
+                self.index += 1
+                self.next_trial = now + 3
+            first = sample or primary
+            order = (first,) + tuple(u for u in (primary, *others) if u != first)
+            return self.generation, sample, order
+
+    def observe(self, generation, sample, url, seconds, now, eligible):
+        with self.lock:
+            if generation != self.generation:
+                return
+            if sample and self.trial == sample:
+                self.trial = None
+            if not url or not eligible:
+                return
+            if url != self.primary:
+                if sample == url and (not self.recent or seconds >= self.recent * .8):
+                    return
+                self.primary = url
+                self.generation += 1
+                self.trial = None
+                self.slow = 0
+                self.next_trial = now + 6
+                self.baseline = self.recent = seconds
+                return
+            if self.baseline is None:
+                self.baseline = self.recent = seconds
+            self.recent = .6 * self.recent + .4 * seconds
+            if seconds > max(self.baseline * 1.6, self.baseline + .10):
+                self.slow += 1
+            else:
+                self.slow = 0
+                self.baseline = .8 * self.baseline + .2 * seconds
+
+
 class RangeReader:
     """Bounded outstanding requests, exact validators on every contributing byte."""
     def __init__(self, response, request, opener, state, start, connections, notify, pacer):
@@ -162,24 +217,33 @@ class RangeReader:
             state.candidates = tuple(same_res)
             state._candidates_ranked = True
         self.candidates = tuple(same_res) if same_res else (request.url,)
-        self.primary = self.candidates[0]
+        self.routes = _Routes(self.candidates)
         self.blocks = media_ranges.ordered_blocks(
             start, point.size, point.tag, connections, self.fetch,
             lambda n: notify(n, "调整并行连接"))
         notify(min(4, connections), f"已验证分片条件（{len(self.candidates)} 条线路）" if len(self.candidates) > 1 else "已验证分片条件")
 
     def fetch(self, span):
+        eligible = (span.end - span.offset + 1 == media_ranges.BLOCK
+                    and not (self.pacer and self.pacer.word.read()))
+        generation, sample, cands = self.routes.choose(time.monotonic(), eligible)
+        try:
+            return self._fetch_from(span, cands, generation, sample, eligible)
+        except Exception:
+            if sample:
+                self.routes.observe(generation, sample, None, 0, time.monotonic(), False)
+            raise
+
+    def _fetch_from(self, span, cands, generation, sample, eligible):
         from yt_dlp.networking.exceptions import HTTPError, TransportError
         point = self.state.point
-        # Use alternatives only after an error, with full per-block validation.
-        primary = self.primary
-        cands = (primary,) + tuple(u for u in self.candidates if u != primary)
         for attempt in range(len(_RANGE_RETRY_DELAYS) + 1):
             req = self.request.copy()
             req.url = cands[attempt % len(cands)]
             req.headers["Range"] = f"bytes={span.offset}-{span.end}"
             req.headers["If-Range"] = span.tag
             req.headers["Accept-Encoding"] = "identity"
+            started = time.monotonic()
             try:
                 response = self.opener(req)
                 try:
@@ -210,18 +274,25 @@ class RangeReader:
                         buf.extend(chunk)
                     if len(buf) != length:
                         raise media_ranges.SingleConnection
-                    if attempt and self.primary == primary:
-                        self.primary = req.url
-                    return buf, bool(attempt)
+                    now = time.monotonic()
+                    self.routes.observe(generation, sample, req.url, now - started, now,
+                                        eligible and not (self.pacer and self.pacer.word.read()))
+                    # An optional probe rejected by the server is not congestion
+                    # on the working route.
+                    return buf, bool(attempt and not sample)
                 finally:
                     response.close()
             except HTTPError as error:
                 error.close()
                 if should_wait(error):
                     raise ServerBusy from None
+                if sample and not attempt:
+                    continue
                 if error.status not in (500, 502, 503, 504) or attempt >= len(_RANGE_RETRY_DELAYS):
                     raise media_ranges.SingleConnection from None
             except (TransportError, OSError):
+                if sample and not attempt:
+                    continue
                 if attempt >= len(_RANGE_RETRY_DELAYS):
                     raise media_ranges.SingleConnection from None
             time.sleep(_RANGE_RETRY_DELAYS[attempt])

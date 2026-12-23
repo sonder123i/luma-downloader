@@ -336,6 +336,7 @@ class VideoQueue(QObject):
             # Leftover staging folders recorded by earlier finished tasks are
             # retried only after their ownership and path are verified again.
             self.recover_cleanup()
+            self._drain_removals()
             for tid, task in list(self.tasks.items()):
                 if (task.get("cancelRequested") is True and task.get("status") == "paused"
                         and not any(k in task for k in ("stage", "pendingPublish", "stageHold"))):
@@ -1290,6 +1291,7 @@ class VideoQueue(QObject):
             task.update(status="paused", error=PUBLISH_RECORD_ERROR, stageHold=True)
         elif kind == "result" and outcome.get("partial") and task.get("operation") == "record_live":
             task.update(status="failed", partialPath=outcome["path"],
+                        partialStamp=queue_publish.file_identity(outcome["path"]),
                         error=f"录制中断，已保留片段 {outcome['path']}。重试将从当前直播开始。")
         elif kind == "result":
             task.update(status="completed", percent=100, filePath=outcome["path"])
@@ -1476,8 +1478,70 @@ class VideoQueue(QObject):
             self.removed.emit(key)
         return True
 
+    def _removal_record(self, task):
+        """Snapshot only owned partials before the queue transaction."""
+        if task.get("status") not in {"paused", "failed", "cancelled"}:
+            return None
+        folder = Path(task.get("saveDir") or "")
+        if not folder.is_absolute():
+            return None
+        old = task.get("oldCheckpoints")
+        records = list(old) if isinstance(old, list) else []
+        stamps = {p.name: stamp for p in self._checkpoint_paths(task, folder)
+                  if (stamp := queue_publish.file_identity(p)) is not None}
+        if stamps:
+            records.append(dict(dir=str(folder), files=stamps))
+        entry = dict(id=task["id"], operation=task.get("operation", "download"))
+        if records:
+            entry["oldCheckpoints"] = records
+        if entry["operation"] == "record_live" and task.get("partialStamp"):
+            entry.update(partialPath=task.get("partialPath"), partialStamp=task["partialStamp"],
+                         saveDir=str(folder))
+        return entry if len(entry) > 2 else None
+
+    def _drain_removals(self, retries=2):
+        # Queue removal and the cleanup intent share the same atomic save.
+        # A locked part survives in the journal, never as an untracked download.
+        entries = self._meta_keys.get("removedPartials")
+        if not isinstance(entries, list) or not entries or self.closing or not self.writable:
+            return
+        pending = []
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+                continue
+            if entry["id"] in self.tasks or entry["id"] in self.active:
+                continue
+            work = dict(entry)
+            self._old_checkpoints(work)
+            if work.get("operation") == "record_live" and isinstance(work.get("partialPath"), str):
+                path = Path(work["partialPath"])
+                stamp = work.get("partialStamp")
+                if (path.is_absolute() and str(path.parent) == work.get("saveDir")
+                        and path.name.startswith("未完整 ") and path.suffix.lower() == ".mp4"
+                        and isinstance(stamp, dict) and stamp.get("ino")
+                        and queue_publish.matches_identity(path, stamp)):
+                    try:
+                        path.unlink(missing_ok=True)
+                    except OSError:
+                        pending.append(entry)
+                        continue
+            if work.get("oldCheckpoints"):
+                pending.append(dict(entry, oldCheckpoints=work["oldCheckpoints"]))
+        if pending != entries:
+            if pending:
+                self._meta_keys["removedPartials"] = pending
+            else:
+                self._meta_keys.pop("removedPartials", None)
+            try:
+                self.save()
+            except OSError:
+                self._meta_keys["removedPartials"] = entries
+                pending = entries
+        if pending and retries:
+            QTimer.singleShot(1500, self, lambda: self._drain_removals(retries - 1))
+
     def remove_tasks(self, task_ids):
-        """Forget non-running task records only. Never deletes files or history."""
+        """Remove records and discard only identified unfinished downloads."""
         if self.closing or not self.writable:
             return False
         keys = list(dict.fromkeys(k for k in task_ids if isinstance(k, str)))
@@ -1494,6 +1558,11 @@ class VideoQueue(QObject):
         if not self._cleanup_before_forget(keys):
             return False
         previous = self.tasks.copy()
+        previous_meta = self._meta_keys.copy()
+        records = [r for key in keys if (r := self._removal_record(previous[key]))]
+        if records:
+            old = self._meta_keys.get("removedPartials")
+            self._meta_keys["removedPartials"] = (old if isinstance(old, list) else []) + records
         for key in keys:
             del self.tasks[key]
         try:
@@ -1501,8 +1570,10 @@ class VideoQueue(QObject):
         except OSError as error:
             self.tasks.clear()
             self.tasks.update(previous)
+            self._meta_keys = previous_meta
             self.report_error(str(error))
             return False
+        self._drain_removals()
         if self.error:
             self.report_error("")
         for key in keys:

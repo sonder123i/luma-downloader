@@ -63,6 +63,7 @@ class AdaptiveWindow:
         self.clean = self.slow = 0
         self.retry_streak = 0
         self.after_backoff = False
+        self.recover_to = self.limit
 
     def observe(self, elapsed, retried):
         if self.average is None:
@@ -73,7 +74,10 @@ class AdaptiveWindow:
         if (retried and (self.retry_streak >= 2 or self.after_backoff)) or self.slow >= 3:
             self.retry_streak = 0
             self.after_backoff = True
-            self.limit = max(1, self.limit // 2)
+            self.recover_to = max(self.recover_to, self.limit)
+            # A slow but valid transfer should keep parallelism. Only
+            # repeated transport errors can back off to a single reader.
+            self.limit = max(1 if retried else min(2, self.limit), self.limit // 2)
             self.clean = self.slow = 0
             self.average = None
         elif slow or retried:
@@ -82,8 +86,11 @@ class AdaptiveWindow:
             self.after_backoff = False
             self.average = 0.8 * self.average + 0.2 * elapsed
             self.clean += 1
-            if self.clean >= max(2, self.limit):
-                self.limit = min(self.ceiling, self.limit + 1)
+            if self.clean >= 2:
+                if self.limit < self.recover_to:
+                    self.limit = min(self.recover_to, self.limit * 2)
+                else:
+                    self.limit = min(self.ceiling, self.limit + 1)
                 self.clean = 0
 
 

@@ -353,7 +353,7 @@ Item {
                         objectName: "queueRemoveSelected"
                         text: "移出所选  " + qModel.pickedRemovableCount
                         visible: qModel.pickedRemovableCount > 0
-                        Accessible.name: "移出所选任务记录，不删除硬盘文件"
+                        Accessible.name: "移出所选记录并清理未完成下载"
                         onClicked: { removeMenu.snapshot = stage.pickedRemovableSnapshot(); removeMenu.open() }
                     }
                     Action {
@@ -373,7 +373,7 @@ Item {
                     contentItem: Column {
                         id: confirmBox
                         spacing: 12
-                        Label { text: "仅移出所选任务记录（已完成/已暂停/失败/已取消），保留硬盘文件和历史记录。" }
+                        Label { text: "移除将删除未完成任务已下载的内容，保留成品和历史记录。" }
                         Row {
                             anchors.right: parent.right
                             spacing: 8

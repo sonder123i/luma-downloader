@@ -5556,9 +5556,34 @@ class RealStageController(QObject):
             tid = taskKey.split(":", 1)[1]
             self._video_queue.remove_completed(tid)
 
+    def _remove_pan_records(self, ids, callback):
+        # removeMany has a single deleteFile flag for the entire request.
+        groups = {False: [], True: []}
+        for tid in ids:
+            raw = self._pan_tasks_raw.get(tid, {})
+            status = raw.get("status")
+            if status not in self._REMOVABLE_QUEUE_STATUSES:
+                return False
+            groups[status in {"paused", "failed", "cancelled"} and not raw.get("skipped")].append(tid)
+        remaining = sum(bool(group) for group in groups.values())
+        failures = []
+
+        def finished(result, error):
+            nonlocal remaining
+            if error:
+                failures.append(error)
+            remaining -= 1
+            if not remaining:
+                callback(result, failures[0] if failures else None)
+
+        for delete_partial, group in groups.items():
+            if group:
+                self._engine.request("removeMany", {"ids": group, "deleteFile": delete_partial}, finished)
+        return True
+
     @Slot(str, result=bool)
     def removeTask(self, taskKey: str) -> bool:
-        """Persistently remove one non-running queue record. Never deletes files or history."""
+        """Discard unfinished content and preserve completed files and history."""
         if not isinstance(taskKey, str) or ":" not in taskKey:
             return False
         eng, tid = taskKey.split(":", 1)
@@ -5575,7 +5600,7 @@ class RealStageController(QObject):
         if eng == "video":
             ok = self._video_queue.remove_tasks([tid])
             if ok:
-                self.toast.emit("已移出队列记录，硬盘文件和历史已保留。", "info")
+                self.toast.emit("已移出任务，成品和历史已保留。", "info")
             else:
                 self.toast.emit("未能移出该任务记录，请检查队列状态。", "warning")
             return bool(ok)
@@ -5588,10 +5613,9 @@ class RealStageController(QObject):
                 if error:
                     self.toast.emit("未能移出网盘任务记录，请稍后重试。", "warning")
                 else:
-                    self.toast.emit("已移出队列记录，硬盘文件和历史已保留。", "info")
+                    self.toast.emit("已移出任务，成品和历史已保留。", "info")
 
-            self._engine.request("removeMany", {"ids": [tid], "deleteFile": False}, _on_removed)
-            return True
+            return self._remove_pan_records([tid], _on_removed)
         return False
 
     @Slot(result=int)
@@ -5677,12 +5701,12 @@ class RealStageController(QObject):
                     if error:
                         self.toast.emit("未能移出所选网盘记录，请稍后重试。", "warning")
                     elif not video_ids:
-                        self.toast.emit(f"已移出 {len(pan_ids)} 项队列记录，硬盘文件和历史已保留。", "info")
+                        self.toast.emit(f"已移出 {len(pan_ids)} 项队列记录，成品和历史已保留。", "info")
 
-                self._engine.request("removeMany", {"ids": pan_ids, "deleteFile": False}, _on_pan_batch)
-                removed += len(pan_ids)
+                if self._remove_pan_records(pan_ids, _on_pan_batch):
+                    removed += len(pan_ids)
         if removed and video_ids:
-            self.toast.emit(f"已移出 {removed} 项队列记录，硬盘文件和历史已保留。", "info")
+            self.toast.emit(f"已移出 {removed} 项队列记录，成品和历史已保留。", "info")
         return removed
 
     @Slot(str)

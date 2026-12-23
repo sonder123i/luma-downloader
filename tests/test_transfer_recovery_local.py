@@ -83,3 +83,103 @@ class TransferRecovery(unittest.TestCase):
             VideoQueue.clear_checkpoint(task)
             self.assertFalse(part.exists())
             self.assertEqual(meta.read_bytes(), b"replacement")
+
+    def test_window_recovers_previous_ceiling_in_four_blocks(self):
+        window = media_ranges.AdaptiveWindow(8)
+        for _ in range(8):
+            window.observe(.1, False)
+        self.assertEqual(window.limit, 8)
+        for _ in range(6):
+            window.observe(.8, False)
+        self.assertGreaterEqual(window.limit, 2)
+        for _ in range(4):
+            window.observe(.1, False)
+        self.assertEqual(window.limit, 8)
+
+    def test_sustained_slowdown_trials_and_cooldown(self):
+        from link_downloader.native_ranges import _Routes
+        routes = _Routes(("main", "slow", "fast"))
+        for i, duration in enumerate([.1, .6, .6, .6]):
+            generation, sample, urls = routes.choose(i, True)
+            self.assertIsNone(sample)
+            routes.observe(generation, sample, urls[0], duration, i, True)
+        self.assertIsNone(routes.choose(4, False)[1])
+        gen, sample, urls = routes.choose(4, True)
+        self.assertEqual(urls[:2], ("slow", "main"))
+        self.assertIsNone(routes.choose(4.1, True)[1])
+        routes.observe(gen, sample, sample, .55, 4.6, True)
+        self.assertEqual(routes.primary, "main")
+        gen, sample, urls = routes.choose(8, True)
+        self.assertEqual(sample, "fast")
+        routes.observe(gen, sample, sample, .13, 8.2, True)
+        self.assertEqual(routes.primary, "fast")
+        routes.observe(gen, None, "main", .1, 8.4, True)
+        self.assertEqual(routes.primary, "fast")
+
+    def test_remove_locked_partial_recovers_on_restart_without_losing_other_downloads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            queue = VideoQueue(root)
+            tid = "a" * 32
+            queue.tasks[tid] = dict(id=tid, provider="video", url="https://example.org/x",
+                                    name="x", status="failed", saveDir=tmp, operation="download_web_media")
+            part = root / f".link-resume-{tid}.part"
+            part.write_bytes(b"unpublished")
+            product = root / "movie.mp4"
+            product.write_bytes(b"finished")
+            queue.save()
+            unlink = Path.unlink
+
+            def locked(path, **kwargs):
+                if path == part:
+                    raise PermissionError
+                return unlink(path, **kwargs)
+
+            try:
+                with patch.object(queue, "save", side_effect=OSError("disk full")):
+                    self.assertFalse(queue.remove_tasks([tid]))
+                self.assertTrue(part.exists())
+                self.assertIn(tid, queue.tasks)
+                with patch.object(Path, "unlink", locked):
+                    self.assertTrue(queue.remove_tasks([tid]))
+                self.assertTrue(part.exists())
+            finally:
+                queue.shutdown()
+            queue = VideoQueue(root)
+            try:
+                self.assertNotIn(tid, queue.tasks)
+                self.assertFalse(part.exists())
+                self.assertEqual(product.read_bytes(), b"finished")
+            finally:
+                queue.shutdown()
+
+    def test_incompatible_trial_is_never_written(self):
+        from types import SimpleNamespace
+        from link_downloader import native_ranges, http_resume, media_resume
+        from yt_dlp.networking import Request
+        urls = ("https://a.bilivideo.com/a", "https://b.bilivideo.com/a")
+        point = SimpleNamespace(size=64, tag='"valid"',
+                                target=media_resume.fingerprint(http_resume.resource(urls[0], "BiliBili")))
+        calls = []
+
+        def opener(req):
+            calls.append(req.url)
+            headers = {"Content-Length": "4", "Content-Range": "bytes 0-3/64",
+                       "ETag": '"valid"' if req.url == urls[0] else '"foreign"'}
+            return SimpleNamespace(status=206, url=req.url, headers=headers, close=lambda: None,
+                                   read=lambda n: b"good" if req.url == urls[0] else b"evil")
+
+        state = SimpleNamespace(point=point, extractor="BiliBili", candidates=urls, _candidates_ranked=True)
+        req = Request(urls[0])
+        with patch.object(media_ranges, "BLOCK", 4):
+            reader = native_ranges.RangeReader(opener(req), req, opener, state, 0, 4,
+                                               lambda *_: None, None)
+            calls.clear()
+            for seconds in [.1, .5, .5, .5]:
+                reader.routes.observe(0, None, urls[0], seconds, 0, True)
+            data, retry = reader.fetch(media_ranges.Span(0, 3, point.tag))
+            self.assertEqual(calls, [urls[1], urls[0]])
+            self.assertEqual(data, b"good")
+            self.assertFalse(retry)
+            self.assertEqual(reader.routes.primary, urls[0])
+            reader.close()
