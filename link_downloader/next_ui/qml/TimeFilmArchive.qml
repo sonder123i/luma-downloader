@@ -102,16 +102,43 @@ Item {
         id: artwork
         required property string url
         required property string fallback
-        radius: 10
-        color: archive.tokens.softFill
-        Label {
+        radius: tokens.radiusControl
+        color: archive.tokens.field
+        border.width: 1
+        border.color: archive.tokens.borderHairline
+        clip: true
+        Column {
             anchors.centerIn: parent
-            width: parent.width - 14
-            horizontalAlignment: Text.AlignHCenter
-            text: artwork.fallback
+            spacing: 6
             visible: photo.status !== Image.Ready
-            color: archive.tokens.textMuted
-            font.weight: Font.DemiBold
+            // Calm minimalist media placeholder icon (no loud flat grey label block)
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 28; height: 22; radius: 6
+                color: "transparent"
+                border.width: 1.5
+                border.color: archive.tokens.textMuted
+                opacity: 0.55
+                Canvas {
+                    anchors.centerIn: parent
+                    width: 10; height: 10
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        ctx.fillStyle = String(archive.tokens.textMuted)
+                        ctx.beginPath()
+                        ctx.moveTo(2, 1); ctx.lineTo(9, 5); ctx.lineTo(2, 9); ctx.closePath()
+                        ctx.fill()
+                    }
+                }
+            }
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: artwork.fallback
+                color: archive.tokens.textMuted
+                font.pixelSize: 11
+                opacity: 0.85
+            }
         }
         Image {
             id: photo
@@ -119,7 +146,7 @@ Item {
             source: artwork.url
             sourceSize.width: 520
             asynchronous: true
-            fillMode: Image.PreserveAspectFit
+            fillMode: Image.PreserveAspectCrop
         }
     }
 
@@ -154,19 +181,10 @@ Item {
                 Action {
                     objectName: "libraryView"
                     text: archive.cards ? "列表" : "封面"
+                    soft: true
                     onClicked: archive.cards = !archive.cards
                 }
                 Action { text: "刷新"; soft: true; onClicked: stage.historyRefresh() }
-                Action {
-                    objectName: "libraryClearCovers"
-                    text: "清除封面缓存"
-                    soft: true
-                    onClicked: {
-                        const info = stage.coverCacheUsage()
-                        archive.clearCoversSummary = (info && info.summary) ? info.summary : "将清除会话预览与本地封面缓存，保留历史与下载文件。"
-                        archive.clearingCovers = true
-                    }
-                }
                 Action { id: toolLauncher; objectName: "libraryTools"; text: "工具箱"; soft: true; onClicked: tools.visible = true }
             }
         }
@@ -214,11 +232,26 @@ Item {
                     }
                 }
             }
-            Label {
+            Row {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: hModel.matchCount + " 条记录"
-                color: tokens.textMuted
+                spacing: 10
+                Action {
+                    objectName: "libraryClearCovers"
+                    text: "清除封面缓存"
+                    size: 12; inset: 8; height: 28
+                    onClicked: {
+                        const info = stage.coverCacheUsage()
+                        archive.clearCoversSummary = (info && info.summary) ? info.summary : "将清除会话预览与本地封面缓存，保留历史与下载文件。"
+                        archive.clearingCovers = true
+                    }
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: hModel.matchCount + " 条记录"
+                    color: tokens.textMuted
+                    font.pixelSize: 12
+                }
             }
         }
 
@@ -276,7 +309,7 @@ Item {
                     id: wall
                     objectName: "libraryWall"
                     width: parent.width
-                    height: parent.height - 44
+                    height: hModel.pageCount > 1 ? parent.height - 44 : parent.height
                     clip: true
                     visible: archive.cards
                     model: visible ? hModel : null
@@ -301,11 +334,13 @@ Item {
                         width: wall.cellWidth - 10
                         height: wall.cellHeight - 8
                         color: active ? tokens.selection : hover.hovered ? tokens.hoverFill : "transparent"
-                        radius: 14
+                        border.width: active ? 1 : 0
+                        border.color: tokens.isContrast ? tokens.focusRing : Qt.rgba(tokens.focusRing.r, tokens.focusRing.g, tokens.focusRing.b, 0.45)
+                        radius: tokens.radiusContent
                         Column {
                             anchors.fill: parent
                             anchors.margins: 10
-                            spacing: 5
+                            spacing: 6
                             Cover {
                                 width: parent.width
                                 height: 98
@@ -313,8 +348,8 @@ Item {
                                 fallback: tile.sourceLabel
                             }
                             Label { width: parent.width; text: tile.displayTitle; font.weight: Font.DemiBold }
-                            Label { width: parent.width; text: tile.day + "   ·   " + tile.statusText
-                                color: tile.hasMissing ? tokens.textPrimary : tokens.textMuted; font.pixelSize: 12 }
+                            Label { width: parent.width; text: tile.day + "  ·  " + tile.statusText
+                                color: tile.hasMissing ? tokens.stateWarning : tokens.textMuted; font.pixelSize: 12 }
                         }
                         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: stage.selectedHistoryId = tile.historyId }
@@ -324,7 +359,7 @@ Item {
                     id: timeline
                     objectName: "libraryTimeline"
                     width: parent.width
-                    height: parent.height - 44
+                    height: hModel.pageCount > 1 ? parent.height - 44 : parent.height
                     visible: !archive.cards
                     clip: true
                     model: visible ? hModel : null
@@ -373,6 +408,7 @@ Item {
                     }
                 }
                 Row {
+                    visible: hModel.pageCount > 1
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 10
                     Action { text: "上一页"; enabled: hModel.pageIndex > 0; onClicked: hModel.goToPage(hModel.pageIndex - 1) }
@@ -466,30 +502,66 @@ Item {
                         id: product
                         required property var modelData
                         width: files.width
-                        height: 126
-                        radius: 12
-                        color: tokens.softFill
+                        height: fileCol.implicitHeight + 24
+                        radius: tokens.radiusContent
+                        color: tokens.cardSurface
+                        border.width: 1
+                        border.color: tokens.borderHairline
                         Column {
+                            id: fileCol
                             anchors.fill: parent
-                            anchors.margins: 10
-                            spacing: 4
-                            Label { width: parent.width; text: product.modelData.name; font.weight: Font.DemiBold }
-                            Label { width: parent.width; text: product.modelData.statusText + "   ·   " + product.modelData.specText; font.pixelSize: 13 }
-                            Label { width: parent.width; text: product.modelData.path; elide: Text.ElideMiddle; color: tokens.textMuted; font.pixelSize: 12 }
+                            anchors.margins: 12
+                            spacing: 6
+                            Label {
+                                width: parent.width
+                                text: String(product.modelData.name || "").replace(/\s+\./g, ".")
+                                font.weight: Font.DemiBold
+                            }
+                            Label {
+                                width: parent.width
+                                text: (product.modelData.statusText === current.statusText ? "" : (product.modelData.statusText + "  ·  ")) + (product.modelData.specText || "")
+                                visible: text.length > 0
+                                color: tokens.textSecondary
+                                font.pixelSize: 12
+                            }
+                            Label {
+                                width: parent.width
+                                text: product.modelData.path
+                                elide: Text.ElideMiddle
+                                color: tokens.textMuted
+                                font.pixelSize: 12
+                            }
                             Row {
-                                Action { text: "打开文件"; visible: Boolean(product.modelData.canOpen); onClicked: stage.historyOpenFile(current.historyId, product.modelData.taskId) }
-                                Action { text: "定位"; primary: true; Accessible.name: "在文件夹中定位 " + product.modelData.name; onClicked: stage.historyOpenFolder(current.historyId, product.modelData.taskId) }
-                                Action { text: "复制路径"; visible: Boolean(product.modelData.canCopyPath); onClicked: stage.historyCopyPath(current.historyId, product.modelData.taskId) }
+                                spacing: 8
+                                Action {
+                                    text: "打开文件"
+                                    primary: Boolean(product.modelData.canOpen)
+                                    visible: Boolean(product.modelData.canOpen)
+                                    onClicked: stage.historyOpenFile(current.historyId, product.modelData.taskId)
+                                }
+                                Action {
+                                    text: "重新关联"
+                                    primary: !Boolean(product.modelData.canOpen) && Boolean(product.modelData.canRelocate)
+                                    visible: Boolean(product.modelData.canRelocate)
+                                    onClicked: stage.historyRelocate(current.historyId, product.modelData.taskId)
+                                }
+                                Action {
+                                    text: "定位"
+                                    soft: true
+                                    Accessible.name: "在文件夹中定位 " + product.modelData.name
+                                    onClicked: stage.historyOpenFolder(current.historyId, product.modelData.taskId)
+                                }
+                                Action { text: "复制路径"; soft: true; visible: Boolean(product.modelData.canCopyPath); onClicked: stage.historyCopyPath(current.historyId, product.modelData.taskId) }
                                 Action {
                                     objectName: "fileTools"
                                     text: "工具箱"
+                                    soft: true
                                     visible: Boolean(product.modelData.canOpen) && /\.(mp4|mkv|mov|webm|m4a|mka|mp3|flac)$/i.test(product.modelData.name)
                                     onClicked: {
                                         stage.historyToolbox(current.historyId, product.modelData.taskId)
                                         tools.visible = true
                                     }
                                 }
-                                Action { text: "重新关联"; visible: Boolean(product.modelData.canRelocate); onClicked: stage.historyRelocate(current.historyId, product.modelData.taskId) }
                             }
                         }
                     }

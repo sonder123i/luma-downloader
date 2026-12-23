@@ -113,10 +113,10 @@ Item {
 
     PanSchedulePanel {
         id: schedulePanel
-        anchors.top: parent.top
-        anchors.topMargin: 8
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 12
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(parent.width - 32, 1120)
+        width: workspace.width
         tokens: panRoot.tokens
         stage: panRoot.stage
     }
@@ -124,11 +124,11 @@ Item {
     PanLibrary {
         id: library
         visible: !pan.sessionActive
-        anchors.top: schedulePanel.bottom
+        anchors.top: parent.top
         anchors.topMargin: 8
         anchors.horizontalCenter: parent.horizontalCenter
         width: workspace.width
-        height: parent.height - schedulePanel.height - 16
+        height: parent.height - schedulePanel.height - 28
         tokens: panRoot.tokens
         stage: panRoot.stage
     }
@@ -136,11 +136,11 @@ Item {
     Item {
         id: workspace
         visible: pan.sessionActive
-        anchors.top: schedulePanel.bottom
+        anchors.top: parent.top
         anchors.topMargin: 8
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(parent.width - (parent.width > 1000 ? 72 : 26), 1120)
-        height: parent.height - schedulePanel.height - 16
+        height: parent.height - schedulePanel.height - 28
         readonly property int stateWidth: Math.round(width * 0.37)
         readonly property int sizeWidth: Math.round(width * 0.15)
         onVisibleChanged: if (!visible) more.close()

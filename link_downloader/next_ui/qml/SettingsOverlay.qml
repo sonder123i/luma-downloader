@@ -50,39 +50,43 @@ Item {
         property string controlName: ""
         signal toggled()
         width: parent ? parent.width : 0
-        height: 40
-        radius: settingsRoot.tokens.radiusControl
-        color: settingsRoot.tokens.stageBg2
+        height: 46
+        radius: settingsRoot.tokens.radiusContent
+        color: settingsRoot.tokens.cardSurface
         border.width: 1
         border.color: settingsRoot.tokens.borderHairline
         Row {
             anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
-            spacing: 10
+            anchors.leftMargin: 14
+            anchors.rightMargin: 14
+            spacing: 12
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 80
+                width: parent.width - 52
+                elide: Text.ElideRight
                 text: row.label
                 color: settingsRoot.tokens.textPrimary
                 font.family: settingsRoot.tokens.fontFamily
                 font.pixelSize: settingsRoot.tokens.typeMeta
             }
+            // Modern sliding toggle switch
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                width: 58
-                height: 26
-                radius: 13
-                color: row.checked ? settingsRoot.tokens.stateVerified : settingsRoot.tokens.cardSurface
-                border.width: 1
-                border.color: row.checked ? settingsRoot.tokens.stateVerified : settingsRoot.tokens.borderHairline
-                Text {
-                    anchors.centerIn: parent
-                    text: row.checked ? "已开启" : "已关闭"
-                    color: row.checked ? settingsRoot.tokens.actionText : settingsRoot.tokens.textSecondary
-                    font.family: settingsRoot.tokens.fontFamily
-                    font.pixelSize: settingsRoot.tokens.typeMicro
-                    font.weight: Font.Bold
+                width: 40
+                height: 22
+                radius: 11
+                color: row.checked ? settingsRoot.tokens.focusRing : settingsRoot.tokens.softFill
+                border.width: settingsRoot.tokens.isContrast ? 1 : (row.checked ? 0 : 1)
+                border.color: row.checked ? settingsRoot.tokens.focusRing : settingsRoot.tokens.borderHairline
+                Behavior on color { enabled: !settingsRoot.tokens.isSafe; ColorAnimation { duration: 140 } }
+                Rectangle {
+                    y: 2
+                    x: row.checked ? parent.width - width - 2 : 2
+                    width: 18
+                    height: 18
+                    radius: 9
+                    color: "#FFFFFF"
+                    Behavior on x { enabled: !settingsRoot.tokens.isSafe; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                 }
             }
         }
@@ -154,28 +158,30 @@ Item {
             anchors.fill: parent; anchors.margins: 22; spacing: 16
 
             Row {
-                width: parent.width; height: 36
+                width: parent.width; height: 42
                 Text {
                     width: parent.width - 70; anchors.verticalCenter: parent.verticalCenter
                     text: "设置"
                     color: tokens.textPrimary; font.family: tokens.fontFamily
-                    font.pixelSize: tokens.typeTitle; font.weight: Font.Bold
+                    font.pixelSize: tokens.typeTitle + 1; font.weight: Font.Bold
                 }
                 LinkButton {
                     id: closeSettingsButton
                     objectName: "closeSettingsButton"
+                    anchors.verticalCenter: parent.verticalCenter
                     paletteTokens: settingsRoot.tokens
-                    width: 70; height: 36; soft: true
+                    width: 68; height: 34; soft: true; size: 13; inset: 12
                     text: "关闭"
                     onClicked: stage.closeSettings()
                 }
             }
+            Rectangle { width: parent.width; height: 1; color: tokens.borderHairline }
 
             Flickable {
                 id: settingsScroll
                 objectName: "settingsScroll"
                 width: parent.width
-                height: parent.height - 52
+                height: parent.height - 76
                 contentWidth: width
                 contentHeight: setCol.implicitHeight + 10
                 clip: true
@@ -191,63 +197,69 @@ Item {
                         service: settingsRoot.stage.subscriptions || null
                     }
 
-                    // 1. Theme Tier Switcher
+                    // 1. Theme Tier Switcher (calm segmented control)
                     Column {
                         width: parent.width; spacing: 8
                         Text {
                             text: "外观"
                             color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
                         }
-                        Row {
-                            id: themeRow
-                            width: parent.width; spacing: 10
-                            Repeater {
-                                id: themeRepeater
-                                model: settingsRoot.desktopBridge
-                                    ? [
-                                        { key: "system", label: "跟随系统" },
-                                        { key: "night", label: "纯黑" },
-                                        { key: "day", label: "纯白" },
-                                        { key: "contrast", label: "高对比度" }
-                                      ]
-                                    : [
-                                        { key: "night", label: "纯黑" },
-                                        { key: "day", label: "纯白" },
-                                        { key: "contrast", label: "高对比度" }
-                                      ]
-                                delegate: Rectangle {
-                                    required property var modelData
-                                    readonly property bool systemPref: settingsRoot.desktopBridge
-                                        ? settingsRoot.desktopBridge.themePreference === "system" : false
-                                    readonly property bool sel: modelData.key === "system"
-                                        ? (systemPref && stage.themeTier !== "contrast")
-                                        : (stage.themeTier === modelData.key
-                                           && !(systemPref && modelData.key !== "contrast"))
-                                    width: (parent.width - 10 * (themeRepeater.count - 1)) / themeRepeater.count
-                                    height: 38; radius: tokens.radiusControl
-                                    color: sel ? tokens.focusRing : tokens.stageBg2
-                                    activeFocusOnTab: true
-                                    Accessible.name: modelData.label + (sel ? "，当前" : "")
-                                    Accessible.role: Accessible.Button
-                                    Keys.onReturnPressed: themeHit.choose()
-                                    Keys.onSpacePressed: themeHit.choose()
-                                    border.width: activeFocus ? 3 : 1
-                                    border.color: activeFocus ? tokens.progress : sel ? tokens.focusRing : tokens.borderHairline
-                                    Text {
-                                        anchors.centerIn: parent; text: modelData.label
-                                        color: sel ? tokens.actionText : tokens.textPrimary
-                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
-                                    }
-                                    MouseArea {
-                                        id: themeHit
-                                        objectName: "desktopTheme_" + modelData.key
-                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                        onClicked: choose()
-                                        function choose() {
-                                            if (modelData.key === "system") {
-                                                if (settingsRoot.desktopBridge) settingsRoot.desktopBridge.setThemePreference("system")
-                                            } else {
-                                                stage.setThemeTier(modelData.key)
+                        Rectangle {
+                            width: parent.width; height: 42; radius: tokens.radiusControl + 2
+                            color: tokens.field; border.width: 1; border.color: tokens.borderHairline
+                            Row {
+                                id: themeRow
+                                anchors.fill: parent; anchors.margins: 3; spacing: 3
+                                Repeater {
+                                    id: themeRepeater
+                                    model: settingsRoot.desktopBridge
+                                        ? [
+                                            { key: "system", label: "跟随系统" },
+                                            { key: "night", label: "深色" },
+                                            { key: "day", label: "浅色" },
+                                            { key: "contrast", label: "高对比" }
+                                          ]
+                                        : [
+                                            { key: "night", label: "深色" },
+                                            { key: "day", label: "浅色" },
+                                            { key: "contrast", label: "高对比" }
+                                          ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool systemPref: settingsRoot.desktopBridge
+                                            ? settingsRoot.desktopBridge.themePreference === "system" : false
+                                        readonly property bool sel: modelData.key === "system"
+                                            ? (systemPref && stage.themeTier !== "contrast")
+                                            : (stage.themeTier === modelData.key
+                                               && !(systemPref && modelData.key !== "contrast"))
+                                        width: (parent.width - 3 * (themeRepeater.count - 1)) / themeRepeater.count
+                                        height: parent.height; radius: tokens.radiusControl - 1
+                                        color: sel ? (tokens.isContrast ? tokens.focusRing : tokens.cardSurface) : "transparent"
+                                        activeFocusOnTab: true
+                                        Accessible.name: modelData.label + (sel ? "，当前" : "")
+                                        Accessible.role: Accessible.Button
+                                        Keys.onReturnPressed: themeHit.choose()
+                                        Keys.onSpacePressed: themeHit.choose()
+                                        border.width: activeFocus ? 2 : (sel && !tokens.isContrast ? 1 : 0)
+                                        border.color: activeFocus ? tokens.focusRing : tokens.borderHairline
+                                        Behavior on color { enabled: !tokens.isSafe; ColorAnimation { duration: 120 } }
+                                        Text {
+                                            anchors.centerIn: parent; text: modelData.label
+                                            color: sel ? (tokens.isContrast ? tokens.actionText : tokens.textPrimary) : tokens.textMuted
+                                            font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
+                                            font.weight: sel ? Font.DemiBold : Font.Normal
+                                        }
+                                        MouseArea {
+                                            id: themeHit
+                                            objectName: "desktopTheme_" + modelData.key
+                                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                            onClicked: choose()
+                                            function choose() {
+                                                if (modelData.key === "system") {
+                                                    if (settingsRoot.desktopBridge) settingsRoot.desktopBridge.setThemePreference("system")
+                                                } else {
+                                                    stage.setThemeTier(modelData.key)
+                                                }
                                             }
                                         }
                                     }
@@ -256,41 +268,55 @@ Item {
                         }
                     }
 
-                    // 2. Render Tier Switcher + Runtime Diagnostics
+                    // 2. Render Tier Switcher (calm segmented control + plain description)
                     Column {
                         width: parent.width; spacing: 8
-                        Text {
-                            text: "视觉效果  ·  " + stage.graphicsApiName
-                            color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
-                        }
                         Row {
-                            width: parent.width; spacing: 10
-                            Repeater {
-                                model: [
-                                    { key: "full", label: "完整动效" },
-                                    { key: "balanced", label: "均衡" },
-                                    { key: "safe", label: "减少动效" }
-                                ]
-                                delegate: Rectangle {
-                                    required property var modelData
-                                    readonly property bool sel: stage.renderTier === modelData.key
-                                    width: (parent.width - 20) / 3; height: 38; radius: tokens.radiusControl
-                                    color: sel ? tokens.focusRing : tokens.stageBg2
-                                    activeFocusOnTab: true
-                                    Accessible.name: modelData.label + (sel ? "，当前" : "")
-                                    Accessible.role: Accessible.Button
-                                    Keys.onReturnPressed: stage.setRenderTier(modelData.key)
-                                    Keys.onSpacePressed: stage.setRenderTier(modelData.key)
-                                    border.width: activeFocus ? 3 : 1
-                                    border.color: activeFocus ? tokens.progress : sel ? tokens.focusRing : tokens.borderHairline
-                                    Text {
-                                        anchors.centerIn: parent; text: modelData.label
-                                        color: sel ? tokens.actionText : tokens.textPrimary
-                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
-                                    }
-                                    MouseArea {
-                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                        onClicked: stage.setRenderTier(modelData.key)
+                            width: parent.width; spacing: 8
+                            Text {
+                                text: "界面动效"
+                                color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: stage.renderTier === "full" ? "过渡流畅" : stage.renderTier === "balanced" ? "兼顾流畅与省电" : "关闭复杂动画"
+                                color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                            }
+                        }
+                        Rectangle {
+                            width: parent.width; height: 42; radius: tokens.radiusControl + 2
+                            color: tokens.field; border.width: 1; border.color: tokens.borderHairline
+                            Row {
+                                anchors.fill: parent; anchors.margins: 3; spacing: 3
+                                Repeater {
+                                    model: [
+                                        { key: "full", label: "流畅" },
+                                        { key: "balanced", label: "均衡" },
+                                        { key: "safe", label: "精简" }
+                                    ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool sel: stage.renderTier === modelData.key
+                                        width: (parent.width - 6) / 3; height: parent.height; radius: tokens.radiusControl - 1
+                                        color: sel ? (tokens.isContrast ? tokens.focusRing : tokens.cardSurface) : "transparent"
+                                        activeFocusOnTab: true
+                                        Accessible.name: modelData.label + (sel ? "，当前" : "")
+                                        Accessible.role: Accessible.Button
+                                        Keys.onReturnPressed: stage.setRenderTier(modelData.key)
+                                        Keys.onSpacePressed: stage.setRenderTier(modelData.key)
+                                        border.width: activeFocus ? 2 : (sel && !tokens.isContrast ? 1 : 0)
+                                        border.color: activeFocus ? tokens.focusRing : tokens.borderHairline
+                                        Behavior on color { enabled: !tokens.isSafe; ColorAnimation { duration: 120 } }
+                                        Text {
+                                            anchors.centerIn: parent; text: modelData.label
+                                            color: sel ? (tokens.isContrast ? tokens.actionText : tokens.textPrimary) : tokens.textMuted
+                                            font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
+                                            font.weight: sel ? Font.DemiBold : Font.Normal
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                            onClicked: stage.setRenderTier(modelData.key)
+                                        }
                                     }
                                 }
                             }
@@ -301,25 +327,33 @@ Item {
                     Column {
                         width: parent.width; spacing: 8
                         Text {
-                            text: "引擎与本地数据状态"
+                            text: "服务与状态"
                             color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
                         }
                         Rectangle {
-                            width: parent.width; height: engRow.implicitHeight + 20
-                            radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
+                            width: parent.width; height: engRow.implicitHeight + 24
+                            radius: tokens.radiusContent; color: tokens.cardSurface; border.width: 1; border.color: tokens.borderHairline
                             Row {
                                 id: engRow
-                                anchors.fill: parent; anchors.margins: 10; spacing: 12
+                                anchors.fill: parent; anchors.margins: 12; spacing: 12
                                 Column {
-                                    width: parent.width - 120; spacing: 3
-                                    Text {
-                                        text: "网盘引擎：" + (stage.engineOnline ? "已连接" : ({"stopped":"未启动", "starting":"正在启动", "connecting":"正在连接", "offline":"未连接", "failed":"启动失败", "error":"连接失败"})[stage.engineState] || "未连接")
-                                        color: stage.engineOnline ? tokens.stateVerified : tokens.stateWarning
-                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.Bold
+                                    width: parent.width - 120; spacing: 4
+                                    Row {
+                                        spacing: 7
+                                        Rectangle {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 8; height: 8; radius: 4
+                                            color: stage.engineOnline ? tokens.stateVerified : tokens.stateWarning
+                                        }
+                                        Text {
+                                            text: "网盘服务" + (stage.engineOnline ? "正常" : (" · " + (({"stopped":"未启动", "starting":"正在启动", "connecting":"正在连接", "offline":"未连接", "failed":"启动失败", "error":"连接失败"})[stage.engineState] || "未连接")))
+                                            color: tokens.textPrimary
+                                            font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
+                                        }
                                     }
                                     Text {
                                         width: parent.width; elide: Text.ElideMiddle
-                                        text: "数据目录：" + stage.dataDirText
+                                        text: "数据位置：" + stage.dataDirText
                                         color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
                                     }
                                 }
@@ -351,8 +385,8 @@ Item {
                         // Local runtime & session health status (read-only, no secrets)
                         Rectangle {
                             objectName: "runtimeDiagnosticsCard"
-                            width: parent.width; height: diagRow.implicitHeight + 20
-                            radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
+                            width: parent.width; height: diagRow.implicitHeight + 24
+                            radius: tokens.radiusContent; color: tokens.cardSurface; border.width: 1; border.color: tokens.borderHairline
                             Row {
                                 id: diagRow
                                 anchors.fill: parent; anchors.margins: 10; spacing: 12
@@ -405,8 +439,8 @@ Item {
                             id: appUpdateCard
                             objectName: "appUpdateCard"
                             readonly property var upd: stage.updater || null
-                            width: parent.width; height: updCol.implicitHeight + 20
-                            radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1
+                            width: parent.width; height: updCol.implicitHeight + 24
+                            radius: tokens.radiusContent; color: tokens.cardSurface; border.width: 1
                             border.color: (upd && upd.available) ? tokens.accentBlue : tokens.borderHairline
                             Column {
                                 id: updCol
@@ -515,25 +549,30 @@ Item {
                                 }
                             }
                         }
-                        // Clipboard Watch Switch
+                        // Clipboard Watch Switch (modern sliding toggle)
                         Rectangle {
-                            width: parent.width; height: 40; radius: tokens.radiusControl
-                            color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
+                            width: parent.width; height: 46; radius: tokens.radiusContent
+                            color: tokens.cardSurface; border.width: 1; border.color: tokens.borderHairline
                             Row {
-                                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 10
+                                anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 12
                                 Text {
-                                    anchors.verticalCenter: parent.verticalCenter; width: parent.width - 80
-                                    text: "检测剪贴板中的链接并提示导入"
+                                    anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52
+                                    elide: Text.ElideRight
+                                    text: "自动识别剪贴板链接"
                                     color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
                                 }
                                 Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter; width: 58; height: 26; radius: 13
-                                    color: stage.clipboardWatch ? tokens.stateVerified : tokens.cardSurface
-                                    border.width: 1; border.color: stage.clipboardWatch ? tokens.stateVerified : tokens.borderHairline
-                                    Text {
-                                        anchors.centerIn: parent; text: stage.clipboardWatch ? "已开启" : "已关闭"
-                                        color: stage.clipboardWatch ? tokens.actionText : tokens.textSecondary
-                                        font.family: tokens.fontFamily; font.pixelSize: settingsRoot.tokens.typeMicro; font.weight: Font.Bold
+                                    anchors.verticalCenter: parent.verticalCenter; width: 40; height: 22; radius: 11
+                                    color: stage.clipboardWatch ? tokens.focusRing : tokens.softFill
+                                    border.width: tokens.isContrast ? 1 : (stage.clipboardWatch ? 0 : 1)
+                                    border.color: stage.clipboardWatch ? tokens.focusRing : tokens.borderHairline
+                                    Behavior on color { enabled: !tokens.isSafe; ColorAnimation { duration: 140 } }
+                                    Rectangle {
+                                        y: 2
+                                        x: stage.clipboardWatch ? parent.width - width - 2 : 2
+                                        width: 18; height: 18; radius: 9
+                                        color: "#FFFFFF"
+                                        Behavior on x { enabled: !tokens.isSafe; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                                     }
                                 }
                             }

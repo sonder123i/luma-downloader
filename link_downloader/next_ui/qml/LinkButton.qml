@@ -55,7 +55,7 @@ T.AbstractButton {
             border.color: button.paletteTokens.focusRing
         }
         border.width: button.visualFocus || (button.selected && button.paletteTokens.isContrast) ? 2
-                      : button.luminous ? 1 : 0
+                      : (button.luminous || (button.soft && !button.solid && !button.selected)) ? 1 : 0
         border.color: button.visualFocus || button.paletteTokens.isContrast
                       ? button.paletteTokens.focusRing : button.paletteTokens.borderHairline
         Loader {

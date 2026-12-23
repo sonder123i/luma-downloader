@@ -13,8 +13,9 @@ Rectangle {
 
     implicitWidth: 248
     implicitHeight: 38
-    radius: height / 2
+    radius: paletteTokens.radiusControl
     color: paletteTokens.field
+    border.width: 1
     border.color: editor.activeFocus ? paletteTokens.focusRing : paletteTokens.borderHairline
     TextInput {
         id: editor

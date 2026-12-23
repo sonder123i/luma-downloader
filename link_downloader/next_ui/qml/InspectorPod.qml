@@ -9,6 +9,7 @@ Item {
     property Item backdropSource: null
 
     readonly property bool isOpen: stage.inspectorOpen
+    property bool advancedOpen: false
     onIsOpenChanged: if (isOpen) Qt.callLater(function() {
         if (podRoot.isOpen) podClose.forceActiveFocus(Qt.TabFocusReason)
     })
@@ -119,22 +120,15 @@ Item {
             denseFrost: true
             enableShadow: true
 
-            // Header bar with magnetic drag handle
+            // Header bar (clean, restrained — matches Settings and Library)
             Item {
                 id: podHeader
                 anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
-                // Grow with the title font so a large-font close button never clips.
-                height: Math.max(54, podTitle.implicitHeight + 22)
+                height: Math.max(56, podTitle.implicitHeight + 24)
 
-                Rectangle {
-                    anchors.left: parent.left; anchors.leftMargin: 18
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 5; height: Math.max(22, podTitle.implicitHeight); radius: 2.5
-                    color: tokens.focusRing
-                }
                 Text {
                     id: podTitle
-                    anchors.left: parent.left; anchors.leftMargin: 33
+                    anchors.left: parent.left; anchors.leftMargin: 20
                     anchors.right: podClose.left; anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
                     text: "下载选项"
@@ -142,29 +136,19 @@ Item {
                     font.pixelSize: tokens.typeTitle; font.weight: Font.Bold
                     elide: Text.ElideRight
                 }
-                Rectangle {
+                LinkButton {
                     id: podClose
                     objectName: "inspectorClose"
-                    activeFocusOnTab: podRoot.isOpen
-                    Keys.onReturnPressed: stage.setInspectorOpen(false)
-                    Keys.onSpacePressed: stage.setInspectorOpen(false)
-                    Rectangle { anchors.fill: parent; radius: parent.radius; color: "transparent"
-                        border.width: parent.activeFocus ? 2 : 0; border.color: tokens.focusRing }
                     anchors.right: parent.right; anchors.rightMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(62, podCloseTxt.implicitWidth + 24)
-                    height: Math.max(32, podCloseTxt.implicitHeight + 10)
-                    radius: height / 2
-                    color: tokens.cardSurface; border.width: 1; border.color: tokens.borderHairline
-                    Text {
-                        id: podCloseTxt
-                        anchors.centerIn: parent; text: "关闭"
-                        color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
-                    }
-                    MouseArea {
-                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                        onClicked: stage.setInspectorOpen(false)
-                    }
+                    paletteTokens: podRoot.tokens
+                    soft: true; size: 13; inset: 12; height: 34
+                    text: "关闭"
+                    onClicked: stage.setInspectorOpen(false)
+                }
+                Rectangle {
+                    anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                    height: 1; color: tokens.borderHairline
                 }
             }
 
@@ -206,13 +190,15 @@ Item {
                                     required property var modelData
                                     objectName: "downloadPreset_" + modelData.key
                                     readonly property bool sel: stage.activeDownloadPreset === modelData.key
-                                    width: presetTxt.implicitWidth + 20; height: 30; radius: 15
-                                    color: sel ? tokens.focusRing : tokens.stageBg2
-                                    border.width: 1; border.color: sel ? tokens.focusRing : tokens.borderHairline
+                                    width: presetTxt.implicitWidth + 22; height: 32; radius: tokens.radiusControl
+                                    color: sel ? tokens.focusRing : tokens.softFill
+                                    border.width: tokens.isContrast ? 1 : 0; border.color: sel ? tokens.focusRing : tokens.borderHairline
+                                    Behavior on color { enabled: !tokens.isSafe; ColorAnimation { duration: 120 } }
                                     Text {
                                         id: presetTxt; anchors.centerIn: parent; text: modelData.label
-                                        color: sel ? tokens.actionText : tokens.textPrimary
-                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro; font.weight: Font.DemiBold
+                                        color: sel ? tokens.actionText : tokens.textSecondary
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                        font.weight: sel ? Font.DemiBold : Font.Normal
                                     }
                                     MouseArea {
                                         anchors.fill: parent
@@ -240,14 +226,16 @@ Item {
                                     objectName: "outputMode_" + modelData.key
                                     readonly property bool sel: p.outputMode === modelData.key
                                     readonly property bool en: Boolean(modelData.enabled)
-                                    width: omTxt.width + 20; height: 32; radius: 16
-                                    color: sel ? tokens.focusRing : tokens.stageBg2
-                                    border.width: 1; border.color: sel ? tokens.focusRing : tokens.borderHairline
-                                    opacity: en ? 1.0 : 0.45
+                                    width: omTxt.width + 22; height: 32; radius: tokens.radiusControl
+                                    color: sel ? tokens.focusRing : tokens.softFill
+                                    border.width: tokens.isContrast ? 1 : 0; border.color: sel ? tokens.focusRing : tokens.borderHairline
+                                    opacity: en ? 1.0 : 0.42
+                                    Behavior on color { enabled: !tokens.isSafe; ColorAnimation { duration: 120 } }
                                     Text {
                                         id: omTxt; anchors.centerIn: parent; text: modelData.label
-                                        color: sel ? tokens.actionText : tokens.textPrimary
-                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro; font.weight: Font.DemiBold
+                                        color: sel ? tokens.actionText : tokens.textSecondary
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                        font.weight: sel ? Font.DemiBold : Font.Normal
                                     }
                                     MouseArea {
                                         anchors.fill: parent; enabled: en
@@ -353,12 +341,66 @@ Item {
                         }
                     }
 
-                    // 2. Codec & Strategy Policy
+                    // Progressive disclosure for save folder (always visible everyday item)
                     Column {
-                        visible: p.outputMode === "video"
                         width: parent.width; spacing: 8
                         Text {
-                            text: "视频编码与源策略"
+                            text: "保存位置"
+                            color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
+                        }
+                        Rectangle {
+                            width: parent.width; height: 40; radius: tokens.radiusControl
+                            color: tokens.field; border.width: 1; border.color: tokens.borderHairline
+                            Text {
+                                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                                verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle
+                                text: p.saveDirectory
+                                color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                            }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: stage.chooseDirectory("video")
+                            }
+                        }
+                    }
+
+                    // Collapsible Advanced Options (keeps drawer calm by default)
+                    Rectangle {
+                        width: parent.width; height: 44; radius: tokens.radiusContent
+                        color: tokens.cardSurface; border.width: 1; border.color: tokens.borderHairline
+                        Row {
+                            anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 8
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "高级选项"
+                                color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, parent.width - 104)
+                                elide: Text.ElideRight
+                                text: (p.conflict === "skip" ? "跳过已下" : "自动重命名") + " · " + (p.localConcurrency || 2) + " 并发" + (p.localSpeedLimitKiB ? (" · 限速 " + (p.localSpeedLimitKiB / 1024) + " MB/s") : "")
+                                color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: podRoot.advancedOpen ? "收起" : "展开"
+                                color: tokens.focusRing; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro; font.weight: Font.DemiBold
+                            }
+                        }
+                        MouseArea {
+                            objectName: "inspectorAdvancedToggle"
+                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                            onClicked: podRoot.advancedOpen = !podRoot.advancedOpen
+                        }
+                    }
+
+                    // 2. Codec & Strategy Policy (inside Advanced)
+                    Column {
+                        visible: podRoot.advancedOpen && p.outputMode === "video"
+                        width: parent.width; spacing: 8
+                        Text {
+                            text: "视频编码与画质策略"
                             color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
                         }
                         Flow {
@@ -368,12 +410,14 @@ Item {
                                 delegate: Rectangle {
                                     required property var modelData
                                     readonly property bool sel: p.videoCodec === modelData.value
-                                    width: cdTxt.width + 18; height: 30; radius: 15
-                                    color: sel ? Qt.rgba(tokens.focusRing.r, tokens.focusRing.g, tokens.focusRing.b, 0.24) : tokens.stageBg2
-                                    border.width: 1; border.color: sel ? tokens.focusRing : tokens.borderHairline
+                                    width: cdTxt.width + 20; height: 30; radius: tokens.radiusControl
+                                    color: sel ? tokens.focusRing : tokens.softFill
+                                    border.width: tokens.isContrast ? 1 : 0; border.color: sel ? tokens.focusRing : tokens.borderHairline
                                     Text {
                                         id: cdTxt; anchors.centerIn: parent; text: modelData.label
-                                        color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                        color: sel ? tokens.actionText : tokens.textSecondary
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                        font.weight: sel ? Font.DemiBold : Font.Normal
                                     }
                                     MouseArea {
                                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -389,12 +433,14 @@ Item {
                                 delegate: Rectangle {
                                     required property var modelData
                                     readonly property bool sel: p.policy === modelData.value
-                                    width: polTxt.width + 18; height: 30; radius: 15
-                                    color: sel ? Qt.rgba(tokens.focusRing.r, tokens.focusRing.g, tokens.focusRing.b, 0.24) : tokens.stageBg2
-                                    border.width: 1; border.color: sel ? tokens.focusRing : tokens.borderHairline
+                                    width: polTxt.width + 20; height: 30; radius: tokens.radiusControl
+                                    color: sel ? tokens.focusRing : tokens.softFill
+                                    border.width: tokens.isContrast ? 1 : 0; border.color: sel ? tokens.focusRing : tokens.borderHairline
                                     Text {
                                         id: polTxt; anchors.centerIn: parent; text: modelData.label
-                                        color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                        color: sel ? tokens.actionText : tokens.textSecondary
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                        font.weight: sel ? Font.DemiBold : Font.Normal
                                     }
                                     MouseArea {
                                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -405,12 +451,12 @@ Item {
                         }
                     }
 
-                    // 3. Naming Template & Conflict Policy
+                    // 3. Naming Template & Conflict Policy (inside Advanced)
                     Column {
-                        visible: p.outputMode === "video"
+                        visible: podRoot.advancedOpen && p.outputMode === "video"
                         width: parent.width; spacing: 8
                         Text {
-                            text: "命名模板与重名处理"
+                            text: "文件命名与重名处理"
                             color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
                         }
                         Flow {
@@ -425,12 +471,14 @@ Item {
                                 delegate: Rectangle {
                                     required property var modelData
                                     readonly property bool sel: p.namingTemplate === modelData.value
-                                    width: ntTxt.width + 18; height: 30; radius: 15
-                                    color: sel ? Qt.rgba(tokens.focusRing.r, tokens.focusRing.g, tokens.focusRing.b, 0.24) : tokens.stageBg2
-                                    border.width: 1; border.color: sel ? tokens.focusRing : tokens.borderHairline
+                                    width: ntTxt.width + 20; height: 30; radius: tokens.radiusControl
+                                    color: sel ? tokens.focusRing : tokens.softFill
+                                    border.width: tokens.isContrast ? 1 : 0; border.color: sel ? tokens.focusRing : tokens.borderHairline
                                     Text {
                                         id: ntTxt; anchors.centerIn: parent; text: modelData.label
-                                        color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                        color: sel ? tokens.actionText : tokens.textSecondary
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                        font.weight: sel ? Font.DemiBold : Font.Normal
                                     }
                                     MouseArea {
                                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -444,17 +492,19 @@ Item {
                             Repeater {
                                 model: [
                                     { value: "rename", label: "重名自动重命名" },
-                                    { value: "skip", label: "跳过已验证成品" }
+                                    { value: "skip", label: "跳过已有成品" }
                                 ]
                                 delegate: Rectangle {
                                     required property var modelData
                                     readonly property bool sel: p.conflict === modelData.value
                                     width: (parent.width - 8) / 2; height: 32; radius: tokens.radiusControl
-                                    color: sel ? Qt.rgba(tokens.focusRing.r, tokens.focusRing.g, tokens.focusRing.b, 0.22) : tokens.stageBg2
-                                    border.width: 1; border.color: sel ? tokens.focusRing : tokens.borderHairline
+                                    color: sel ? tokens.focusRing : tokens.softFill
+                                    border.width: tokens.isContrast ? 1 : 0; border.color: sel ? tokens.focusRing : tokens.borderHairline
                                     Text {
                                         anchors.centerIn: parent; text: modelData.label
-                                        color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                        color: sel ? tokens.actionText : tokens.textSecondary
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                        font.weight: sel ? Font.DemiBold : Font.Normal
                                     }
                                     MouseArea {
                                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -468,15 +518,17 @@ Item {
                     AttachmentOptions {
                         id: attachmentOptions
                         width: parent.width
+                        visible: podRoot.advancedOpen
                         tokens: podRoot.tokens
                         stage: podRoot.stage
                     }
 
                     Column {
-                        width: parent.width; spacing: 15
+                        width: parent.width; spacing: 14
+                        visible: podRoot.advancedOpen
                         Text {
-                            text: "传输与带宽"
-                            color: tokens.textPrimary; font.family: tokens.fontFamily
+                            text: "传输与限速"
+                            color: tokens.textSecondary; font.family: tokens.fontFamily
                             font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
                         }
                         component Choices: Column {
@@ -484,14 +536,14 @@ Item {
                             required property string caption
                             required property string param
                             property bool rate: false
-                            width: parent.width; spacing: 4
+                            width: parent.width; spacing: 6
                             Text {
-                                text: choices.caption + (choices.rate ? "   ·   MiB/s" : "")
-                                color: tokens.textSecondary; font.family: tokens.fontFamily
+                                text: choices.caption + (choices.rate ? " · MB/s" : "")
+                                color: tokens.textMuted; font.family: tokens.fontFamily
                                 font.pixelSize: tokens.typeMicro
                             }
                             Flow {
-                                width: parent.width; spacing: 4
+                                width: parent.width; spacing: 6
                                 Repeater {
                                     model: choices.rate ? [0, 512, 1024, 2048, 4096, 8192, 16384] : [1, 2, 3, 4]
                                     LinkButton {
@@ -504,8 +556,8 @@ Item {
                                         primary: selected
                                         soft: !selected
                                         size: 13; inset: choices.rate ? 9 : 16
-                                        width: Math.max(34, implicitWidth)
-                                        height: 34
+                                        width: Math.max(36, implicitWidth)
+                                        height: 32
                                         enabled: choices.param !== "webConnections" || !podRoot.p.webSpeedLimitKiB
                                         onClicked: {
                                             let patch = {}
@@ -516,50 +568,30 @@ Item {
                                 }
                             }
                         }
-                        Choices { caption: "同时下载的任务数"; param: "localConcurrency" }
-                        Choices { caption: "本地总限速"; param: "localSpeedLimitKiB"; rate: true }
-                        Choices { caption: "视频分片连接上限"; param: "videoConnections" }
-                        Choices { caption: "直链连接上限"; param: "webConnections" }
+                        Choices { caption: "同时下载任务数"; param: "localConcurrency" }
+                        Choices { caption: "总下载限速"; param: "localSpeedLimitKiB"; rate: true }
+                        Choices { caption: "视频分段连接数"; param: "videoConnections" }
+                        Choices { caption: "直链连接数"; param: "webConnections" }
                         Choices { caption: "单条直链限速"; param: "webSpeedLimitKiB"; rate: true }
                         Text {
                             width: parent.width; wrapMode: Text.Wrap
-                            text: "普通视频和直链共享带宽，限速即时生效。网盘、直播和外部工具单独运行。连接上限用于新下载，站点不支持分片时自动使用单连接。"
-                                  + (p.webSpeedLimitKiB ? " 直链限速已锁定为单连接。" : "")
-                            color: tokens.textSecondary; font.family: tokens.fontFamily
-                            font.pixelSize: tokens.typeMicro; lineHeight: 1.22
+                            text: "普通视频与直链共享总限速，改动即时生效。"
+                                  + (p.webSpeedLimitKiB ? " 已启用单条直链限速，自动改为单连接。" : "")
+                            color: tokens.textMuted; font.family: tokens.fontFamily
+                            font.pixelSize: tokens.typeMicro; lineHeight: 1.3
                         }
                     }
 
-                    // 5. Directory & Read-only Proxy Mode
-                    Column {
-                        width: parent.width; spacing: 8
+                    // 5. Read-only Proxy Mode (inside Advanced)
+                    Rectangle {
+                        visible: podRoot.advancedOpen
+                        width: parent.width; height: 36; radius: tokens.radiusControl
+                        color: tokens.field; border.width: 1; border.color: tokens.borderHairline
                         Text {
-                            text: "目录与网络代理"
-                            color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
-                        }
-                        Rectangle {
-                            width: parent.width; height: 38; radius: tokens.radiusControl
-                            color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
-                            Text {
-                                anchors.fill: parent; anchors.margins: 10
-                                verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle
-                                text: "保存路径：" + p.saveDirectory
-                                color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                            }
-                            MouseArea {
-                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                onClicked: stage.chooseDirectory("video")
-                            }
-                        }
-                        Rectangle {
-                            width: parent.width; height: 34; radius: tokens.radiusControl
-                            color: tokens.cardSurface; border.width: 1; border.color: tokens.borderHairline
-                            Text {
-                                anchors.fill: parent; anchors.margins: 8
-                                verticalAlignment: Text.AlignVCenter
-                                text: "系统代理由 Windows 管理"
-                                color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                            }
+                            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                            verticalAlignment: Text.AlignVCenter
+                            text: "网络代理：跟随 Windows 系统设置"
+                            color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
                         }
                     }
                 }
