@@ -41,10 +41,10 @@ def _make_bundle(zip_path: Path, version_tag: str) -> str:
 
 @unittest.skipUnless(sys.platform == "win32" and CSC.is_file(), "Requires Windows .NET csc.exe")
 class TestWindowsSetupUninstall(unittest.TestCase):
-    def _compile_setup(self, out_dir: Path, bundle_zip: Path, bundle_hash: str) -> Path:
-        hash_file = out_dir / "bundle.sha256.txt"
+    def _compile_setup(self, out_dir: Path, bundle_zip: Path, bundle_hash: str, exe_name: str) -> Path:
+        hash_file = out_dir / f"{exe_name}.sha256.txt"
         hash_file.write_text(bundle_hash, encoding="ascii")
-        exe = out_dir / "SetupTest.exe"
+        exe = out_dir / exe_name
         cmd = [
             str(CSC),
             "/nologo",
@@ -71,12 +71,13 @@ class TestWindowsSetupUninstall(unittest.TestCase):
             base = Path(td)
             zip_v1 = base / "v1.zip"
             h1 = _make_bundle(zip_v1, "v1")
-            exe1 = self._compile_setup(base, zip_v1, h1)
+            exe1 = self._compile_setup(base, zip_v1, h1, "SetupTest-v1.exe")
 
             scratch = base / "install_root"
+            err_file = Path(str(scratch) + ".error.txt")
             res = subprocess.run([str(exe1), "--verify-install", str(scratch)], capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, msg=(scratch.with_suffix(".error.txt").read_text(encoding="utf-8")
-                                                      if scratch.with_suffix(".error.txt").exists() else res.stderr))
+            self.assertEqual(res.returncode, 0, msg=(err_file.read_text(encoding="utf-8")
+                                                      if err_file.exists() else res.stderr))
 
             programs = scratch / "Programs"
             menu = scratch / "Menu"
@@ -86,12 +87,13 @@ class TestWindowsSetupUninstall(unittest.TestCase):
             self.assertTrue((menu / "Luma.lnk").is_file())
             self.assertTrue((menu / "Luma 经典界面.lnk").is_file())
 
-            # Upgrade to v2 so previous.bak and two 16-hex version dirs exist.
+            # Upgrade to v2 using a distinct EXE name (avoiding AV/lock reuse on CI).
             zip_v2 = base / "v2.zip"
             h2 = _make_bundle(zip_v2, "v2")
-            exe2 = self._compile_setup(base, zip_v2, h2)
+            exe2 = self._compile_setup(base, zip_v2, h2, "SetupTest-v2.exe")
             res = subprocess.run([str(exe2), "--verify-upgrade", str(scratch)], capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertEqual(res.returncode, 0, msg=(err_file.read_text(encoding="utf-8")
+                                                      if err_file.exists() else res.stderr))
             ver2_dir = programs / h2[:16]
             self.assertTrue(ver2_dir.is_dir())
             self.assertTrue((menu / "previous.bak").is_dir())
