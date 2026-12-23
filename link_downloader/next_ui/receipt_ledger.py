@@ -63,6 +63,7 @@ _WARN_NEWER = (
 )
 _WARN_UNREADABLE = "无法读取未知回执记录文件，已保留原文件；本次仅在内存中防护。"
 _WARN_WRITE = "未知回执记录写入失败（{detail}），本次仅在内存中保留，重启后可能无法恢复。"
+_WARN_WRITE_PREFIX = "未知回执记录写入失败"
 
 
 def _utc_now() -> str:
@@ -231,6 +232,9 @@ class ReceiptLedger:
         # True while the ledger may write to disk. A degraded ledger still
         # accepts in-memory mutations, it just never touches the file.
         self._can_write = True
+        # True only after an atomic replace failed (transient I/O condition);
+        # a later explicit pending write may retry persistence.
+        self._write_failed = False
         # True once a corrupt file was copied to its ``.corrupt`` backup: the
         # fresh in-memory ledger then wins until the next atomic write
         # replaces the main file (the backup keeps the original bytes).
@@ -397,9 +401,15 @@ class ReceiptLedger:
         return set(self.unknown_records(share_key))
 
     # ---- mutations -----------------------------------------------------
-    def _mutate(self, mutation) -> bool:
+    def _mutate(self, mutation, *, retry_failed_write: bool = False,
+                rollback_on_fail: bool = False) -> bool:
         with self._lock:
+            if retry_failed_write and self._write_failed and not self._can_write:
+                # A previous atomic replace failed; a new explicit write may
+                # try again after the storage condition was cleared.
+                self._can_write = True
             document = self._refresh_from_disk()
+            previous = copy.deepcopy(document) if rollback_on_fail else None
             changed, updated = mutation(document)
             self._data = document if updated is None else updated
             if not changed:
@@ -407,8 +417,13 @@ class ReceiptLedger:
             self._data["schemaVersion"] = SCHEMA_VERSION
             self._data["updatedAt"] = _utc_now()
             if not self._can_write:
+                if rollback_on_fail:
+                    self._data = previous
                 return False
-            return self._write_atomic(self._data)
+            ok = self._write_atomic(self._data)
+            if not ok and rollback_on_fail:
+                self._data = previous
+            return ok
 
     def _share_entry(self, document: dict[str, Any], share_key: str) -> dict[str, Any]:
         digest, provider, label = share_identity(share_key)
@@ -471,7 +486,7 @@ class ReceiptLedger:
                 changed = True
             return changed, document
 
-        return self._mutate(mutation)
+        return self._mutate(mutation, retry_failed_write=True, rollback_on_fail=True)
 
     def clear_pending(self, share_key: str, entry_ids) -> bool:
         """Drop only still-``pending`` records (a request that was never sent)."""
@@ -540,6 +555,9 @@ class ReceiptLedger:
                 try:
                     os.replace(temp_name, self.path)
                     temp_name = ""
+                    self._write_failed = False
+                    if self.warning.startswith(_WARN_WRITE_PREFIX):
+                        self._set_warning("")
                     return True
                 except PermissionError as error:
                     # Windows: the target can be briefly held by an indexer or
@@ -549,6 +567,7 @@ class ReceiptLedger:
             raise last_error if last_error is not None else OSError("replace failed")
         except OSError as error:
             self._can_write = False
+            self._write_failed = True
             self._set_warning(_WARN_WRITE.format(detail=error.strerror or error))
             return False
         finally:

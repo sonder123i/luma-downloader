@@ -201,8 +201,12 @@ class QueueCleanupRecordTest(unittest.TestCase):
         record = {"path": str(stage), "token": token, "dir": str(self.save)}
         published = self.save / "样片.mp4"
         published.write_bytes(b"done")
-        self.queue.finished({"kind": "result", "path": str(published),
-                             "cleanup_path": str(stage), "cleanup": record}, task["id"])
+        # The folder is held during the automatic cleanup attempt: the
+        # record must survive until the manual recovery below.
+        with mock.patch.object(stage_cleanup, "remove_stage",
+                               side_effect=OSError("synthetic occupation")):
+            self.queue.finished({"kind": "result", "path": str(published),
+                                 "cleanup_path": str(stage), "cleanup": record}, task["id"])
         saved = self.queue.tasks[task["id"]]
         self.assertEqual(saved["status"], "completed")
         self.assertEqual(saved["cleanup"], record)
@@ -228,8 +232,10 @@ class QueueCleanupRecordTest(unittest.TestCase):
         stage, token = stage_cleanup.create_stage(self.save)
         (stage / "leftover.bin").write_bytes(b"x")
         record = {"path": str(stage), "token": token, "dir": str(self.save)}
-        self.queue.finished({"kind": "error", "text": "网络失败",
-                             "cleanup_path": str(stage), "cleanup": record}, task["id"])
+        with mock.patch.object(stage_cleanup, "remove_stage",
+                               side_effect=OSError("synthetic occupation")):
+            self.queue.finished({"kind": "error", "text": "网络失败",
+                                 "cleanup_path": str(stage), "cleanup": record}, task["id"])
         saved = self.queue.tasks[task["id"]]
         self.assertEqual(saved["status"], "failed")
         self.assertEqual(saved["error"], "网络失败 临时文件夹未能清理：" + str(stage))
@@ -256,8 +262,10 @@ class QueueCleanupRecordTest(unittest.TestCase):
         stage, token = stage_cleanup.create_stage(self.save)
         (stage / "leftover.bin").write_bytes(b"x")
         record = {"path": str(stage), "token": token, "dir": str(self.save)}
-        self.queue.finished({"kind": "error", "text": "网络失败",
-                             "cleanup_path": str(stage), "cleanup": record}, task["id"])
+        with mock.patch.object(stage_cleanup, "remove_stage",
+                               side_effect=OSError("synthetic occupation")):
+            self.queue.finished({"kind": "error", "text": "网络失败",
+                                 "cleanup_path": str(stage), "cleanup": record}, task["id"])
         self.queue.shutdown()
         self.queue.lock.unlock()
         # Someone replaced the folder contents or the owner record.
@@ -308,8 +316,10 @@ class QueueCleanupRecordTest(unittest.TestCase):
         published = self.save / "样片.mp4"
         published.write_bytes(b"published")
         record = {"path": str(stage), "token": token, "dir": str(self.save)}
-        self.queue.finished({"kind": "result", "path": str(published),
-                             "cleanup_path": str(stage), "cleanup": record}, task["id"])
+        with mock.patch.object(stage_cleanup, "remove_stage",
+                               side_effect=OSError("synthetic occupation")):
+            self.queue.finished({"kind": "result", "path": str(published),
+                                 "cleanup_path": str(stage), "cleanup": record}, task["id"])
         saved = self.queue.tasks[task["id"]]
         self.assertEqual(saved["status"], "completed")
         self.assertEqual(saved["fileStamp"], [len(b"published"), published.stat().st_mtime_ns])

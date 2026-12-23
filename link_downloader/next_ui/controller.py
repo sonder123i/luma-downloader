@@ -6923,7 +6923,32 @@ class RealStageController(QObject):
         # outstanding.
         chunk_ids = [str(entry.get("id", "")) for entry in chunk if str(entry.get("id", ""))]
         inflight_ids = set(chunk_ids)
-        self._pan_model.mark_pending_rows(inflight_ids, submit_share_key)
+        if not self._pan_model.mark_pending_rows(inflight_ids, submit_share_key):
+            # Durable pending is a precondition for sending.  This batch and
+            # every later queued batch were never sent, so keep them
+            # explicitly retryable and stop instead of risking duplicates
+            # after a restart.
+            unsubmitted = set(chunk_ids)
+            for queued in self._pan_submit_queue:
+                unsubmitted.update(str(entry.get("id", "")) for entry in queued if str(entry.get("id", "")))
+            self._pan_submit_queue.clear()
+            self._pan_stop_add = False
+            if unsubmitted:
+                self._pan_model.retain_submit_rows(unsubmitted)
+            remaining = self._pan_submit_total - self._pan_submit_done
+            self._pan_model.set_submit_progress(
+                operation="idle", done=self._pan_submit_done, total=self._pan_submit_total, stopped=True
+            )
+            message = (
+                f"回执账本写入失败：已确认 {self._pan_submit_done} 项，"
+                f"剩余 {remaining} 项未发送，选择已保留；恢复数据目录写入后可重新提交，"
+                "若仍失败请重启后再试。"
+            )
+            warning = self._pan_model.receiptWarning
+            if warning:
+                message += f"（{warning}）"
+            self.toast.emit(message, "warning")
+            return
         self._pan_submit_inflight_entries.append(inflight_ids)
         payload = {"sessionId": sid, "entries": [dict(entry) for entry in chunk], "saveDir": save_dir}
         self._engine.request("addShareTasks", payload, _done)

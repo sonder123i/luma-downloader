@@ -1119,10 +1119,28 @@ class VideoQueue(QObject):
                     started.add(worker)
                     self._start(task, worker)
 
+    def _recovery_hold(self, task_id, task):
+        """True when a fresh download must not start over this task's stage."""
+        return bool(task.get("stageHold") is True
+                    or "pendingPublish" in task
+                    or queue_publish.valid_binding(task.get("stage"))
+                    or task_id in self.pending_completion
+                    or task_id in self.pending_publish)
+
     def _start(self, task, worker):
+        task_id = task["id"]
+        if self._recovery_hold(task_id, task):
+            # Execution boundary: a held/pending stage is never reused for a
+            # fresh download.  A queued row goes through the single recovery
+            # path, which may publish a verified product but never re-downloads.
+            if task.get("status") == "queued":
+                paused = dict(task, status="paused", percent=0, phase=self.paused_label(task),
+                              error=task.get("error") or STAGE_REVIEW_ERROR)
+                if self.commit_task(paused):
+                    self.retry(task_id)
+            return
         running = dict(task, status="running", percent=None, phase="正在准备下载…")
         running.pop("dashReady", None)
-        task_id = task["id"]
         # Preallocate the controlled stage name/token in the same atomic
         # running commit, so a restart can find the one folder this task owns
         # without scanning and cannot mistake a user folder for it.
@@ -1416,29 +1434,45 @@ class VideoQueue(QObject):
         if self.closing or not self.writable:
             return set()
         resume = target == "queued"
-        previous = {key: task for key, task in self.tasks.items()
-                    if key in ids and task["status"] == source}
-        if not previous:
+        previous = {}
+        reconcile = []
+        for key in ids:
+            task = self.tasks.get(key)
+            if not isinstance(task, dict) or task["status"] != source:
+                continue
+            if resume and self._recovery_hold(key, task):
+                # Held/pending stages use the single-item recovery decision
+                # instead of becoming a new download in bulk.
+                reconcile.append(key)
+                continue
+            previous[key] = task
+        if not previous and not reconcile:
             return set()
         updated = {key: dict(task, status=target, phase="" if resume else self.paused_label(task))
                    for key, task in previous.items()}
         if source == "failed":
             for task in updated.values():
                 task.update(percent=0, error="")
-        self.tasks.update(updated)
-        try:
-            self.save()
-        except OSError as error:
-            self.tasks.update(previous)
-            self.report_error(str(error))
-            return set()
-        if self.error:
-            self.report_error("")
-        for task in updated.values():
-            self.changed.emit(self._signal_task(task))
-        if resume:
+        if previous:
+            self.tasks.update(updated)
+            try:
+                self.save()
+            except OSError as error:
+                self.tasks.update(previous)
+                self.report_error(str(error))
+                return set()
+            if self.error:
+                self.report_error("")
+            for task in updated.values():
+                self.changed.emit(self._signal_task(task))
+        recovered = set()
+        for key in reconcile:
+            self.retry(key)
+            if self.tasks.get(key, {}).get("status") != source:
+                recovered.add(key)
+        if resume and (previous or recovered):
             self.schedule()
-        return set(updated)
+        return set(updated) | recovered
 
     def pause(self, task_id):
         task = self.tasks[task_id]
@@ -1680,14 +1714,20 @@ class VideoQueue(QObject):
         if "pendingPublish" in task:
             self.recover_publish(task_id)
             return
+        if task_id in self.pending_completion or task_id in self.pending_publish:
+            # A published product/document is waiting only for its final
+            # task-record commit; never re-enter stage recovery for it.
+            self._retry_publish_commit(task_id)
+            return
         if "stage" in task and queue_publish.valid_binding(task.get("stage")):
             if self.recover_stage(task_id) is None and "stage" in self.tasks.get(task_id, {}):
                 return
             task = self.tasks[task_id]
             if task.get("status") == "completed":
                 return
-        if task_id in self.pending_completion or task_id in self.pending_publish:
-            self._retry_publish_commit(task_id)
+        if task.get("stageHold") is True:
+            # Held without a verifiable stage binding: keep the hold, never
+            # treat it as an ordinary paused task that may re-download.
             return
         if not self._cleanup_before_forget([task_id]):
             return

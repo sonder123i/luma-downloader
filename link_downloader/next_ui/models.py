@@ -1297,21 +1297,28 @@ class PanBrowserModel(_BaseListModel):
                 row["selectable"] = bool(not row.get("isDir"))
         self.unknownRowCountChanged.emit()
 
-    def mark_pending_rows(self, entry_ids: set[str], share_key: str | None = None) -> None:
-        """Record entries whose request was sent but not answered yet."""
+    def mark_pending_rows(self, entry_ids: set[str], share_key: str | None = None) -> bool:
+        """Persist pending entries before a request is sent.
+
+        Returns True only when the pending markers are durable on disk.  On
+        failure nothing is marked as sent or unknown: the caller must keep
+        the entries selected and retryable and must not send the request.
+        """
         keys = {str(e) for e in entry_ids}
         if not keys:
-            return
+            return False
         share = self._state_share if share_key is None else str(share_key)
+        ledger = self._receipt_ledger
+        if ledger is None or not share or not ledger.mark_pending(share, keys):
+            self._persist_warning_changed()
+            return False
+        self._persist_warning_changed()
         for entry_id in keys:
             self._entry_state[(share, entry_id)] = {
                 "lockState": "pending",
                 "statusText": "已发送，等待回执",
             }
             self._restored_unknown.pop((share, entry_id), None)
-        if self._receipt_ledger is not None and share:
-            self._receipt_ledger.mark_pending(share, keys)
-            self._persist_warning_changed()
         changed = False
         for row in self._all_rows:
             if row.get("rowType") != "file" or str(row.get("entryId", "")) not in keys:
@@ -1326,6 +1333,7 @@ class PanBrowserModel(_BaseListModel):
             self._rebuild_visible(reset=True)
             self._emit_selection_metrics()
         self.unknownRowCountChanged.emit()
+        return True
 
     def clear_pending_rows(self, entry_ids: set[str], share_key: str | None = None) -> None:
         """Clear the in-flight marker of entries the engine refused.
@@ -2096,6 +2104,7 @@ class DownloadQueueModel(_BaseListModel):
         states = {"pause": ("running", "queued"), "resume": ("paused",), "retry": ("failed",)}
         return [t for t in self._visible_tasks if t["status"] in states.get(action, ())
                 and (not self._picking or t["taskKey"] in self._picked)
+                and not (action == "resume" and t.get("stageHold"))
                 and t.get("can" + action.title()) and not t["recoveryAction"]]
 
     @Property("QVariantMap", notify=batchChanged)

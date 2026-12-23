@@ -546,13 +546,23 @@ class TestNextUiReceiptLedger(unittest.TestCase):
             self.assertTrue(any("版本" in text and level == "warning" for text, level in toasts), toasts)
             self.assertEqual(wb.ledger_path.read_bytes(), newer)
 
-            # Memory-only guard for this run; file stays byte-identical.
-            self._submit_without_receipt(ctrl, eng, pending, files, MEGA_A)
-            self.assertEqual(model.unknown_entries(), {"A0"})
-            self.assertEqual(wb.ledger_path.read_bytes(), newer)
-            ctrl.panAcknowledgeUnknown()
+            # Memory-only degraded ledger cannot durably record pending, so
+            # a new batch must not be sent; the file stays byte-identical and
+            # the never-sent selection remains retryable.
+            toasts.clear()
+            ctrl.panSelectAllVisible(True)
+            ctrl.panDownloadSelected()
+            self.assertEqual(pending, [])
+            self.assertEqual(model.pending_entries(), set())
             self.assertEqual(model.unknown_entries(), set())
+            self.assertEqual(model.selectedCount, 1)
+            rows = {r["entryId"]: r for r in model._all_rows if r.get("rowType") == "file"}
+            self.assertTrue(rows["A0"]["checked"] and rows["A0"]["selectable"])
+            self.assertEqual(rows["A0"]["lockState"], "none")
+            self.assertTrue(any("账本写入失败" in text and level == "warning"
+                                for text, level in toasts), toasts)
             self.assertEqual(wb.ledger_path.read_bytes(), newer)
+            self.assertIn("版本", ctrl.panReceiptWarning)
         finally:
             ctrl.shutdown()
 
