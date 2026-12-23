@@ -68,6 +68,10 @@ def _git_head_sha() -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--generate-key-pair", metavar="DIR", help="在仓库外生成 ECDSA P-256 密钥对并退出")
     parser.add_argument("--artifact", help="更新包路径（如 Luma-Setup.exe 或便携 ZIP）")
