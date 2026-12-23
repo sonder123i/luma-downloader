@@ -165,15 +165,15 @@ class TestUpdaterBridge(unittest.TestCase):
         self.assertFalse(bridge.installUpdate())
         launcher.assert_not_called()
 
-        # From a real hash16 install directory, launches --silent-update with relaunch=1.
+        # From a real hash16 install directory, launches Inno silent install into the root with relaunch=1.
         fake_install = self.base / "LumaDownloader" / "0123456789abcdef"
         fake_install.mkdir(parents=True)
         bridge._resolve_install_target = lambda app_dir=None: (fake_install.parent, self.base / "Menu")
         self.assertTrue(bridge.installUpdate())
         args = launcher.call_args.args[0]
-        self.assertEqual(args[1], "--silent-update")
-        self.assertEqual(args[2], str(fake_install.parent))
-        self.assertEqual(args[4], "1")
+        self.assertEqual(args[1], "/VERYSILENT")
+        self.assertIn(f"/DIR={fake_install.parent}", args)
+        self.assertIn("/LUMA_RELAUNCH=1", args)
 
     def test_corrupted_download_is_deleted_and_rejected(self):
         manifest = _make_signed_manifest(self.key, "k1", self.payload)

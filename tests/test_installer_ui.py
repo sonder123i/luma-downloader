@@ -191,6 +191,60 @@ class TestPackagingAndAcceptanceScripts(unittest.TestCase):
         self.assertIn("QuietUninstallString", text)
         self.assertIn('install_dir / "Luma-Uninstall.exe"', text)
 
+    def test_acceptance_requires_official_is1_entry_for_target_dir(self):
+        acceptance = _load_module("acceptance_install_check", ACCEPTANCE)
+        inst = Path(r"C:\luma-test\inst")
+        good = {
+            "DisplayName": acceptance.APP_DISPLAY_NAME,
+            "UninstallString": f'"{inst}\\Luma-Uninstall.exe"',
+            "QuietUninstallString": f'"{inst}\\Luma-Uninstall.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART',
+            "InstallLocation": str(inst) + "\\",
+        }
+        sub = acceptance.OFFICIAL_UNINSTALL_SUBKEY
+        self.assertTrue(acceptance.is_official_entry(sub, good, install_dir=inst))
+        self.assertFalse(acceptance.is_official_entry(sub[:-4], good, install_dir=inst))
+        bogus = dict(good, InstallLocation="")
+        self.assertFalse(acceptance.is_official_entry("{{B9D3A74E-6C12-4F5A-8B2E-4C7A1E8F9D01}", bogus, install_dir=inst))
+        self.assertFalse(acceptance.is_official_entry(sub, good, install_dir=Path(r"C:\other")))
+        wrong_uninst = dict(good, UninstallString=f'"{inst}\\unins000.exe"')
+        self.assertFalse(acceptance.is_official_entry(sub, wrong_uninst, install_dir=inst))
+        wrong_quiet = dict(good, QuietUninstallString=f'"{inst}\\Luma-Uninstall.exe" /SILENT')
+        self.assertFalse(acceptance.is_official_entry(sub, wrong_quiet, install_dir=inst))
+        self.assertIn("_is1", ISS.read_text(encoding="utf-8-sig").split("[Code]")[1])
+        self.assertIn("Uninstall\\LumaDownloader", ISS.read_text(encoding="utf-8-sig").split("[Code]")[1])
+
+    def test_installer_shell_handles_legacy_cli_and_updater_flags_match(self):
+        cs = UI_CS.read_text(encoding="utf-8")
+        self.assertIn('"--silent-update"', cs)
+        self.assertIn('"/LUMA_RELAUNCH="', cs)
+        self.assertIn('"--uninstall"', cs)
+        self.assertIn("RunLegacyUninstall", cs)
+        self.assertIn('Uninstall\\{B9D3A74E-6C12-4F5A-8B2E-4C7A1E8F9D01}_is1', cs)
+
+    def test_readme_version_and_release_workflow_binding(self):
+        import tomllib
+        ver = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("0.0.0", readme)
+        self.assertIn(f"LumaDownloader-{ver}-win64-portable.zip", readme)
+        self.assertIn("build_inno_setup.py", readme)
+        self.assertIn("Luma-Uninstall.exe", readme)
+
+        release_yml = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("ref: ${{ github.event.inputs.tag || github.ref }}", release_yml)
+        self.assertIn('git rev-parse "$tag^{commit}"', release_yml)
+        self.assertIn("$headSha -ne $tagCommit", release_yml)
+        self.assertIn("Run core offline unittest gates on the exact release commit", release_yml)
+        self.assertIn("--source-sha", release_yml)
+        self.assertIn('"--target", $env:SOURCE_SHA', release_yml)
+
+        ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("uv sync --locked", ci_yml)
+
+        build_py = (ROOT / "android" / "build.py").read_text(encoding="utf-8")
+        self.assertNotIn("E:/AndroidSdk", build_py)
+        self.assertNotIn("Adoptium", build_py)
+
 
 if __name__ == "__main__":
     unittest.main()

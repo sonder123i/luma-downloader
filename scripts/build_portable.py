@@ -851,6 +851,13 @@ def build(out_dir, python_dir, site_packages, bin_dir, *, base_license=None, inc
     root_license = ROOT / "LICENSE"
     if root_license.is_file():
         shutil.copy2(root_license, stage / "LICENSE")
+    bundled_lic_dir = ROOT / "third_party" / "license_texts"
+    if bundled_lic_dir.is_dir():
+        for lic_file in sorted(bundled_lic_dir.iterdir()):
+            if lic_file.is_file():
+                shutil.copy2(lic_file, licenses_dir / lic_file.name)
+    if (third_party / "ffmpeg-LICENSE.txt").is_file():
+        shutil.copy2(third_party / "ffmpeg-LICENSE.txt", licenses_dir / "ffmpeg-LICENSE.txt")
     pkg_lic_count = 0
     for dist_info in sorted(site_packages.glob("*.dist-info")):
         if not dist_info.is_dir():
@@ -873,11 +880,15 @@ def build(out_dir, python_dir, site_packages, bin_dir, *, base_license=None, inc
         "- Project license: LICENSE (GNU GPL v3.0 or later)\n"
         "- Full inventory:  THIRD-PARTY-NOTICES.md\n"
         f"- Collected Python dist-info license files: {pkg_lic_count}\n"
-        "- FFmpeg / ffprobe (GPL-3.0-or-later): see ../third_party/ffmpeg-LICENSE.txt\n"
-        "  Upstream build source: https://github.com/MoyerZhang-Claude/link-downloader/releases/tag/v2.8.1\n"
-        "- pan-engine.exe (GPL-3.0): https://github.com/MoyerZhang-Claude/link-downloader/tree/v2.8.1/pan\n"
-        "- Deno (MIT): https://github.com/denoland/deno/releases/tag/v2.9.8\n"
-        "- CPython (PSF-2.0): https://www.python.org/downloads/release/python-31216/\n",
+        "- FFmpeg / ffprobe (GPL-3.0-or-later): ffmpeg-LICENSE.txt, ffmpeg-build-info.txt\n"
+        "  FFmpeg source commit: https://github.com/FFmpeg/FFmpeg/tree/5993347a1b84a88892ac66a8ef981f7f18e9997c\n"
+        "  Upstream binary distribution (v2.8.1, commit 55027f1f05deae12796dea7dd0111db15f23f673):\n"
+        "  https://github.com/MoyerZhang-Claude/link-downloader/releases/tag/v2.8.1\n"
+        "- pan-engine.exe (GPL-3.0): commit 55027f1f05deae12796dea7dd0111db15f23f673 (pan/cmd/pan-engine)\n"
+        "  https://github.com/MoyerZhang-Claude/link-downloader/tree/55027f1f05deae12796dea7dd0111db15f23f673/pan\n"
+        "- Deno (MIT): Deno-LICENSE.md, https://github.com/denoland/deno/releases/tag/v2.9.8\n"
+        "- Qt / PySide6 (LGPL-3.0-only or GPL): Qt-LGPL-3.0-only.txt, GPL-3.0-only.txt\n"
+        "- CPython (PSF-2.0): CPython-LICENSE.txt\n",
     )
 
     python_version = validated["python"]["actual"]

@@ -1,29 +1,58 @@
-"""Build the Stage 2 (Kotlin + Jetpack Compose + Material 3 Expressive) APK via local Gradle & SDK."""
+"""Build the experimental A11 Android APK via Gradle and a configured Android SDK."""
 import argparse
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 
 here = Path(__file__).resolve().parent
 project = here.parent
-sdk = Path(os.environ.get("ANDROID_HOME", "E:/AndroidSdk"))
-tools = sdk / "build-tools/36.0.0"
 
-# Prefer JDK 21 for AGP 9.1 / Gradle 9.4; fallback to existing JAVA_HOME.
-jdk21 = Path("C:/Program Files/Eclipse Adoptium/jdk-21.0.12.101-hotspot")
-java_home = jdk21 if jdk21.is_dir() else Path(os.environ["JAVA_HOME"])
 
-# Locate cached Gradle 9.4.1 wrapper binary on Windows (falls back to PATH gradle).
+def resolve_environment():
+    sdk_raw = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    local_props = here / "local.properties"
+    if not sdk_raw and local_props.is_file():
+        for line in local_props.read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith("sdk.dir="):
+                sdk_raw = line.split("=", 1)[1].strip().replace("\\:", ":").replace("\\\\", "\\")
+                break
+    if not sdk_raw:
+        raise SystemExit("Set ANDROID_HOME (or sdk.dir in android/local.properties) to your Android SDK path.")
+    sdk = Path(sdk_raw)
+    tools = sdk / "build-tools/36.0.0"
+    if not (tools / "apksigner.bat").is_file():
+        raise SystemExit(f"Android SDK Build Tools 36.0.0 not found under {tools}")
+
+    java_raw = os.environ.get("JAVA_HOME")
+    if not java_raw:
+        raise SystemExit("Set JAVA_HOME to a JDK 21 installation (required by AGP 9.1 / Gradle 9.4).")
+    java_home = Path(java_raw)
+    if not (java_home / "bin/java.exe").is_file():
+        raise SystemExit(f"JDK not found at JAVA_HOME={java_home}")
+    return sdk, tools, java_home
+
+
 def find_gradle():
-    dists = Path.home() / ".gradle/wrapper/dists"
-    for cand in sorted(dists.glob("gradle-9.4.*/**/bin/gradle.bat")):
+    wrapper = here / ("gradlew.bat" if os.name == "nt" else "gradlew")
+    if wrapper.is_file():
+        return wrapper
+    gradle_home = os.environ.get("GRADLE_HOME")
+    if gradle_home:
+        candidate = Path(gradle_home) / "bin" / ("gradle.bat" if os.name == "nt" else "gradle")
+        if candidate.is_file():
+            return candidate
+    # Only accept the exact pinned Gradle version from the local wrapper cache.
+    exe = "gradle.bat" if os.name == "nt" else "gradle"
+    for cand in sorted(Path.home().glob(f".gradle/wrapper/dists/gradle-9.4.1-bin/*/gradle-9.4.1/bin/{exe}")):
         return cand
-    found = shutil.which("gradle.bat") or shutil.which("gradle")
-    if not found:
-        raise FileNotFoundError("Gradle 9.4+ binary not found in ~/.gradle/wrapper/dists or PATH")
-    return Path(found)
+    found = shutil.which("gradle.bat" if os.name == "nt" else "gradle")
+    if found:
+        return Path(found)
+    raise FileNotFoundError(
+        "Gradle 9.4.1 not found. Run `gradle wrapper --gradle-version 9.4.1` once, "
+        "set GRADLE_HOME, or install Gradle 9.4.1 on PATH."
+    )
 
 
 def main():
@@ -32,6 +61,7 @@ def main():
     ap.add_argument("--variant", default="Release", choices=["Release", "Debug"])
     args = ap.parse_args()
 
+    sdk, tools, java_home = resolve_environment()
     out = project / "build/a11"
     tmp = project / ".tmp/a01"
     out.mkdir(parents=True, exist_ok=True)

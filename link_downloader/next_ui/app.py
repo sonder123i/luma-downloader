@@ -232,6 +232,8 @@ def _run_workbench(app, args, root, guard: SingleInstanceGuard | None = None):
         desktop_options=desktop_options,
     )
     desktop = getattr(engine, "_luma_desktop", None)
+    if desktop is not None and hasattr(ctrl, "updater"):
+        ctrl.updater._quit_fn = desktop._finalize_quit
     if desktop is not None and guard is not None:
         desktop.bind_instance_guard(guard)
     if args.route:

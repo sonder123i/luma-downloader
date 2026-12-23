@@ -20,6 +20,8 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 APP_ID = "{B9D3A74E-6C12-4F5A-8B2E-4C7A1E8F9D01}"
+APP_DISPLAY_NAME = "Luma Downloader · 微光下载器"
+OFFICIAL_UNINSTALL_SUBKEY = APP_ID + "_is1"
 UNINSTALL_HIVES = (
     (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
     (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
@@ -42,7 +44,38 @@ def run(cmd, *, cwd=None, timeout=600, env=None):
     )
 
 
-def find_uninstall_entry():
+def _norm_dir(value) -> str:
+    raw = str(value or "").strip().strip('"')
+    if not raw:
+        return ""
+    return os.path.normcase(os.path.abspath(raw.rstrip("\\/")))
+
+
+def is_official_entry(sub: str, values: dict, install_dir: Path | None = None) -> bool:
+    """True only for Inno's official <AppId>_is1 entry of this exact install."""
+    if sub.lower() != OFFICIAL_UNINSTALL_SUBKEY.lower():
+        return False
+    if str(values.get("DisplayName") or "") != APP_DISPLAY_NAME:
+        return False
+    uninstall = str(values.get("UninstallString") or "")
+    quiet = str(values.get("QuietUninstallString") or "")
+    try:
+        uninst_path = parse_exe(uninstall)
+    except Exception:
+        return False
+    if uninst_path.name.lower() != "luma-uninstall.exe" or "/VERYSILENT" not in quiet:
+        return False
+    loc = _norm_dir(values.get("InstallLocation"))
+    if install_dir is not None:
+        expected = _norm_dir(install_dir)
+        if loc != expected or _norm_dir(uninst_path.parent) != expected:
+            return False
+    elif not loc:
+        return False
+    return True
+
+
+def find_uninstall_entry(install_dir: Path | None = None):
     for hive, root in UNINSTALL_HIVES:
         try:
             key = winreg.OpenKey(hive, root)
@@ -64,15 +97,49 @@ def find_uninstall_entry():
                             values[name] = winreg.QueryValueEx(entry, name)[0]
                         except OSError:
                             pass
-                blob = " ".join(str(v) for v in values.values()).lower()
-                if ("luma-uninstall.exe" in blob or "unins000.exe" in blob) and (
-                    "luma" in blob.lower() or APP_ID.lower() in sub.lower()
-                ):
+                if is_official_entry(sub, values, install_dir=install_dir):
                     return {"hive": "HKCU" if hive == winreg.HKEY_CURRENT_USER else "HKLM",
                             "key": root + "\\" + sub, "values": values}
             except OSError:
                 continue
     return None
+
+
+def find_stale_entries(install_dir: Path) -> list[str]:
+    """Find bogus, legacy or foreign uninstall keys pointing at this install dir."""
+    stale = []
+    expected = _norm_dir(install_dir)
+    for hive, root in UNINSTALL_HIVES:
+        try:
+            key = winreg.OpenKey(hive, root)
+        except OSError:
+            continue
+        idx = 0
+        while True:
+            try:
+                sub = winreg.EnumKey(key, idx)
+            except OSError:
+                break
+            idx += 1
+            try:
+                with winreg.OpenKey(hive, root + "\\" + sub) as entry:
+                    values = {}
+                    for name in ("DisplayName", "UninstallString", "QuietUninstallString", "InstallLocation"):
+                        try:
+                            values[name] = winreg.QueryValueEx(entry, name)[0]
+                        except OSError:
+                            pass
+                if is_official_entry(sub, values, install_dir=install_dir):
+                    continue
+                loc_match = bool(expected and _norm_dir(values.get("InstallLocation")) == expected)
+                str_match = str(install_dir).lower() in (
+                    str(values.get("UninstallString", "")) + str(values.get("QuietUninstallString", ""))
+                ).lower()
+                if loc_match or str_match or "{{b9d3a74e" in sub.lower():
+                    stale.append(root + "\\" + sub)
+            except OSError:
+                continue
+    return stale
 
 
 def parse_exe(uninstall_string: str) -> Path:
@@ -110,7 +177,7 @@ def main(argv: list[str]) -> int:
         # 1) Real silent install of the complete 0.1.0 package.
         install_cmd = [
             setup_exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
-            f"/DIR={install_dir}", "/MERGETASKS=!desktopicon",
+            f"/DIR={install_dir}", "/MERGETASKS=!desktopicon,!startmenuicon",
             f"/LOG={install_log}",
         ]
         t0 = time.monotonic()
@@ -164,29 +231,35 @@ def main(argv: list[str]) -> int:
         )
 
         # 2) Registered uninstall entry (Inno Setup uses HKCU for per-user installs).
-        entry = find_uninstall_entry()
+        entry = find_uninstall_entry(install_dir)
+        stale_keys = find_stale_entries(install_dir)
         report["registered_uninstall"] = entry
-        report["checks"]["uninstall_registered"] = bool(
-            entry
-            and "luma-uninstall.exe" in str(entry["values"].get("UninstallString", "")).lower()
-            and "/VERYSILENT" in str(entry["values"].get("QuietUninstallString", ""))
-        )
+        report["stale_uninstall_entries_after_install"] = stale_keys
+        report["checks"]["uninstall_registered"] = bool(entry and not stale_keys)
         if not report["checks"]["uninstall_registered"]:
             raise RuntimeError("Registered uninstall entry missing after silent install")
 
-        # 3) Launch installed app (real installed entry, default user profile).
+        # 3) Launch installed app with fully isolated app data (never touch real profile).
+        local_base = work / "localappdata"
+        roam_base = work / "roaming"
+        data_dir = local_base / "LinkDownloadDesktop"
+        for folder in (local_base, roam_base, data_dir):
+            folder.mkdir(parents=True, exist_ok=True)
+        app_env = dict(os.environ, LOCALAPPDATA=str(local_base), APPDATA=str(roam_base),
+                       TEMP=str(work / "tmp"), TMP=str(work / "tmp"))
+        Path(app_env["TEMP"]).mkdir(parents=True, exist_ok=True)
         launch = run(
             [install_dir / "runtime" / "python" / "python.exe", "-E", "-s", "-B",
-             "-m", "link_downloader", "--next-ui", "--quit-after-ms", "2500"],
-            cwd=str(install_dir), timeout=180,
+             "-m", "link_downloader", "--next-ui", "--data-dir", str(data_dir),
+             "--quit-after-ms", "2500"],
+            cwd=str(install_dir), timeout=180, env=app_env,
         )
         report["launch"] = {"exit_code": launch.returncode,
                             "stdout_tail": launch.stdout[-400:],
                             "stderr_tail": launch.stderr[-400:]}
         report["checks"]["installed_launch_ok"] = launch.returncode == 0
 
-        # 4) Seed user data that must survive uninstall.
-        data_dir = Path(os.environ["LOCALAPPDATA"]) / "LinkDownloadDesktop"
+        # 4) Seed isolated user data that must survive uninstall.
         data_dir.mkdir(parents=True, exist_ok=True)
         settings_file = data_dir / "settings.json"
         queue_file = data_dir / "video-tasks.json"
@@ -207,8 +280,9 @@ def main(argv: list[str]) -> int:
         # Launch once more so the app creates/opens its real history database.
         relaunch = run(
             [install_dir / "runtime" / "python" / "python.exe", "-E", "-s", "-B",
-             "-m", "link_downloader", "--next-ui", "--quit-after-ms", "2000"],
-            cwd=str(install_dir), timeout=180,
+             "-m", "link_downloader", "--next-ui", "--data-dir", str(data_dir),
+             "--quit-after-ms", "2000"],
+            cwd=str(install_dir), timeout=180, env=app_env,
         )
         report["relaunch_after_seed"] = {"exit_code": relaunch.returncode,
                                           "stderr_tail": relaunch.stderr[-400:]}
@@ -236,7 +310,8 @@ def main(argv: list[str]) -> int:
             str(p.relative_to(install_dir)).replace("\\", "/")
             for p in install_dir.rglob("*") if p.is_file()
         ) if install_dir.is_dir() else []
-        entry_after = find_uninstall_entry()
+        entry_after = find_uninstall_entry(install_dir)
+        stale_after = find_stale_entries(install_dir)
         data_after = {}
         for label, path in (("settings", settings_file), ("video_tasks", queue_file),
                             ("history", history_file), ("user_media", sentinel)):
@@ -257,6 +332,7 @@ def main(argv: list[str]) -> int:
             and not (install_dir / "Luma-Uninstall.exe").is_file()
             and set(leftovers) <= {"unins000.exe"}
             and entry_after is None
+            and not stale_after
         )
         report["checks"]["uninstall_preserved_data"] = (
             all(report["data_hashes"][k]["exists"] and report["data_hashes"][k]["sha256"] == data_after[k]

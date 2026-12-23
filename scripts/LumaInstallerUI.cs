@@ -31,7 +31,7 @@ internal static class LumaConfig
     public const string Product = "Luma Downloader · 微光下载器";
     public const string LanguageKeyPath = @"Software\LumaDownloader\Setup";
     public const long RequiredBytes = 521L * 1024 * 1024;
-    public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{B9D3A74E-6C12-4F5A-8B2E-4C7A1E8F9D01}";
+    public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{B9D3A74E-6C12-4F5A-8B2E-4C7A1E8F9D01}_is1";
 
     public static string Version { get { return LumaBuildInfo.Version; } }
     public static string Lang = "zh-CN";
@@ -659,9 +659,23 @@ internal static class LumaOps
 
     public static string DefaultInstallDir()
     {
-        string legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "LinkDesktop");
-        if (File.Exists(Path.Combine(legacy, "runtime", "python", "pythonw.exe"))) return legacy;
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "LumaDownloader");
+        try
+        {
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(LumaConfig.UninstallKey))
+            {
+                string loc = key != null ? key.GetValue("InstallLocation") as string : null;
+                if (!string.IsNullOrEmpty(loc) && File.Exists(Path.Combine(loc, "unins000.exe")))
+                    return Path.GetFullPath(loc).TrimEnd('\\');
+            }
+        }
+        catch { }
+        string programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
+        string legacy = Path.Combine(programs, "LinkDesktop");
+        if (File.Exists(Path.Combine(legacy, "runtime", "python", "pythonw.exe"))
+            || File.Exists(Path.Combine(legacy, "install-manifest.txt"))) return legacy;
+        string lumaRoot = Path.Combine(programs, "LumaDownloader");
+        if (File.Exists(Path.Combine(lumaRoot, "install-manifest.txt"))) return lumaRoot;
+        return lumaRoot;
     }
 
     public static string ValidatePath(string raw, out double freeGb)
@@ -1595,17 +1609,12 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
                 WorkingDirectory = appDir,
                 Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=\"" + log + "\""
             };
-            using (Process p = Process.Start(psi))
-            {
-                int tick = 0;
-                while (!p.WaitForExit(220))
+                using (Process p = Process.Start(psi))
                 {
-                    tick++;
-                    int pct = (int)Math.Min(92, 8 + tick * 3);
-                    Dispatcher.Invoke((Action)(() => SetProgress(pct, StageForPercent(pct))));
+                    p.WaitForExit();
+                    args.Result = p.ExitCode;
                 }
-                args.Result = p.ExitCode;
-            }
+                if (LumaConfig.Preview == "") Program.ScheduleSelfDelete();
         };
         bw.RunWorkerCompleted += delegate(object s, RunWorkerCompletedEventArgs args)
         {
@@ -1677,6 +1686,39 @@ internal static class Program
         else if (langArg == "zh" || langArg == "zh-CN") LumaConfig.SilentUiLang = "zh-CN";
 
         LumaConfig.Silent = HasArg(args, "/VERYSILENT") || HasArg(args, "/SILENT") || HasArg(args, "--silent") || HasArg(args, "/SUPPRESSMSGBOXES");
+        // Legacy WindowsSetup.cs CLI: --silent-update <root> <menu> <relaunch>
+        // Translate it to Inno Setup flags so older installed updaters still upgrade silently.
+        int legacyUpdateIndex = -1;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (string.Equals(args[i], "--silent-update", StringComparison.OrdinalIgnoreCase)) { legacyUpdateIndex = i; break; }
+        }
+        if (legacyUpdateIndex >= 0 && !LumaConfig.IsUninstaller)
+        {
+            if (legacyUpdateIndex + 3 >= args.Length) return 2;
+            string legacyRoot = Path.GetFullPath(args[legacyUpdateIndex + 1].Trim('"'));
+            string legacyRelaunch = args[legacyUpdateIndex + 3].Trim('"');
+            LumaConfig.Silent = true;
+            LumaConfig.RelaunchFlag = (legacyRelaunch == "1" || string.Equals(legacyRelaunch, "true", StringComparison.OrdinalIgnoreCase)) ? "1" : "0";
+            var translated = new List<string>();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (i == legacyUpdateIndex) { i += 3; continue; }
+                translated.Add(args[i]);
+            }
+            translated.Add("/VERYSILENT");
+            translated.Add("/SUPPRESSMSGBOXES");
+            translated.Add("/NORESTART");
+            translated.Add("/CLOSEAPPLICATIONS");
+            translated.Add("/DIR=" + legacyRoot);
+            if (LumaConfig.RelaunchFlag == "1") translated.Add("/LUMA_RELAUNCH=1");
+            args = translated.ToArray();
+        }
+        // Legacy CLI uninstall entry: Luma-Setup.exe --uninstall
+        if (!LumaConfig.IsUninstaller && HasArg(args, "--uninstall"))
+        {
+            return RunLegacyUninstall(args);
+        }
         LumaConfig.Preview = ArgValue(args, "/PREVIEW=");
         if (LumaConfig.Preview == "") LumaConfig.Preview = ArgValue(args, "--preview=");
         LumaConfig.PreviewDir = ArgValue(args, "/PREVIEW_DIR=");
@@ -1719,6 +1761,54 @@ internal static class Program
         return 0;
     }
 
+    private static int RunLegacyUninstall(string[] args)
+    {
+        string appDir = LumaOps.DefaultInstallDir();
+        string modern = Path.Combine(appDir, "Luma-Uninstall.exe");
+        string unins = File.Exists(modern) ? modern : Path.Combine(appDir, "unins000.exe");
+        if (!File.Exists(unins)) return 2;
+        var psi = new ProcessStartInfo { FileName = unins, WorkingDirectory = appDir, UseShellExecute = false };
+        string forwarded = "";
+        foreach (string a in args)
+        {
+            if (string.Equals(a, "--uninstall", StringComparison.OrdinalIgnoreCase)) continue;
+            forwarded += " \"" + a.Trim('"') + "\"";
+        }
+        if (LumaConfig.Silent)
+        {
+            psi.CreateNoWindow = true;
+            psi.Arguments = forwarded.TrimStart().Length > 0 ? forwarded.TrimStart() : "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
+        }
+        int code;
+        using (Process p = Process.Start(psi)) { p.WaitForExit(); code = p.ExitCode; }
+        if (!File.Exists(modern)) Program.ScheduleSelfDeleteFor(unins);
+        return code;
+    }
+
+    internal static void ScheduleSelfDelete()
+    {
+        string self = Assembly.GetExecutingAssembly().Location;
+        ScheduleSelfDeleteFor(self);
+    }
+
+    internal static void ScheduleSelfDeleteFor(string target)
+    {
+        if (string.IsNullOrEmpty(target) || !File.Exists(target)) return;
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = "/c ping 127.0.0.1 -n 3 > nul & del /f /q \"" + target + "\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+            Process.Start(psi);
+        }
+        catch { }
+    }
+
     private static int RunSilent(string[] args)
     {
         if (LumaConfig.IsUninstaller)
@@ -1726,8 +1816,16 @@ internal static class Program
             string unins = Path.Combine(LumaConfig.AppDir, "unins000.exe");
             if (!File.Exists(unins)) return 2;
             var psi = new ProcessStartInfo { FileName = unins, WorkingDirectory = LumaConfig.AppDir, UseShellExecute = false, CreateNoWindow = true };
-            foreach (string a in LumaConfig.ForwardedArgs) psi.Arguments += " " + a;
-            using (Process p = Process.Start(psi)) { p.WaitForExit(); return p.ExitCode; }
+            foreach (string a in LumaConfig.ForwardedArgs)
+            {
+                if (string.Equals(a, "--uninstall", StringComparison.OrdinalIgnoreCase)) continue;
+                psi.Arguments += " \"" + a.Trim('"') + "\"";
+            }
+            if (psi.Arguments.Length == 0) psi.Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
+            int exitCode;
+            using (Process p = Process.Start(psi)) { p.WaitForExit(); exitCode = p.ExitCode; }
+            ScheduleSelfDelete();
+            return exitCode;
         }
         string temp = Path.Combine(Path.GetTempPath(), "luma-ui-kernel-" + Process.GetCurrentProcess().Id);
         Directory.CreateDirectory(temp);
@@ -1736,7 +1834,14 @@ internal static class Program
             string payload = LumaOps.ExtractPayload(temp);
             var psi = new ProcessStartInfo { FileName = payload, WorkingDirectory = temp, UseShellExecute = false, CreateNoWindow = true };
             string forwarded = "";
-            foreach (string a in LumaConfig.ForwardedArgs) forwarded += " " + a;
+            foreach (string a in LumaConfig.ForwardedArgs)
+            {
+                if (string.Equals(a, "--uninstall", StringComparison.OrdinalIgnoreCase)) continue;
+                forwarded += " \"" + a.Trim('"') + "\"";
+            }
+            if (forwarded.IndexOf("/VERYSILENT", StringComparison.OrdinalIgnoreCase) < 0
+                && forwarded.IndexOf("/SILENT", StringComparison.OrdinalIgnoreCase) < 0)
+                forwarded += " /VERYSILENT /SUPPRESSMSGBOXES";
             psi.Arguments = forwarded + " /UiLang=" + (LumaConfig.SilentUiLang != "" ? LumaConfig.SilentUiLang : "zh-CN");
             using (Process p = Process.Start(psi)) { p.WaitForExit(); return p.ExitCode; }
         }

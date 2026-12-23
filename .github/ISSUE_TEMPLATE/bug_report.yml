@@ -1,0 +1,45 @@
+name: 问题反馈 / Bug report
+description: 报告解析、下载、安装或界面问题（请先脱敏）
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请勿粘贴完整 Cookie、SESSDATA、Token、私密分享链接或提取码。安全漏洞请按 Security 页面私报。
+  - type: input
+    id: version
+    attributes:
+      label: 软件版本
+      placeholder: 例如 v0.1.0 或 0.1.0（设置 → 关于 中查看）
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题模块
+      options:
+        - 链接解析 / 选集
+        - 视频下载 / 断点续传
+        - 队列移除 / 暂停恢复
+        - 网盘引擎 / 登录
+        - 安装 / 升级 / 卸载 / 自动更新
+        - 界面 / 交互 / 显示
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤（链接请脱敏）
+      description: 例如把 BV 号或域名后的参数删掉，保留可判断类型的部分；不要发他人私密链接。
+      placeholder: |
+        1. ...
+        2. ...
+        3. 预期结果 vs 实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 错误提示或脱敏日志片段
+      description: 默认数据目录为 %LOCALAPPDATA%\LinkDownloadDesktop；粘贴日志前请删除本机用户名、Cookie 与 URL 签名参数。
+      render: text

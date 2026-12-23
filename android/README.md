@@ -1,6 +1,8 @@
-# Link Android A10 · 0.10.0-a10（Compose + Material 3 Expressive）
+# Link Android A11 · 0.11.0-a11（实验性伴生端，Compose + Material 3 Expressive）
 
-Android 10 及以上内测，沿用 A01 开发签名（versionCode 10）。本版正式开启阶段 2，基于 **Kotlin + Jetpack Compose + Material 3 Expressive（material3 1.5.0）** 与 Google Gemini 交互灵感全面重构移动端界面，完整复用 A09 纯 Java 下载与队列内核。
+> **实验性状态说明**：本目录是独立演进的 Android 伴生端，不参与 Windows 桌面安装包构建，当前代码版本为 `versionCode 11 / 0.11.0-a11`（见 `build.gradle.kts`）。下文 A10/A09 等段落保留为各阶段的历史验收记录，其中 A10 的文件哈希与包名对应历史 A10 构建，不代表当前 A11 产物。
+
+Android 10 及以上内测，沿用 A01 开发签名（当前 versionCode 11）。本版基于 **Kotlin + Jetpack Compose + Material 3 Expressive（material3 1.5.0）** 重构移动端界面，复用 A09 纯 Java 下载与队列内核。
 
 ## A10 · Material 3 Expressive + Gemini 式交互重构
 1. **视觉与动效体系**（[LinkTheme.kt](compose/app/link/mobile/ui/theme/LinkTheme.kt)）：接入 `MaterialExpressiveTheme` 与 `MotionScheme.expressive()` 弹簧物理动效；Android 12+ 支持壁纸动态取色（Material You），Android 10/11 回退至 Gemini 风格蓝紫浅色与深色（Dark Mode）色调层级，启用 Edge-to-Edge 与等宽数字排版（`tnum`）。
@@ -53,7 +55,13 @@ Android 10 及以上内测，沿用 A01 开发签名（versionCode 10）。本�
 - 任务卡可暂停和继续。未选择加密保存时，原进程退出后需重新导入原链接。强 ETag、地址、文件长度、已保存内容摘要和范围响应符合条件时才接续。弱校验、链接变化、服务器忽略范围或断点损坏时重新下载。暂停或失败后可以移除未完成任务，确认后清理对应的私有断点和临时文件。
 
 ## 构建
-使用 JDK 21（Gradle 构建）+ JDK 17（离线检查）、Gradle 9.4.1、AGP 9.1.0、Android SDK（compileSdk 37 / targetSdk 35）、Build Tools 36.0.0、Python 3.12。在项目根目录运行以下命令：
+使用 JDK 21（Gradle 构建）+ JDK 17（离线检查）、Gradle 9.4.1、AGP 9.1.0、Android SDK（compileSdk 37 / targetSdk 35）、Build Tools 36.0.0、Python 3.12。`android/build.py` 不内置任何开发者机器专属路径，调用前须显式设置：
+
+- `ANDROID_HOME`（或在 `android/local.properties` 中写 `sdk.dir=...`）：Android SDK 路径，需已安装 Build Tools `36.0.0`。
+- `JAVA_HOME`：JDK 21 路径（AGP 9.1 / Gradle 9.4 要求）。
+- Gradle 入口优先级：`android/gradlew.bat` → `GRADLE_HOME` → 本机缓存中精确版本 `gradle-9.4.1-bin` → `PATH` 中的 `gradle`。首次准备 wrapper 可在 `android/` 目录运行 `gradle wrapper --gradle-version 9.4.1`（其 SHA-256 官方值为 `2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6cb`）。
+
+在仓库根目录运行：
 
     python android/tests/check_parser.py
     python android/tests/check_range.py
@@ -61,7 +69,7 @@ Android 10 及以上内测，沿用 A01 开发签名（versionCode 10）。本�
     python android/tests/check_a09.py
     python android/build.py
 
-`android/build.py` 调用 Gradle 构建并开启 R8 压缩与资源裁剪，使用 `.tmp/a01/debug.keystore` 签名。产物为 `build/a10/Link-A10-android.apk`（2,752,068 字节，SHA-256 `19f4761e107dc1f437542ff090270b3bd7f834c30ead66a0b1710ed1b9d10431`，`classes.dex` SHA-256 `7f1ecd7fa434dc0f2a84d8319d0a1a9c0a64236094ee21c64978dae95b42786b`）。源码包不含密钥、Gradle 本地缓存或测试证书。
+`android/build.py` 调用 Gradle 构建并开启 R8 压缩与资源裁剪，使用 `.tmp/a01/debug.keystore` 签名。当前产物为 `build/a11/Link-A11-android.apk`（每次构建后哈希以实际文件为准）。历史 A10 包（`build/a10/Link-A10-android.apk`）的 2,752,068 字节与哈希记录仅对应 A10 验收。源码包不含密钥、Gradle 本地缓存或测试证书。
 
 ## 复核
 A10 在 Android 11 x86_64 模拟器（`LinkX`，`-P 5089`）覆盖 A09（`versionCode 9 → 10`），已加密任务与「恢复下载」按钮完整保留。独立测试包（`app.link.mobile.fixture`）验证：Gemini 引导页与深色模式渲染、123 云盘安全 `ModalBottomSheet` 开关、剪贴板粘贴/清空、常驻批量条与默认不勾选、302 跳转与 503 重试成品 SHA-256 一致、HTTP 404/403 明确报错、下载中 `LinearWavyProgressIndicator` 实时渲染与 0.66s 暂停断连、排队项自动接续完成、强停显示「已缓存断点 18.9 MB / 96.0 MB」并从 19,791,872 字节续传完成 96 MiB 样本。记录见 [build/a10/checks.json](../build/a10/checks.json)。复测可运行 `python android/tests/fixture_https.py build --work .tmp/a10/fixture` 与 `serve --work .tmp/a10/fixture`。

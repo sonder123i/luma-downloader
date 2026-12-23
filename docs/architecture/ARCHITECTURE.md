@@ -1,5 +1,7 @@
 # 架构说明 · ARCHITECTURE
 
+> 2026-12-23 当前入口说明（v0.1.0）：默认桌面入口为 `link_downloader/next_ui/app.py`（`python -m link_downloader --next-ui` 或 `Luma.cmd`），主控制器是 `next_ui/controller.py` 的 `RealStageController`（约 7,700 行，负责 QML 桥接、账号、选集与下载确认），桌面生命周期与托盘由 `next_ui/desktop_parity.py` 负责；底层任务队列仍是 `video_queue.py`（`VideoQueue`）与 `pan_engine.py`（`pan-engine` JSON IPC），下载子进程执行入口仍是 `worker.py`（`run()` / `_run()` 分派）与 `download_job.py`。经典五页界面（`--classic`）继续使用 `link_page.py`、`pan_page.py` 等 QWidget 页面。下文第 1 节中「主入口为 `__main__.py` → `VideoWindow`、项目版本 0.0.0、便携入口 `启动链接下载.cmd`」为 CN6.5 时期的历史描述，当前版本为 `0.1.0`、便携入口为 `Luma.cmd`。
+>
 > 2026-12-14 CN6.5 合并基线：CN5 的国内分享/图集/B 站批量/社媒公开媒体、网盘搜索与恢复、结果详情和赞赏码模块并入现有 C32 分层；共享入口由 `link_page.py`、`worker.py`、`video_queue.py`、`web_media.py` 统一接线。Orca 的 `ui/output_options*.py`、媒体卡、选集、图集组件与 C09–C31 流程保持。新增模块职责与接口边界见 [CN65-MERGE.md](../history/CN65-MERGE.md)。
 
 > 2026-12-12 最新进展 · C11 以批量画质参数和可选 output 一起传递，禁用时不改变旧任务。C12 progress 的可选 metrics 仅含数值，DownloadJob 校验后随单次队列 changed 副本发给视图，不持久化。网页直链从本次连接起计算均速，排除续传前缀。音视频分流时单独展示，不推测整项合并耗时。

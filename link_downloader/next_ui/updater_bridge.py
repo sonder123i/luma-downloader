@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
+from PySide6.QtCore import QTimer, Property, QObject, Signal, Slot
 
 from .. import public_network, update_manifest
 from ..brand import VERSION
@@ -562,6 +562,7 @@ class UpdaterBridge(QObject):
         proxy_getter: Callable[[], str | None] | None = None,
         skip_version_getter: Callable[[], str] | None = None,
         skip_version_setter: Callable[[str], Any] | None = None,
+        quit_fn: Callable[[], Any] | None = None,
     ) -> None:
         super().__init__(parent)
         self._current_version = str(current_version or VERSION)
@@ -581,6 +582,7 @@ class UpdaterBridge(QObject):
         self._proxy_getter = proxy_getter
         self._skip_version_getter = skip_version_getter
         self._skip_version_setter = skip_version_setter
+        self._quit_fn = quit_fn
 
         self._status = "idle"
         self._message = ""
@@ -863,11 +865,24 @@ class UpdaterBridge(QObject):
         return (pkg_root / "unins000.exe").is_file() and (pkg_root / "runtime" / "python" / "pythonw.exe").is_file()
 
     def _resolve_install_command(self, installer: Path, app_dir: Path | None = None) -> list[str] | None:
-        """Build silent-update CLI args for Inno Setup or legacy WindowsSetup.cs installs."""
+        """Build Inno Setup silent-update args for Inno and legacy hash16 installs alike.
+
+        Legacy hash16 roots (``<root>/<hash16>``) are upgraded in place by installing
+        into ``<root>``; the modern WPF/Inno installer also accepts the older
+        ``--silent-update <root> <menu> <relaunch>`` form for older installed clients.
+        """
         target = self._resolve_install_target(app_dir)
         if target is not None:
-            install_root, menu_dir = target
-            return [str(installer), "--silent-update", str(install_root), str(menu_dir), "1"]
+            install_root = target[0]
+            return [
+                str(installer),
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                "/CLOSEAPPLICATIONS",
+                f"/DIR={install_root}",
+                "/LUMA_RELAUNCH=1",
+            ]
         pkg_root = Path(app_dir) if app_dir is not None else Path(__file__).resolve().parents[2]
         if self._is_inno_install(pkg_root):
             return [
@@ -887,16 +902,23 @@ class UpdaterBridge(QObject):
             self._set_state("error", "请先完成更新包下载与校验。")
             return False
         active = 0
+        count_known = True
         if self._active_task_count is not None:
             try:
-                active = max(0, int(self._active_task_count() or 0))
+                raw_count = int(self._active_task_count() or 0)
+                if raw_count < 0:
+                    count_known = False
+                else:
+                    active = raw_count
             except Exception:
-                active = 0
-        if active > 0 and not self._confirm_install_pending:
+                count_known = False
+        if (not count_known or active > 0) and not self._confirm_install_pending:
             self._confirm_install_pending = True
+            detail = (f"还有 {active} 个任务正在下载，" if count_known
+                      else "暂时无法确认后台任务数量，")
             self._set_state(
                 "ready",
-                f"还有 {active} 个任务正在下载，再次点击「确认安装」将退出并安装更新（已校验安装包会保留，稍后安装无需重下）。",
+                f"{detail}再次点击「确认安装」将退出并安装更新（进行中的任务会安全暂停并保留断点）。",
             )
             return False
         self._confirm_install_pending = False
@@ -909,5 +931,13 @@ class UpdaterBridge(QObject):
         except Exception as exc:
             self._set_state("error", f"启动更新安装器失败：{exc}")
             return False
-        self._set_state("ready", "已启动静默更新程序，即将自动重启…")
+        self._set_state("ready", "已启动静默更新程序，应用即将退出以完成安装并自动重启…")
+        # Let the current process release queue locks and worker files; app.py
+        # wires quit_fn to desktop parity's bounded shutdown which pauses tasks.
+        if self._quit_fn is not None:
+            QTimer.singleShot(300, self._quit_for_update)
         return True
+
+    def _quit_for_update(self) -> None:
+        if self._quit_fn is not None:
+            self._quit_fn()

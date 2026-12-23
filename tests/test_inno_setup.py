@@ -113,12 +113,16 @@ class TestInnoSetupContracts(unittest.TestCase):
             self.assertIsNotNone(cmd2)
             self.assertIn("/VERYSILENT", cmd2)
 
-            # Legacy hash16 directory still uses WindowsSetup.cs flags.
+            # Legacy hash16 directory upgrades via Inno into the parent root (not legacy flags).
             legacy = base / "LinkDesktop" / "0123456789abcdef"
             legacy.mkdir(parents=True)
             cmd3 = bridge._resolve_install_command(installer, app_dir=legacy)
             self.assertIsNotNone(cmd3)
-            self.assertEqual(cmd3[1], "--silent-update")
+            self.assertIn("/VERYSILENT", cmd3)
+            self.assertIn("/CLOSEAPPLICATIONS", cmd3)
+            self.assertIn(f"/DIR={legacy.parent}", cmd3)
+            self.assertIn("/LUMA_RELAUNCH=1", cmd3)
+            self.assertNotIn("--silent-update", cmd3)
 
 
 if __name__ == "__main__":

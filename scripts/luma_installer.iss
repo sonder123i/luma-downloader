@@ -132,8 +132,11 @@ var
 begin
   { Preserve legacy %LOCALAPPDATA%\Programs\LinkDesktop if an existing install lives there. }
   LegacyDir := ExpandConstant('{localappdata}\Programs\LinkDesktop');
-  if DirExists(LegacyDir) and FileExists(LegacyDir + '\runtime\python\pythonw.exe') then
+  if DirExists(LegacyDir) and (FileExists(LegacyDir + '\runtime\python\pythonw.exe')
+      or FileExists(LegacyDir + '\install-manifest.txt')) then
     Result := LegacyDir
+  else if FileExists(ExpandConstant('{localappdata}\Programs\LumaDownloader\install-manifest.txt')) then
+    Result := ExpandConstant('{localappdata}\Programs\LumaDownloader')
   else
     Result := ExpandConstant('{localappdata}\Programs\LumaDownloader');
 end;
@@ -144,11 +147,53 @@ begin
   Result := ExpandConstant('{param:LUMA_RELAUNCH|0}') = '1';
 end;
 
+function IsHex16Name(const S: string): Boolean;
+var
+  I: Integer;
+begin
+  Result := Length(S) = 16;
+  if not Result then Exit;
+  for I := 1 to 16 do begin
+    if Pos(Lowercase(S[I]), '0123456789abcdef') = 0 then begin
+      Result := False;
+      Exit;
+    end;
+  end;
+end;
+
+procedure CleanupLegacyHash16Dirs();
+var
+  AppDir, Candidate, ManifestLine: string;
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  { Conservative manifest-driven removal: read install-manifest.txt written by
+    WindowsSetup.cs and remove only the exact hex16 directory names listed there. }
+  AppDir := ExpandConstant('{app}');
+  if FileExists(AppDir + '\install-manifest.txt') then begin
+    if LoadStringsFromFile(AppDir + '\install-manifest.txt', Lines) then begin
+      for I := 0 to GetArrayLength(Lines) - 1 do begin
+        ManifestLine := Trim(Lines[I]);
+        if (Copy(ManifestLine, 1, 4) = 'dir=') or (Copy(ManifestLine, 1, 7) = 'active=') then begin
+          Candidate := ManifestLine;
+          Candidate := Copy(Candidate, Pos('=', Candidate) + 1, Length(Candidate));
+          if IsHex16Name(Candidate) then
+            DelTree(AppDir + '\' + Candidate, True, True, True);
+        end;
+      end;
+    end;
+    DeleteFile(AppDir + '\install-manifest.txt');
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   UiLang: string;
   ModernUninstaller: string;
   UninstallKey: string;
+  BogusUninstallKey: string;
+  LegacyUninstallKey: string;
+  LegacyLoc: string;
 begin
   if CurStep <> ssPostInstall then Exit;
   UiLang := ExpandConstant('{param:UiLang|zh-CN}');
@@ -156,9 +201,22 @@ begin
   SetIniString('ui', 'lang', UiLang, ExpandConstant('{app}\luma-install.ini'));
   RegWriteStringValue(HKCU, 'Software\LumaDownloader\Setup', 'Language', UiLang);
 
-  { Inno writes its own uninstall entry; point it at the modern WPF uninstaller
-    while keeping unins000.exe/unins000.dat as the data removal kernel. }
-  UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#MyAppId}';
+  { Remove the obsolete key written by older builds (double-brace macro artifact). }
+  BogusUninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{B9D3A74E-6C12-4F5A-8B2E-4C7A1E8F9D01}';
+  RegDeleteKeyIncludingSubkeys(HKCU, BogusUninstallKey);
+
+  { Remove legacy WindowsSetup.cs uninstall entry when it refers to this root. }
+  LegacyUninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\LumaDownloader';
+  if RegQueryStringValue(HKCU, LegacyUninstallKey, 'InstallLocation', LegacyLoc) then begin
+    if (LegacyLoc = '') or
+       (Lowercase(AddBackslash(LegacyLoc)) = Lowercase(AddBackslash(ExpandConstant('{app}')))) then
+      RegDeleteKeyIncludingSubkeys(HKCU, LegacyUninstallKey);
+  end;
+
+  { Inno writes its official uninstall entry under <AppId>_is1 (single braces);
+    point that exact entry at the modern WPF uninstaller while keeping
+    unins000.exe/unins000.dat as the data removal kernel. }
+  UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B9D3A74E-6C12-4F5A-8B2E-4C7A1E8F9D01}_is1';
   ModernUninstaller := ExpandConstant('{app}\Luma-Uninstall.exe');
   if FileExists(ModernUninstaller) then begin
     RegWriteStringValue(HKCU, UninstallKey, 'UninstallString', '"' + ModernUninstaller + '"');
@@ -166,4 +224,6 @@ begin
       '"' + ModernUninstaller + '" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART');
     RegWriteStringValue(HKCU, UninstallKey, 'DisplayIcon', ModernUninstaller + ',0');
   end;
+
+  CleanupLegacyHash16Dirs();
 end;

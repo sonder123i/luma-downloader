@@ -3,16 +3,17 @@
 本文件记录 **Luma Downloader · 微光下载器**（Windows 便携包 / 安装器与开发环境）所包含或依赖的第三方组件、实测版本与许可证信息。**盘点日期：2026-12-23**。
 
 > [!IMPORTANT]
-> 本项目主仓库采用 **[GPL-3.0-or-later](LICENSE)**（2026-12-23 确认）。在公开发布二进制安装包或便携 ZIP 前，仍须随分发包附带所涉及 GPL/LGPL/MPL/Apache 组件的完整许可证文本，并提供 `ffmpeg` 与 `pan-engine` 对应版本的源码获取方式或源码包（履行 GPLv3 义务）。
+> 本项目主仓库采用 **[GPL-3.0-or-later](LICENSE)**。便携包与安装包由 `scripts/build_portable.py` 自动生成顶层 `licenses/` 目录，内置主项目 `LICENSE`、本文件、Python 依赖的 `dist-info` 许可证文本，以及 `third_party/license_texts/` 中收录的 Qt LGPL/GPL、Deno MIT、CPython PSF 与 FFmpeg GPL 全文。
 
 ## 一、分发包内第三方二进制与运行时
 
 | 组件 | 实测版本 / 哈希 | 来源 | 许可证 | 关键核查依据与义务 |
 |---|---|---|---|---|
-| **FFmpeg / FFprobe** 及 7 个共享 DLL（`avcodec-63` / `avdevice-63` / `avfilter-12` / `avformat-63` / `avutil-61` / `swresample-7` / `swscale-10`） | `N-127709-g5993347a1b-20261019`（取自 `LinkDownloader-2.8.1-windows.zip`，SHA-256 `57d6576e…cff5c4`） | [MoyerZhang-Claude/link-downloader](https://github.com/MoyerZhang-Claude/link-downloader) v2.8.1 | **GPL-3.0-or-later** | 实测 `ffmpeg.exe -hide_banner -version` 含 `--enable-gpl --enable-version3`（及 `libx264`、`libx265`、`libxvid`、`libopencore-amr*` 等；无 `--enable-nonfree`）；`ffmpeg.exe -L` 明示 GPLv3+。公开发布须附 GPLv3 全文并提供对应源码及构建脚本。 |
-| **pan-engine.exe** | 报告版本 `1.1.0`（26,377,216 B，SHA-256 `465eb327…f6ae`） | [MoyerZhang-Claude/link-downloader](https://github.com/MoyerZhang-Claude/link-downloader) v2.8.1 | **GPL-3.0**（以上游仓库声明为准） | 独立进程通过 stdio JSON 通信。公开发布随包分发时，须保留版权声明并提供对应版本源码链接或镜像；若需确认该具体二进制与上游某 commit 的一一对应，待公开发布前复核。 |
-| **Deno**（`deno.exe`） | `2.9.8`（V8 `15.0.245.2-rusty`，TS `6.0.3`） | [denoland/deno](https://github.com/denoland/deno) release（SHA-256 `cba84b26…7edd93bf`） | **MIT** | 按上游仓库许可证；公开发布前建议随包附带 Deno `LICENSE.md`。 |
-| **CPython**（`runtime/python`） | `3.12.16` | `.python-version` / `uv` 锁定 | **PSF-2.0** | 公开发布前随包附带 CPython `LICENSE.txt`。 |
+| **FFmpeg / FFprobe** 及 7 个共享 DLL | `N-127709-g5993347a1b-20261019`；二进制取自上游归档 `LinkDownloader-2.8.1-windows.zip`（SHA-256 `57d6576e4388d4e5cfd3f82852d6d613da40181f83c0aeae57f80a7632cff5c4`） | 源码：FFmpeg commit [`5993347a1b84a88892ac66a8ef981f7f18e9997c`](https://github.com/FFmpeg/FFmpeg/tree/5993347a1b84a88892ac66a8ef981f7f18e9997c)（由版本串 `g5993347a1b` 解析并核对存在）；上游发行页：[v2.8.1](https://github.com/MoyerZhang-Claude/link-downloader/releases/tag/v2.8.1) | **GPL-3.0-or-later** | 实测含 `--enable-gpl --enable-version3`（无 `--enable-nonfree`）。完整 configure 参数已随包收录于 `licenses/ffmpeg-build-info.txt`；上游发行包内 `ffmpeg/LICENSE.txt` 随包为 `licenses/ffmpeg-LICENSE.txt`。对应源码以 FFmpeg 上游该 commit 与所列 configure 参数为准（crosstool-NG 交叉编译参数见构建信息）。 |
+| **pan-engine.exe** | 自报 `1.1.0`（26,377,216 B，SHA-256 `465eb3278659f201fa4214ca7422c6818fa3c74c7048ad0c535b4cfb2d5f6ae`）；取自同一 `LinkDownloader-2.8.1-windows.zip` | 源码：[MoyerZhang-Claude/link-downloader commit `55027f1f05deae12796dea7dd0111db15f23f673`（tag `v2.8.1`）`pan/`](https://github.com/MoyerZhang-Claude/link-downloader/tree/55027f1f05deae12796dea7dd0111db15f23f673/pan) | **GPL-3.0**（上游仓库许可证） | 入口包 `pan/cmd/pan-engine`，`pan/go.mod` 声明 `go 1.27.0`，依赖锁定于该 commit 的 `pan/go.sum`；上游 `build.spec` 将该二进制打包进发行归档。对应源码固定到上述不可变 commit（tag 与 commit SHA 均已通过 GitHub API 核对）。 |
+| **Deno**（`deno.exe`） | `2.9.8`（V8 `15.0.245.2-rusty`，TS `6.0.3`） | [denoland/deno v2.9.8](https://github.com/denoland/deno/releases/tag/v2.9.8)（SHA-256 `cba84b26…7edd93bf`） | **MIT** | 许可全文随包为 `licenses/Deno-LICENSE.md`。 |
+| **CPython**（`runtime/python`） | `3.12.16` | `.python-version` / `uv` 锁定 | **PSF-2.0** | 许可全文随包为 `licenses/CPython-LICENSE.txt`。 |
+| **Qt / PySide6** | Qt `6.12.0` / PySide6-Essentials `6.12.0` | Qt / Riverbank | **LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only**（本分发在 LGPL-3.0/GPL 选项下提供） | `licenses/Qt-LGPL-3.0-only.txt` 与 `licenses/GPL-3.0-only.txt` 收录全文；Python 包原始元数据在 `licenses/python/` 与运行时 `*.dist-info` 中保留。 |
 
 ## 二、Python 依赖（实测自 `.venv` `importlib.metadata`）
 
@@ -38,10 +39,11 @@
 | `urllib3` | `2.8.0` | `MIT` | — |
 | `websockets` | `17.4` | `BSD-3-Clause` | — |
 
-## 三、待公开发布前补齐的核查项
+## 三、许可随包与剩余边界
 
-1. **主项目 `LICENSE`（已完成）**：已选定并写入 `GPL-3.0-or-later`，与上表全部组件兼容（`GPL-2.0-only` 会与 `Apache-2.0`/`GPL-3.0` 冲突，已避开）。
-2. **随包许可证文件**：当前便携包尚未把上述各组件的全文 `LICENSE` / `NOTICE` / `COPYING` 放入独立 `licenses/` 目录。
-3. **FFmpeg 与 `pan-engine` 源码对应**：公开发布前需明确提供对应版本源码地址或镜像（或改为首次运行按需下载官方构建）。
-4. **Android 端依赖**：`android/` 下的 Gradle / Kotlin / AndroidX / Compose 等传递依赖尚未纳入本轮盘点，公开发布 APK 前须单独生成。
+1. **主项目 `LICENSE`（已完成）**：`GPL-3.0-or-later`，与上表全部组件兼容。
+2. **随包许可证文件（已接入打包器）**：`scripts/build_portable.py` 创建顶层 `licenses/`，复制项目 `LICENSE`、`THIRD-PARTY-NOTICES.md`、所有 Python 包 `dist-info` 中的 LICENSE/COPYING/NOTICE 文件，以及 `third_party/license_texts/` 的 Qt LGPL/GPL、Deno MIT、CPython PSF、FFmpeg GPL 全文与 `ffmpeg-build-info.txt`。
+3. **对应源码说明**：`pan-engine` 固定到上游 `v2.8.1` 解析出的 commit `55027f1f05deae12796dea7dd0111db15f23f673`；FFmpeg 固定到版本串对应的 commit `5993347a1b84a88892ac66a8ef981f7f18e9997c` 与随包 configure 参数。注意：二者二进制取自第三方发行归档，上游仓库未随附该次二进制构建的完整 CI 脚本，故此处按“上游对应 commit + 实测构建配置”披露，未声称本地重编译逐字节复现。
+4. **Android 端依赖**：`android/` 为实验性独立端，其 Gradle / Kotlin / AndroidX / Compose 传递依赖未随桌面安装包分发；若未来单独公开分发 APK，须单独生成其依赖与许可清单。
 5. **浏览器扩展**：`extension/` 为自有 Manifest V3 代码（若后续引入第三方 JS/图标需补充至此）。
+6. **法律说明**：以上为工程层面的来源与许可证材料整理，不构成法律意见。

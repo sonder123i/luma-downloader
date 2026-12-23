@@ -33,6 +33,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -47,9 +48,27 @@ jobs:
           if ($tag -notmatch '^v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$') {
             throw "Invalid release tag: $tag (expected vX.Y.Z)"
           }
+          $tagCommit = (git rev-parse "$tag^{commit}").Trim()
+          $headSha = (git rev-parse HEAD).Trim()
+          if ($headSha -ne $tagCommit) {
+            throw "Checkout HEAD ($headSha) does not match tag $tag commit ($tagCommit)."
+          }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_SHA -and $headSha -ne $env:GITHUB_SHA) {
+            throw "Tag push event SHA mismatch: GITHUB_SHA=$env:GITHUB_SHA HEAD=$headSha"
+          }
+          $remoteLines = @(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" 2>$null)
+          $remoteCommit = ''
+          foreach ($line in $remoteLines) {
+            if ($line -match "refs/tags/$([regex]::Escape($tag))\^\{\}$") { $remoteCommit = ($line -split '\s+')[0] }
+          }
+          if (-not $remoteCommit -and $remoteLines.Count -gt 0) { $remoteCommit = ($remoteLines[0] -split '\s+')[0] }
+          if ($remoteCommit -and $remoteCommit -ne $headSha) {
+            throw "Remote tag $tag points to $remoteCommit, not checked-out $headSha. Refusing to publish different source under this tag."
+          }
           $ver = $tag.TrimStart('v')
           $channel = if ($env:INPUT_CHANNEL) { $env:INPUT_CHANNEL } elseif ($tag -match '-') { 'test' } else { 'stable' }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "sha=$headSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "channel=$channel" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           $baseVer = $ver.Split('-')[0]
@@ -84,6 +103,24 @@ jobs:
           .\setup.ps1 -BootstrapPython (Get-Command python).Source
           .\.venv\Scripts\python.exe scripts\scan_leaks.py
 
+      - name: Run core offline unittest gates on the exact release commit
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QPA_FONTDIR: C:\Windows\Fonts
+        run: |
+          $py = '.\.venv\Scripts\python.exe'
+          & $py -B -m link_downloader.release_meta
+          if ($LASTEXITCODE -ne 0) { throw 'release_meta preflight failed' }
+          & $py -m unittest tests.test_setup_uninstall tests.test_inno_setup tests.test_installer_ui tests.test_update_manifest tests.test_updater_bridge
+          if ($LASTEXITCODE -ne 0) { throw 'Installer/update unittest gate failed' }
+          & $py -m unittest tests.test_next_ui_contracts tests.test_next_ui_motion tests.test_next_ui_integration
+          if ($LASTEXITCODE -ne 0) { throw 'Core QML unittest gate failed' }
+          & $py -m unittest tests.test_tray_coalesce
+          if ($LASTEXITCODE -ne 0) { throw 'Tray coalesce unittest gate failed' }
+          & $py -m unittest tests.test_upstream_parity_abc tests.test_upstream_parity_d tests.test_upstream_parity_e tests.test_upstream_parity_f tests.test_upstream_parity_g tests.test_upstream_parity_h tests.test_upstream_parity_i
+          if ($LASTEXITCODE -ne 0) { throw 'Upstream parity unittest gate failed' }
+
       - name: Build portable ZIP (with QML workbench & licenses/) and setup EXE
         shell: pwsh
         env:
@@ -110,6 +147,7 @@ jobs:
         env:
           TAG: ${{ steps.target.outputs.tag }}
           VERSION: ${{ steps.target.outputs.version }}
+          SOURCE_SHA: ${{ steps.target.outputs.sha }}
           CHANNEL: ${{ steps.target.outputs.channel }}
           SIGN_KEY: ${{ secrets.LUMA_UPDATE_SIGNING_KEY_PEM }}
           GITEE_OWNER: ${{ vars.GITEE_REPO_OWNER }}
@@ -132,6 +170,7 @@ jobs:
               "scripts\make_update_manifest.py",
               "--artifact", "build\release\Luma-Setup.exe",
               "--version", $env:VERSION,
+              "--source-sha", $env:SOURCE_SHA,
               "--channel", $env:CHANNEL,
               "--notes-file", "release-notes/$env:TAG.md",
               "--key-file", $keyFile,
@@ -229,6 +268,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.target.outputs.tag }}
+          SOURCE_SHA: ${{ steps.target.outputs.sha }}
           CHANNEL: ${{ steps.target.outputs.channel }}
           SIGNED: ${{ steps.manifest.outputs.signed }}
           R2_PUBLISHED: ${{ steps.r2.outputs.published }}
@@ -253,6 +293,6 @@ jobs:
           if ($env:SIGNED -eq 'true') {
             $assets += $manifestPath
           }
-          $flags = @("release", "create", $env:TAG) + $assets + @("--title", "Luma $env:TAG", "--notes-file", "release-notes/$env:TAG.md")
+          $flags = @("release", "create", $env:TAG) + $assets + @("--title", "Luma $env:TAG", "--notes-file", "release-notes/$env:TAG.md", "--target", $env:SOURCE_SHA)
           if ($env:CHANNEL -eq 'test') { $flags += "--prerelease" }
           gh @flags

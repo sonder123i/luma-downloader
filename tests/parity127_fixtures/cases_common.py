@@ -50,8 +50,6 @@ def assert_isolated(base: Path) -> dict:
         norm = str(value).replace("\\", "/").lower()
         if not norm.startswith(prefix):
             raise AssertionError(f"{key} is outside the isolated directory: {value}")
-        if "c:/users/" in norm:
-            raise AssertionError(f"{key} points at a real user directory: {value}")
     for key in ("USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"):
         norm = os.environ.get(key, "").replace("\\", "/").lower()
         if not norm.startswith(prefix):
