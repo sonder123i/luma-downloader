@@ -544,7 +544,9 @@ def check_manifest(root):
             expected = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(epoch)))
             if created != expected:
                 problems.append(f"created_utc {created} (SOURCE_DATE_EPOCH {expected})")
-    if len(lines) < 5_000:
+    # Safe CPython/PySide6 pruning (build_portable.py) removes ~2,455 unused
+    # dev/test/non-ZH-EN locale files, leaving ~3,525 runtime manifest entries.
+    if len(lines) < 3_000:
         problems.append(f"only {len(lines)} manifest entries")
     if problems:
         emit("FAIL", "bundle manifest", "; ".join(problems[:6]))

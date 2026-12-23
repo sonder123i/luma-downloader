@@ -110,6 +110,32 @@ NEXT_UI_QTQUICK_KEEP = {"Effects", "Window", "Layouts", "Shapes", "Templates", "
 NEXT_UI_CONTROLS_KEEP = {"Basic", "impl"}
 NEXT_UI_DROP_SUBDIRS = {"designer", "tooling"}
 
+# Provably unused CPython stdlib / dev folders never imported by Luma or its
+# locked runtime dependencies (verified by full verify_portable.py + QML checks).
+PYTHON_ROOT_PRUNE = {"site-packages", "Scripts", "tcl", "include", "libs"}
+PYTHON_LIB_PRUNE = {"ensurepip", "idlelib", "venv", "tkinter", "pydoc_data", "lib2to3", "test", "turtledemo"}
+
+# Unused PySide6 dev metadata, non-zh/en translations, and pre-pruned module DLLs/PYDs.
+PYSIDE6_DROP_SUBDIRS = {"metatypes", "typesystems", "include", "scripts", "glue", "doc", "lib"}
+PYSIDE6_TRANSLATIONS_KEEP = {"qt_zh_CN.qm", "qtbase_zh_CN.qm", "qt_en.qm", "qtbase_en.qm"}
+PYSIDE6_DROP_FILES = {
+    "designer.exe",
+    "Qt6Designer.dll", "Qt6DesignerComponents.dll", "QtDesigner.pyd",
+    "Qt6QuickControls2FluentWinUI3.dll", "Qt6QuickControls2FluentWinUI3StyleImpl.dll",
+    "Qt6QuickControls2Imagine.dll", "Qt6QuickControls2ImagineStyleImpl.dll",
+    "Qt6QuickControls2Material.dll", "Qt6QuickControls2MaterialStyleImpl.dll",
+    "Qt6QuickControls2Universal.dll", "Qt6QuickControls2UniversalStyleImpl.dll",
+    "Qt6QuickControls2Fusion.dll", "Qt6QuickControls2FusionStyleImpl.dll",
+    "Qt6LabsStyleKit.dll", "Qt6LabsStyleKitImpl.dll", "QtLabsStyleKit.pyd",
+    "Qt6QmlCompiler.dll",
+    "Qt6Help.dll", "QtHelp.pyd",
+    "Qt6Test.dll", "QtTest.pyd", "Qt6QuickTest.dll", "QtQuickTest.pyd",
+    "Qt6Sql.dll", "QtSql.pyd",
+    "Qt6DBus.dll", "QtDBus.pyd",
+    "Qt6PrintSupport.dll", "QtPrintSupport.pyd",
+    "Qt6Xml.dll", "QtXml.pyd",
+}
+
 LAUNCHER = (
     "@echo off\r\n"
     "rem Portable launcher: default entry is the Luma workbench (Qt 6 QML).\r\n"
@@ -326,18 +352,32 @@ def count_files(path):
 
 def qt_prune(directory, *, include_next_ui=False):
     """True for PySide6 content this build configuration never loads."""
-    directory = Path(directory)
-    if directory.name in BUILD_OBJECT_DIRS or (include_next_ui and directory.name in NEXT_UI_DROP_SUBDIRS):
+    entry = Path(directory)
+    if entry.name in BUILD_OBJECT_DIRS or (include_next_ui and entry.name in NEXT_UI_DROP_SUBDIRS):
         return True
-    if not directory.is_dir():
-        return False
-    parts = directory.parts
+    parts = entry.parts
     if PYSIDE6_DIR not in parts:
+        # Also trim shiboken6 C++ headers and .pyi type stubs (zero runtime use).
+        if "shiboken6" in parts:
+            s_idx = len(parts) - 1 - parts[::-1].index("shiboken6")
+            s_rel = parts[s_idx + 1 :]
+            if entry.is_dir() and s_rel == ("include",):
+                return True
+            if entry.is_file() and entry.suffix == ".pyi":
+                return True
         return False
     idx = len(parts) - 1 - parts[::-1].index(PYSIDE6_DIR)
     rel = parts[idx + 1 :]
     if not rel:
         return False
+    if entry.is_file():
+        if len(rel) == 1 and (entry.suffix == ".pyi" or entry.name in PYSIDE6_DROP_FILES):
+            return True
+        if len(rel) == 2 and rel[0] == "translations" and entry.name not in PYSIDE6_TRANSLATIONS_KEEP:
+            return True
+        return False
+    if len(rel) == 1 and rel[0] in PYSIDE6_DROP_SUBDIRS:
+        return True
     if not include_next_ui:
         return rel == ("qml",)
     if rel[0] != "qml":
@@ -730,18 +770,27 @@ def build(out_dir, python_dir, site_packages, bin_dir, *, base_license=None, inc
             return False
         pruned.append({
             "path": entry.relative_to(site_packages).as_posix(),
-            "files": count_files(entry),
+            "files": count_files(entry) if entry.is_dir() else 1,
         })
         return True
 
+    def prune_python(entry):
+        rel = entry.relative_to(python_dir)
+        if len(rel.parts) == 2 and rel.parts[0] == "Lib" and rel.parts[1] in PYTHON_LIB_PRUNE:
+            pruned.append({
+                "path": f"runtime/python/{rel.as_posix()}",
+                "files": count_files(entry) if entry.is_dir() else 1,
+            })
+            return True
+        return False
+
     print("  runtime/python", flush=True)
     copy_tree(python_dir, stage / "runtime" / "python",
-              extra_skip={"site-packages", "Scripts"})
+              extra_skip=PYTHON_ROOT_PRUNE, prune=prune_python)
     print("  runtime/python/Lib/site-packages", flush=True)
     copy_tree(site_packages, stage / "runtime" / "python" / "Lib" / "site-packages",
               prune=prune_qt)
-    for record in pruned:
-        print(f"    trimmed site-packages/{record['path']} ({record['files']} files)", flush=True)
+    print(f"    pruned {sum(r['files'] for r in pruned)} unused files across {len(pruned)} entries", flush=True)
     print("  link_downloader", flush=True)
     copy_tree(ROOT / "link_downloader", stage / "link_downloader")
     print("  extension", flush=True)
@@ -882,7 +931,7 @@ def build(out_dir, python_dir, site_packages, bin_dir, *, base_license=None, inc
     entries = sorted(files, key=lambda item: item.relative_to(stage).as_posix())
     longest = max(entries, key=lambda item: len(item.relative_to(stage).as_posix()))
     longest_relative = longest.relative_to(stage).as_posix()
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for path in entries:
             arcname = f"{archive_name}/{path.relative_to(stage).as_posix()}"
             info = zipfile.ZipInfo(arcname, ZIP_EPOCH)
