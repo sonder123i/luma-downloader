@@ -34,6 +34,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Resolve release target
         id: target
@@ -196,6 +197,7 @@ jobs:
           LUMA_R2_UPLOAD_ATTEMPTS: ${{ vars.LUMA_R2_UPLOAD_ATTEMPTS }}
           LUMA_R2_RETRY_BASE_SECONDS: ${{ vars.LUMA_R2_RETRY_BASE_SECONDS }}
           LUMA_R2_RETRY_MAX_SECONDS: ${{ vars.LUMA_R2_RETRY_MAX_SECONDS }}
+          LUMA_R2_TIMEOUT_SECONDS: ${{ vars.LUMA_R2_TIMEOUT_SECONDS }}
           TAG: ${{ steps.target.outputs.tag }}
           CHANNEL: ${{ steps.target.outputs.channel }}
           SIGNED: ${{ steps.manifest.outputs.signed }}

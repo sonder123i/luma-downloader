@@ -434,7 +434,13 @@ class R2MirrorTest(unittest.TestCase):
         for overrides, expected in (
             ({"prefix": "../other"}, "专用前缀无效"),
             ({"endpoint": "http://account.example.r2.cloudflarestorage.com"}, "HTTPS"),
+            ({"endpoint": "https://evil.example"}, "R2 S3 端点"),
+            ({"endpoint": "https://account.r2.cloudflarestorage.com.evil.example"}, "R2 S3 端点"),
+            ({"endpoint": "https://account.r2.cloudflarestorage.com/path"}, "R2 S3 端点"),
+            ({"bucket": "other-bucket"}, "仅授权镜像到 luma-releases"),
             ({"public_base_url": "http://luma-releases.example.r2.dev"}, "HTTPS"),
+            ({"public_base_url": "https://example.com"}, "r2.dev"),
+            ({"public_base_url": "https://luma-releases.example.r2.dev/path"}, "r2.dev"),
             ({"retain_versions": 4}, "保留版本数"),
             ({"upload_attempts": 0}, "重试次数"),
             ({"warn_total_bytes": 0}, "预警阈值"),
@@ -445,6 +451,77 @@ class R2MirrorTest(unittest.TestCase):
                 self.assertFalse(result.published)
                 self.assertIn(expected, " ".join(result.warnings))
                 self.assertEqual(transport.methods, [])
+
+    def test_config_repr_and_warnings_do_not_leak_credentials(self):
+        config = _config(secret_access_key="test-secret-key", access_key_id="test-access-key")
+        rendered = repr(config)
+        self.assertNotIn("test-secret-key", rendered)
+        self.assertNotIn("test-access-key", rendered)
+
+        transport = FakeTransport()
+        transport.list_error = r2.R2TransportError(
+            "upstream echoed test-secret-key and test-access-key", transient=True
+        )
+        result = self.publish(transport)
+        self.assertFalse(result.published)
+        joined = " ".join(result.warnings) + " " + result.reason
+        self.assertNotIn("test-secret-key", joined)
+        self.assertNotIn("test-access-key", joined)
+
+    def test_http_transport_refuses_redirects_and_proxies(self):
+        handler = r2._NoRedirectHandler()
+        self.assertIsNone(
+            handler.redirect_request(
+                object(), None, 302, "Found", {}, "https://evil.example/steal"
+            )
+        )
+        opener = r2._build_direct_opener()
+        self.assertTrue(any(isinstance(item, r2._NoRedirectHandler) for item in opener.handlers))
+        self.assertFalse(any(type(item).__name__ == "ProxyHandler" for item in opener.handlers))
+
+    def test_preflight_is_read_only_and_reports_usage(self):
+        initial = {
+            "releases/legacy.bin": b"A" * 100,
+            "releases/v0.1.0/Luma-Setup.exe": b"old",
+            "releases/v0.1.0/stable.json": b"{}",
+        }
+        transport = FakeTransport(initial)
+        result = r2.preflight_mirror(
+            _config(max_total_bytes=1024, warn_total_bytes=50),
+            transport=transport,
+        )
+        self.assertFalse(result.published)
+        self.assertEqual(result.status, "preflight")
+        self.assertEqual(result.usage_bytes, 105)
+        self.assertEqual(result.retained_versions, ["v0.1.0"])
+        self.assertTrue(all(method == "LIST" for method, _key in transport.methods))
+        self.assertIn("用量预警", " ".join(result.warnings))
+
+        bad = FakeTransport()
+        bad.list_error = r2.R2TransportError("offline", transient=True)
+        skipped = r2.preflight_mirror(_config(), transport=bad)
+        self.assertEqual(skipped.status, "skipped")
+        self.assertIn("无法核实", " ".join(skipped.warnings))
+
+    def test_cli_preflight_without_credentials_skips_and_writes_false(self):
+        output = self.base / "preflight-output.txt"
+        env = {
+            "LUMA_MIRROR_BASE_URL": BASE,
+            "LUMA_R2_ENDPOINT": "https://account.example.r2.cloudflarestorage.com",
+            "LUMA_R2_ACCESS_KEY_ID": "synthetic-access-id",
+            "LUMA_R2_SECRET_ACCESS_KEY": "synthetic-secret-key",
+        }
+        import contextlib
+        import io
+        out = io.StringIO()
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = r2.main(["--preflight", "--base-url", BASE, "--github-output", str(output)])
+        self.assertEqual(code, 0)
+        self.assertIn("published=false", output.read_text(encoding="utf-8"))
+        combined = out.getvalue() + err.getvalue()
+        self.assertNotIn("synthetic-access-id", combined)
+        self.assertNotIn("synthetic-secret-key", combined)
 
     def test_sigv4_signing_and_transport_are_offline_and_do_not_leak_secret(self):
         headers = r2.sign_sigv4_request(
@@ -539,15 +616,34 @@ class R2MirrorTest(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         self.assertIn("publish_r2_mirror.py", workflow)
         self.assertIn("continue-on-error: true", workflow)
+        self.assertIn("persist-credentials: false", workflow)
         self.assertIn("LUMA_R2_ACCESS_KEY_ID: ${{ secrets.LUMA_R2_ACCESS_KEY_ID }}", workflow)
         self.assertIn("LUMA_R2_SECRET_ACCESS_KEY: ${{ secrets.LUMA_R2_SECRET_ACCESS_KEY }}", workflow)
+        self.assertIn("LUMA_R2_TIMEOUT_SECONDS: ${{ vars.LUMA_R2_TIMEOUT_SECONDS }}", workflow)
         self.assertIn("published=false", workflow)
         self.assertIn("Using signed manifest with verified R2 mirror URL", workflow)
         self.assertIn("publishing signed manifest without R2 URL", workflow)
         self.assertIn("build\\release\\$env:CHANNEL.r2.json", workflow)
         self.assertIn("build\\release\\$env:CHANNEL.json", workflow)
-        self.assertLess(workflow.index("Publish verified mirror to Cloudflare R2"), workflow.index("Publish GitHub Release"))
+        r2_marker = "Publish verified mirror to Cloudflare R2"
+        gh_marker = "Publish GitHub Release"
+        self.assertLess(workflow.index(r2_marker), workflow.index(gh_marker))
         self.assertNotIn("aws s3 rm", workflow.lower())
+
+        manifest_section = workflow[workflow.index("Sign update manifest") : workflow.index(r2_marker)]
+        r2_section = workflow[workflow.index(r2_marker) : workflow.index(gh_marker)]
+        gh_section = workflow[workflow.index(gh_marker) :]
+        self.assertNotIn("LUMA_R2_ACCESS_KEY_ID", manifest_section)
+        self.assertNotIn("LUMA_R2_SECRET_ACCESS_KEY", manifest_section)
+        self.assertNotIn("LUMA_UPDATE_SIGNING_KEY_PEM", r2_section)
+        self.assertNotIn("LUMA_R2_ACCESS_KEY_ID", gh_section)
+        self.assertNotIn("LUMA_R2_SECRET_ACCESS_KEY", gh_section)
+        self.assertNotIn("LUMA_UPDATE_SIGNING_KEY_PEM", gh_section)
+        for line in workflow.splitlines():
+            lowered = line.lower()
+            if "write-output" in lowered or "write-host" in lowered or lowered.strip().startswith("echo "):
+                self.assertNotIn("LUMA_R2_SECRET_ACCESS_KEY", line)
+                self.assertNotIn("LUMA_R2_ACCESS_KEY_ID", line)
 
 
 if __name__ == "__main__":

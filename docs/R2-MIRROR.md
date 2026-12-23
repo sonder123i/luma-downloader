@@ -13,29 +13,39 @@
 
 ## 配置项与最小权限
 
-| 名称 | 类型/默认 | 说明 |
+| 名称 | 类型/值格式或默认 | 说明 |
 | --- | --- | --- |
-| `LUMA_MIRROR_BASE_URL` | 仓库 Variable，已配置 | R2 公开只读基址（`luma-releases` 的 `r2.dev`），仅 HTTPS、无凭据 |
-| `LUMA_R2_ENDPOINT` | 仓库 Variable，必填 | R2 S3 API 端点 `https://<account_id>.r2.cloudflarestorage.com`；缺失则跳过镜像 |
-| `LUMA_R2_BUCKET` | 仓库 Variable，默认 `luma-releases` | 仅标准存储桶 |
-| `LUMA_R2_ACCESS_KEY_ID` | GitHub Secret，必填 | R2 API Token 的 Access Key ID |
-| `LUMA_R2_SECRET_ACCESS_KEY` | GitHub Secret，必填 | 对应 Secret Access Key；脚本与日志不输出 |
-| `LUMA_R2_PREFIX` | 仓库 Variable，默认 `releases` | 单段专用前缀；非法或越界 key 直接拒绝 |
-| `LUMA_R2_MAX_OBJECT_BYTES` | 默认 `314572800`（300 MiB） | 单对象上限，安装包或清单超限即停传 |
-| `LUMA_R2_MAX_TOTAL_BYTES` | 默认 `1073741824`（1 GiB） | 专用前缀总用量上限，当前或预计超限即停传 |
-| `LUMA_R2_WARN_TOTAL_BYTES` | 可选 | 用量预警阈值；未设时按 `LUMA_R2_WARN_RATIO` 计算 |
+| `LUMA_MIRROR_BASE_URL` | 仓库 Variable，已配置 | `luma-releases` 桶的 `r2.dev` 公开只读根地址，格式 `https://pub-<hash>.r2.dev`；仅 HTTPS、根路径、无用户信息/查询串；脚本拼接 `/<prefix>/<tag>/Luma-Setup.exe`，不可填 S3 endpoint |
+| `LUMA_R2_ENDPOINT` | 仓库 Variable，必填 | R2 S3 API 端点 `https://<account_id>.r2.cloudflarestorage.com`；仅 HTTPS、根路径、无查询串，主机必须为 `*.r2.cloudflarestorage.com`；缺失或不符则跳过镜像 |
+| `LUMA_R2_BUCKET` | 仓库 Variable，固定 `luma-releases` | 脚本硬校验仅允许 `luma-releases`，其它值跳过镜像 |
+| `LUMA_R2_ACCESS_KEY_ID` | GitHub Secret，必填 | R2 API Token 的 Access Key ID；非空、无首尾空白，只给 `luma-releases` 桶 |
+| `LUMA_R2_SECRET_ACCESS_KEY` | GitHub Secret，必填 | 对应 Secret Access Key；非空、无首尾空白；脚本与日志不输出 |
+| `LUMA_R2_PREFIX` | 仓库 Variable，建议 `releases` | 默认 `releases`；单段 `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`，不含 `/` 或 `..`；清单 URL 与上传前缀必须一致 |
+| `LUMA_R2_MAX_OBJECT_BYTES` | 默认 `314572800`（300 MiB） | 正整数，单对象上限；安装包或清单超限即停传 |
+| `LUMA_R2_MAX_TOTAL_BYTES` | 默认 `1073741824`（1 GiB） | 正整数，专用前缀总用量上限；当前或预计超限即停传 |
+| `LUMA_R2_WARN_TOTAL_BYTES` | 可选 | 正整数且不超过总上限；未设时按 `LUMA_R2_WARN_RATIO` 计算 |
 | `LUMA_R2_WARN_RATIO` | 默认 `0.8` | 预警阈值占总上限比例，范围 `(0, 1]` |
 | `LUMA_R2_RETAIN_VERSIONS` | 默认 `3`，范围 1..3 | 最近成功版本保留数量 |
 | `LUMA_R2_UPLOAD_ATTEMPTS` | 默认 `3`，范围 1..5 | 单对象上传/HEAD 重试上限 |
 | `LUMA_R2_RETRY_BASE_SECONDS` / `LUMA_R2_RETRY_MAX_SECONDS` | 默认 `1.0` / `8.0` | 指数退避基数与上限；403/404 等非瞬态错误不重试 |
-| `LUMA_R2_TIMEOUT_SECONDS` | 默认 `60` | 单次 S3 请求超时 |
+| `LUMA_R2_TIMEOUT_SECONDS` | 默认 `60` | 单次 S3 请求超时；workflow 已传入该 Variable |
+| `LUMA_UPDATE_SIGNING_KEY_PEM` | GitHub Secret，既有 | 更新签名私钥 PEM；仅清单签名步骤使用，不传给 R2 步骤 |
+| `GITEE_REPO_OWNER` | 仓库 Variable，可选 | 既有 Gitee 镜像地址护栏，与本轮 R2 凭据无关 |
 
 最小权限建议：
 
 - R2 桶 `luma-releases` 仅用标准存储（Standard），不配置低频/归档或付费增强功能；`r2.dev` 公开访问仅授予只读，不开放公共写。
-- 为发布创建仅限该桶的 R2 API Token（Object Read & Write，供 S3 `ListObjectsV2` / `HeadObject` / `GetObject` / `PutObject` 使用）；如控制台支持按前缀收窄则限制到 `releases/`。不要使用 Cloudflare 账户级 API Token、计费、Zone 或 Workers 权限。
+- 为发布创建仅限 `luma-releases` 桶的 R2 API Token（Object Read & Write，供 S3 `ListObjectsV2` / `HeadObject` / `GetObject` / `PutObject` 使用）；如控制台支持按前缀收窄则限制到 `releases/`。不要使用 Cloudflare 账户级 API Token、计费、Zone 或 Workers 权限。R2 Token 若只能在桶级授权读写，脚本侧仍不提供 DELETE、拒绝覆盖不同内容版本并限定前缀。
 - 脚本没有 DELETE 方法；不覆盖已存在的不同内容版本对象；旧版本仅做保留计划与告警，禁止实际删除。
 - 现有更新签名私钥仍只存于 GitHub Secret `LUMA_UPDATE_SIGNING_KEY_PEM`，R2 脚本只读仓库内固定公钥清单，不接触私钥。
+
+## 凭据隔离与无发布联调
+
+- Secrets 只在对应步骤的 `env` 注入：`LUMA_UPDATE_SIGNING_KEY_PEM` 仅进入清单签名步骤并在 `finally` 删除临时密钥文件；`LUMA_R2_ACCESS_KEY_ID` / `LUMA_R2_SECRET_ACCESS_KEY` 仅进入 R2 发布步骤；GitHub Release 步骤仅拿到 `github.token` 与 `published` 输出。Checkout 已设 `persist-credentials: false`，避免把 GitHub 凭据持久化给后续步骤。
+- 脚本不打印环境变量、凭据或请求头；`R2Config` 的 `repr` 隐藏 Access Key ID 与 Secret Access Key，告警/原因输出前脱敏；网络请求拒绝重定向并禁用代理，且端点主机必须为 `*.r2.cloudflarestorage.com`，避免 SigV4 头被发往其它主机。Workflow 只向 R2 步骤传入凭据，不向构建、签名清单或 GitHub Release 步骤传递。
+- 无发布联调方式：1) 运行离线测试与假传输/假 HTTP 用例；2) 不触发 `release.yml`、tag、push 或任何 GitHub Release；3) 如主对话要用真实凭据做只读联调，可单独运行下列只读预检（仅 `ListObjectsV2`，绝不 PUT/HEAD/DELETE，`published=false`；由主对话设置环境变量，禁止把值写入命令历史或日志）：
+  `.\\.venv\\Scripts\\python.exe scripts\\publish_r2_mirror.py --preflight --base-url "$env:LUMA_MIRROR_BASE_URL" --github-output .tmp\\r2-preflight.txt`
+- 核对 GitHub 配置时只看名称与更新时间（例如 `gh secret list` / `gh variable list` 或网页 UI），不读取、回显或导出 Secret 值；本轮未运行任何真实 R2/ GitHub 请求。
 
 ## 用量与保留边界
 
@@ -53,7 +63,7 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/workspace_audit.ps1
 ```
 
-本轮记录：上述 4 个测试模块共 46 项通过（R2 17 项、更新器 20 项、签名清单 6 项、Inno 相关 3 项）；`compileall` 通过；`workspace_audit.ps1` 已执行，新增/修改文档链接无问题，但审计仍报告 6 条既有缺失（`LINK-HANDOFF.md` 引用的 `archives/source` 归档与 `WINDOWS-QUEUE-V2.md` 引用的设计 mp4，与本次改动无关）。R2 用例覆盖成功发布、缺凭据跳过、验签失败中止、安装包损坏拒绝、清单缺 R2 地址跳过、用量不可核实/异常、单对象与总量停传、预警告警、最近 3 个成功版本保留且不删除、拒绝覆盖不同内容、有限退避重试、非瞬态错误不重试、上传后核验失败跳过、SigV4 离线签名与无密钥泄漏、工作流接线。更新器用例覆盖中断续传、206、200 忽略 Range、416、资源变化、损坏拒绝安装、有限退避、网络错误回退 GitHub 与校验失败不回退。
+本轮记录：上述 4 个测试模块共 50 项通过（R2 21 项、更新器 20 项、签名清单 6 项、Inno 相关 3 项）；`compileall` 通过；`workspace_audit.ps1` 已执行，新增/修改文档链接无问题，但审计仍报告 6 条既有缺失（`LINK-HANDOFF.md` 引用的 `archives/source` 归档与 `WINDOWS-QUEUE-V2.md` 引用的设计 mp4，与本次改动无关）。R2 用例覆盖成功发布、缺凭据跳过、验签失败中止、安装包损坏拒绝、清单缺 R2 地址跳过、用量不可核实/异常、单对象与总量停传、预警告警、最近 3 个成功版本保留且不删除、拒绝覆盖不同内容、有限退避重试、非瞬态错误不重试、上传后核验失败跳过、SigV4 离线签名与无密钥泄漏、端点/桶/公开根地址限制、重定向与代理禁用、凭据 repr/告警脱敏、只读预检、工作流接线与凭据步骤隔离。更新器用例覆盖中断续传、206、200 忽略 Range、416、资源变化、损坏拒绝安装、有限退避、网络错误回退 GitHub 与校验失败不回退。
 
 ## 剩余阻塞与未验范围
 

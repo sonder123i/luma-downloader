@@ -43,6 +43,9 @@ from link_downloader import update_manifest  # noqa: E402
 
 DEFAULT_PREFIX = "releases"
 DEFAULT_BUCKET = "luma-releases"
+ALLOWED_BUCKET = "luma-releases"
+R2_ENDPOINT_SUFFIX = ".r2.cloudflarestorage.com"
+R2_PUBLIC_SUFFIX = ".r2.dev"
 DEFAULT_MAX_OBJECT_BYTES = 300 * 1024 * 1024
 DEFAULT_MAX_TOTAL_BYTES = 1024 * 1024 * 1024
 DEFAULT_WARN_RATIO = 0.8
@@ -55,7 +58,6 @@ MAX_LIST_PAGES = 10
 TRANSIENT_HTTP = frozenset({408, 425, 429, 500, 502, 503, 504})
 _TAG_RE = re.compile(r"\Av(\d+)\.(\d+)\.(\d+)(?:-([A-Za-z0-9.-]+))?\Z")
 _PREFIX_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
-_BUCKET_RE = re.compile(r"\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\Z")
 _CHANNEL_RE = re.compile(r"\A(?:stable|test)\Z")
 _MANIFEST_KEYS = ("stable.json", "test.json")
 
@@ -114,7 +116,7 @@ class R2Transport(Protocol):
 class R2Config:
     endpoint: str
     bucket: str
-    access_key_id: str
+    access_key_id: str = field(repr=False)
     secret_access_key: str = field(repr=False)
     public_base_url: str
     prefix: str = DEFAULT_PREFIX
@@ -210,21 +212,60 @@ class PublishResult:
     retained_versions: list[str] = field(default_factory=list)
     stale_versions: list[str] = field(default_factory=list)
     reason: str = ""
+    usage_bytes: int = 0
+
+
+def _redact(text: str, *secrets: str) -> str:
+    cleaned = str(text)
+    for secret in secrets:
+        value = str(secret or "")
+        if value:
+            cleaned = cleaned.replace(value, "[REDACTED]")
+    return cleaned
 
 
 def _validate_config(config: R2Config) -> None:
-    if not config.endpoint.startswith("https://"):
+    if not config.endpoint.lower().startswith("https://"):
         raise MirrorSkip("LUMA_R2_ENDPOINT 必须使用 HTTPS，已跳过 R2 镜像。")
-    endpoint = urllib.parse.urlsplit(config.endpoint)
-    if not endpoint.netloc or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment:
-        raise MirrorSkip("LUMA_R2_ENDPOINT 格式无效，已跳过 R2 镜像。")
-    if not _BUCKET_RE.match(config.bucket):
-        raise MirrorSkip("R2 bucket 名称无效，已跳过 R2 镜像。")
+    try:
+        endpoint = urllib.parse.urlsplit(config.endpoint)
+        endpoint_port = endpoint.port
+    except ValueError as exc:
+        raise MirrorSkip("LUMA_R2_ENDPOINT 格式无效，已跳过 R2 镜像。") from exc
+    endpoint_host = (endpoint.hostname or "").lower()
+    if (
+        not endpoint_host.endswith(R2_ENDPOINT_SUFFIX)
+        or endpoint_host == R2_ENDPOINT_SUFFIX.lstrip(".")
+        or endpoint.username
+        or endpoint.password
+        or endpoint.query
+        or endpoint.fragment
+        or endpoint.path not in ("", "/")
+        or endpoint_port not in (None, 443)
+    ):
+        raise MirrorSkip("LUMA_R2_ENDPOINT 必须为 Cloudflare R2 S3 端点（https://<account_id>.r2.cloudflarestorage.com），已跳过 R2 镜像。")
+    if config.bucket != ALLOWED_BUCKET:
+        raise MirrorSkip(f"仅授权镜像到 {ALLOWED_BUCKET} 桶，已跳过 R2 镜像。")
     if not _PREFIX_RE.match(config.prefix):
         raise MirrorSkip("R2 专用前缀无效（只允许单段安全名称），已跳过 R2 镜像。")
-    base = urllib.parse.urlsplit(config.public_base_url)
-    if base.scheme.lower() != "https" or not base.netloc or base.username or base.password or base.query or base.fragment:
-        raise MirrorSkip("LUMA_MIRROR_BASE_URL 必须为无凭据的 HTTPS 地址，已跳过 R2 镜像。")
+    try:
+        base = urllib.parse.urlsplit(config.public_base_url)
+        base_port = base.port
+    except ValueError as exc:
+        raise MirrorSkip("LUMA_MIRROR_BASE_URL 格式无效，已跳过 R2 镜像。") from exc
+    base_host = (base.hostname or "").lower()
+    if (
+        base.scheme.lower() != "https"
+        or not base_host.endswith(R2_PUBLIC_SUFFIX)
+        or base_host == R2_PUBLIC_SUFFIX.lstrip(".")
+        or base.username
+        or base.password
+        or base.query
+        or base.fragment
+        or base.path not in ("", "/")
+        or base_port not in (None, 443)
+    ):
+        raise MirrorSkip("LUMA_MIRROR_BASE_URL 必须为 luma-releases 桶的无凭据 HTTPS r2.dev 根地址，已跳过 R2 镜像。")
     if config.max_object_bytes <= 0 or config.max_total_bytes <= 0:
         raise MirrorSkip("R2 用量上限必须为正数，已跳过 R2 镜像。")
     if config.warn_threshold <= 0 or config.warn_threshold > config.max_total_bytes:
@@ -320,6 +361,21 @@ def _canonical_query(params: Mapping[str, str]) -> str:
     )
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects so SigV4 headers are never forwarded to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _build_direct_opener() -> urllib.request.OpenerDirector:
+    """Build an opener with proxies disabled and redirects refused."""
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _NoRedirectHandler(),
+    )
+
+
 class SigV4Transport:
     """Minimal R2 S3 API transport: list, head, put only (no delete method)."""
 
@@ -332,7 +388,7 @@ class SigV4Transport:
     ):
         self._config = config
         self._clock = clock or (lambda: datetime.now(timezone.utc))
-        self._http = http or urllib.request.urlopen
+        self._http = http or _build_direct_opener().open
         endpoint = urllib.parse.urlsplit(config.endpoint)
         self._scheme = endpoint.scheme
         self._host = endpoint.netloc
@@ -538,6 +594,83 @@ def _successful_versions(objects: Sequence[ObjectInfo], prefix: str) -> set[str]
     return versions
 
 
+def _inspect_objects(objects: Any, prefix: str) -> tuple[dict[str, ObjectInfo], int]:
+    if not isinstance(objects, list):
+        raise MirrorSkip("R2 用量列表格式异常，已跳过镜像。")
+    marker = prefix + "/"
+    total_usage = 0
+    existing: dict[str, ObjectInfo] = {}
+    for obj in objects:
+        if not isinstance(obj, ObjectInfo) or not isinstance(obj.key, str):
+            raise MirrorSkip("R2 用量列表包含无效条目，已跳过镜像。")
+        if not obj.key.startswith(marker) or "/../" in obj.key or obj.key.endswith("/.."):
+            raise MirrorSkip("R2 用量列表包含专用前缀之外或越界的对象，已跳过镜像。")
+        if not isinstance(obj.size, int) or isinstance(obj.size, bool) or obj.size < 0:
+            raise MirrorSkip("R2 用量列表包含无效对象大小，已跳过镜像。")
+        storage = str(obj.storage_class or "").strip().upper()
+        if storage and storage != "STANDARD":
+            raise MirrorSkip(f"专用前缀存在非标准存储对象 {obj.key}（{storage}），已跳过镜像。")
+        total_usage += obj.size
+        existing[obj.key] = obj
+    return existing, total_usage
+
+
+def preflight_mirror(
+    config: R2Config,
+    *,
+    transport: R2Transport | None = None,
+) -> PublishResult:
+    """Read-only credential/config/usage check; never uploads or deletes."""
+    warnings: list[str] = []
+    try:
+        _validate_config(config)
+        r2 = transport if transport is not None else SigV4Transport(config)
+        try:
+            objects = r2.list_objects(config.prefix + "/")
+        except Exception as exc:
+            raise MirrorSkip(f"无法核实 R2 用量，已跳过预检：{exc}") from exc
+        _existing, total_usage = _inspect_objects(objects, config.prefix)
+        versions = _successful_versions(objects, config.prefix)
+        ordered = sorted(versions, key=_tag_sort_key, reverse=True)
+        retained = ordered[: config.retain_versions]
+        stale = ordered[config.retain_versions:]
+        if total_usage > config.max_total_bytes:
+            warnings.append(
+                f"R2 专用前缀当前用量 {total_usage} 字节已超过总上限 {config.max_total_bytes} 字节；上传将被阻止。"
+            )
+        elif total_usage >= config.warn_threshold:
+            warnings.append(
+                f"R2 用量预警：当前 {total_usage} 字节，预警阈值 {config.warn_threshold} 字节，"
+                f"总上限 {config.max_total_bytes} 字节。"
+            )
+        if stale:
+            warnings.append(
+                f"专用前缀存在超出最近 {config.retain_versions} 个成功版本的旧版本 {', '.join(stale)}；"
+                "按策略不执行实际删除，请人工核对清理。"
+            )
+        return PublishResult(
+            published=False,
+            status="preflight",
+            warnings=warnings,
+            retained_versions=retained,
+            stale_versions=stale,
+            reason="ok",
+            usage_bytes=total_usage,
+        )
+    except MirrorSkip as exc:
+        message = _redact(str(exc), config.access_key_id, config.secret_access_key)
+        warnings.append(message)
+        return PublishResult(published=False, status="skipped", warnings=warnings, reason=message)
+    except Exception as exc:  # noqa: BLE001 - preflight must stay non-publishing
+        message = _redact(
+            f"R2 预检异常：{type(exc).__name__}: {exc}",
+            config.access_key_id,
+            config.secret_access_key,
+        )
+        warnings.append(message)
+        return PublishResult(published=False, status="skipped", warnings=warnings, reason=message)
+
+
 def publish_mirror(
     *,
     artifact_path: Path,
@@ -555,15 +688,16 @@ def publish_mirror(
     stale: list[str] = []
 
     def skipped(reason: str) -> PublishResult:
-        warnings.append(reason)
+        safe_reason = _redact(reason, config.access_key_id, config.secret_access_key)
+        warnings.append(safe_reason)
         return PublishResult(
             published=False,
             status="skipped",
-            warnings=warnings,
+            warnings=[_redact(item, config.access_key_id, config.secret_access_key) for item in warnings],
             uploaded_keys=uploaded,
             retained_versions=retained,
             stale_versions=stale,
-            reason=reason,
+            reason=safe_reason,
         )
 
     try:
@@ -635,23 +769,8 @@ def publish_mirror(
             objects = r2.list_objects(prefix + "/")
         except Exception as exc:
             raise MirrorSkip(f"无法核实 R2 用量，已跳过镜像：{exc}") from exc
-        if not isinstance(objects, list):
-            raise MirrorSkip("R2 用量列表格式异常，已跳过镜像。")
+        existing, total_usage = _inspect_objects(objects, prefix)
         marker = prefix + "/"
-        total_usage = 0
-        existing: dict[str, ObjectInfo] = {}
-        for obj in objects:
-            if not isinstance(obj, ObjectInfo) or not isinstance(obj.key, str):
-                raise MirrorSkip("R2 用量列表包含无效条目，已跳过镜像。")
-            if not obj.key.startswith(marker) or "/../" in obj.key or obj.key.endswith("/.."):
-                raise MirrorSkip("R2 用量列表包含专用前缀之外或越界的对象，已跳过镜像。")
-            if not isinstance(obj.size, int) or isinstance(obj.size, bool) or obj.size < 0:
-                raise MirrorSkip("R2 用量列表包含无效对象大小，已跳过镜像。")
-            storage = str(obj.storage_class or "").strip().upper()
-            if storage and storage != "STANDARD":
-                raise MirrorSkip(f"专用前缀存在非标准存储对象 {obj.key}（{storage}），已跳过镜像。")
-            total_usage += obj.size
-            existing[obj.key] = obj
 
         versions = _successful_versions(objects, prefix)
         versions.add(tag)
@@ -777,11 +896,12 @@ def publish_mirror(
         return PublishResult(
             published=True,
             status="published",
-            warnings=warnings,
+            warnings=[_redact(item, config.access_key_id, config.secret_access_key) for item in warnings],
             uploaded_keys=uploaded,
             retained_versions=retained,
             stale_versions=stale,
             reason="ok",
+            usage_bytes=total_usage,
         )
     except MirrorSkip as exc:
         return skipped(str(exc))
@@ -805,36 +925,54 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--artifact", required=True)
-    parser.add_argument("--manifest", required=True)
-    parser.add_argument("--tag", required=True)
-    parser.add_argument("--channel", required=True)
+    parser.add_argument("--artifact")
+    parser.add_argument("--manifest")
+    parser.add_argument("--tag")
+    parser.add_argument("--channel")
     parser.add_argument("--base-url", default=os.environ.get("LUMA_MIRROR_BASE_URL", ""))
     parser.add_argument("--prefix", default=None)
     parser.add_argument("--github-output", default="")
+    parser.add_argument(
+        "--preflight",
+        action="store_true",
+        help="只读核对配置、凭据格式与专用前缀用量（仅 ListObjectsV2），不上传不删除",
+    )
     args = parser.parse_args(argv)
+    if not args.preflight and not (args.artifact and args.manifest and args.tag and args.channel):
+        parser.error("--artifact/--manifest/--tag/--channel are required unless --preflight")
+    secrets = (
+        os.environ.get("LUMA_R2_ACCESS_KEY_ID", ""),
+        os.environ.get("LUMA_R2_SECRET_ACCESS_KEY", ""),
+    )
 
     result: PublishResult
     try:
         config = R2Config.from_env(os.environ, public_base_url=args.base_url, prefix=args.prefix)
-        result = publish_mirror(
-            artifact_path=Path(args.artifact),
-            manifest_path=Path(args.manifest),
-            tag=args.tag,
-            channel=args.channel,
-            config=config,
-        )
+        if args.preflight:
+            result = preflight_mirror(config)
+        else:
+            result = publish_mirror(
+                artifact_path=Path(args.artifact),
+                manifest_path=Path(args.manifest),
+                tag=args.tag,
+                channel=args.channel,
+                config=config,
+            )
     except MirrorSkip as exc:
-        result = PublishResult(published=False, status="skipped", warnings=[str(exc)], reason=str(exc))
+        message = _redact(str(exc), *secrets)
+        result = PublishResult(published=False, status="skipped", warnings=[message], reason=message)
     except Exception as exc:  # noqa: BLE001 - always keep GitHub release independent
-        message = f"R2 镜像发布异常，已跳过：{type(exc).__name__}: {exc}"
+        message = _redact(f"R2 镜像发布异常，已跳过：{type(exc).__name__}: {exc}", *secrets)
         result = PublishResult(published=False, status="skipped", warnings=[message], reason=message)
     for warning in result.warnings:
-        print(f"Warning: {warning}", file=sys.stderr)
+        print(f"Warning: {_redact(warning, *secrets)}", file=sys.stderr)
     if result.published:
         print(f"R2 mirror published: {', '.join(result.uploaded_keys)}")
+    elif result.status == "preflight":
+        retained = ", ".join(result.retained_versions) or "-"
+        print(f"R2 preflight completed (read-only): usage={result.usage_bytes} bytes, retained={retained}")
     else:
-        print(f"R2 mirror skipped: {result.reason}")
+        print(f"R2 mirror skipped: {_redact(result.reason, *secrets)}")
     _write_github_output(args.github_output, result.published)
     return 0
 
