@@ -1,0 +1,25 @@
+[
+  {
+    "name": "LinkDownloader-2.8.1-windows.zip",
+    "url": "https://github.com/MoyerZhang-Claude/link-downloader/releases/download/v2.8.1/LinkDownloader-2.8.1-windows.zip",
+    "sha256": "57d6576e4388d4e5cfd3f82852d6d613da40181f83c0aeae57f80a7632cff5c4",
+    "members": [
+      "_internal/pan-engine.exe",
+      "ffmpeg/ffmpeg.exe",
+      "ffmpeg/ffprobe.exe",
+      "ffmpeg/avcodec-63.dll",
+      "ffmpeg/avdevice-63.dll",
+      "ffmpeg/avfilter-12.dll",
+      "ffmpeg/avformat-63.dll",
+      "ffmpeg/avutil-61.dll",
+      "ffmpeg/swresample-7.dll",
+      "ffmpeg/swscale-10.dll"
+    ]
+  },
+  {
+    "name": "deno-x86_64-pc-windows-msvc.zip",
+    "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip",
+    "sha256": "cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf",
+    "members": ["deno.exe"]
+  }
+]

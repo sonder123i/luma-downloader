@@ -1,0 +1,23 @@
+{
+  "lines": [
+    "分享视频 http://b23.tv/AbCdEf，点击查看",
+    "https://B23.TV:443/AbCdEf",
+    "百度网盘：https://pan.baidu.com/s/1Fixture?pwd=Ab12",
+    "https://pan.baidu.com/s/1Fixture",
+    "夸克 https://pan.quark.cn/s/fixture 提取码〖Qk34〗",
+    "https://pan.quark.cn/s/fixture 提取码是 Qk56",
+    "这一行没有链接",
+    "https://www.bilibili.com/video/BV1Fixture/?p=1",
+    "https://www.bilibili.com/video/BV1Fixture/?p=2",
+    "打开小红书 http://xhslink.cn/a/xyz 查看笔记"
+  ],
+  "expected": [
+    {"line": 1, "source": "video", "url": "https://b23.tv/AbCdEf"},
+    {"line": 3, "source": "baidu", "url": "https://pan.baidu.com/s/1Fixture", "password": "Ab12"},
+    {"line": 5, "code": "conflicting_password"},
+    {"line": 7, "code": "no_url"},
+    {"line": 8, "source": "video", "url": "https://www.bilibili.com/video/BV1Fixture/?p=1"},
+    {"line": 9, "source": "video", "url": "https://www.bilibili.com/video/BV1Fixture/?p=2"},
+    {"line": 10, "source": "video", "url": "https://xhslink.cn/a/xyz"}
+  ]
+}

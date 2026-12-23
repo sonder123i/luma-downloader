@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Luma · 微光下载器",
+  "version": "0.1.0",
+  "description": "将选定的公开作品页发送到微光工作台预览。",
+  "permissions": ["activeTab", "nativeMessaging"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_popup": "popup.html", "default_title": "发送到微光工作台"}
+}

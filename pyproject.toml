@@ -1,0 +1,17 @@
+[project]
+name = "link-download-desktop"
+version = "0.0.0"
+description = "Independent Windows download client"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "PySide6-Essentials==6.12.0",
+    "yt-dlp[default,curl-cffi]==2026.11.23",
+    "yt-dlp-ejs==0.8.0",
+    "qrcode==8.2",
+    "zxing-cpp==3.2.2",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]

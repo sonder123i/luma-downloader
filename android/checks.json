@@ -1,0 +1,89 @@
+{
+  "version": "0.10.0-a10",
+  "version_code": 10,
+  "ui_stack": "Kotlin 2.3.10 + Jetpack Compose (1.12.0) + Material 3 Expressive (material3 1.5.0)",
+  "build_system": "Gradle 9.4.1 + AGP 9.1.0 (compileSdk 37, targetSdk 35, minSdk 29, R8 minified)",
+  "apk_sha256": "19f4761e107dc1f437542ff090270b3bd7f834c30ead66a0b1710ed1b9d10431",
+  "apk_bytes": 2752068,
+  "classes_dex_sha256": "7f1ecd7fa434dc0f2a84d8319d0a1a9c0a64236094ee21c64978dae95b42786b",
+  "signature": "development v2 verified, same certificate as A07/A08/A09 (.tmp/a01/debug.keystore)",
+  "offline": {
+    "check_parser.py": "PASS shared 10-line fixture and 6 routing cases",
+    "check_range.py": [
+      "PASS mode 0 [full, bytes=327638- \"fixture-v1\"]",
+      "PASS mode 1 [full, bytes=327680- \"fixture-v1\", full]",
+      "PASS mode 2 [full, bytes=327680- \"fixture-v1\", full]",
+      "PASS mode 3 [full, bytes=327680- \"fixture-v1\", full]",
+      "PASS mode 4 [full, full]",
+      "PASS mode 5 [full, full]",
+      "PASS mode 6 [full, full]",
+      "PASS mode 7 [full, bytes=327680- \"fixture-v1\"]",
+      "PASS crash snapshot, cancel verification and reuse [full, bytes=1048576- \"fixture-v1\"]",
+      "PASS 65 MiB checkpoint spacing, largest gap 16777216",
+      "PASS pause is not retried [full, bytes=327680- \"fixture-v1\"]",
+      "PASS redirect keeps Range and checkpointProgress [redir, full, redir, bytes=327680- \"fixture-v1\"]",
+      "PASS redirect downgrade and userinfo rejected",
+      "PASS transient 503 retry vs non-retry 403/404/LowSpace"
+    ],
+    "check_a09.py": {
+      "passed": 6,
+      "failed": 0,
+      "suites": [
+        "core: PASS 51 A09 core checks",
+        "batch: PASS 33 batch selection checks",
+        "queue: PASS 104 queue state checks",
+        "index: PASS 14 task index clearing checks",
+        "exit: PASS 16 service exit checks",
+        "document: PASS 19 document checks"
+      ]
+    },
+    "assertions": 237,
+    "skipped": 0,
+    "failed": 0
+  },
+  "android11_emulator": {
+    "avd": "LinkX, Android 11 x86_64, port 5586, ADB -P 5089",
+    "upgrade": "A09 (versionCode 9) -> A10 (versionCode 10) installed over it: Compose UI launched cleanly, encrypted task record and 恢复下载 button retained",
+    "isolated_test_apk": {
+      "package": "app.link.mobile.fixture",
+      "delivery_apk_has_no_keystore_or_test_certificate": true
+    },
+    "compose_ui_and_sheets": {
+      "hero_light_and_dark": "verified light Gemini sapphire theme and dark theme on LinkX",
+      "pan_modal_sheet_secure": "连接 123 云盘 ModalBottomSheet opened with SecureFlagPolicy.SecureOn and dismissed cleanly",
+      "clipboard_clear_and_paste": "复制提取码 -> 清空 -> 粘贴并识别 verified",
+      "gemini_composer_and_batch_bar": "picksPanel + Gemini bottom composer verified without obscuring cards; checkboxes default unchecked; 全选/取消全选 & cancel dialog verified"
+    },
+    "fault_and_redirect": {
+      "redir_302": "A08-batch-one.mp4 via /redir/ completed, SHA-256 229e39049c810cda10aa80dd269564946a698ea967e25544d5692b839b5c81e8",
+      "transient_503": "A08-batch-two.mp3 via /transient503/ hit HTTP 503 once, retried automatically and completed, SHA-256 584b24c105dd1a309ef3d802ee34eaf5a6a4df2dd907f50cbbae1fa6f7601ec5",
+      "permanent_404": "missing404.mp4 displayed 文件不存在或已失效（HTTP 404）。 on card",
+      "permanent_403": "denied403.mp4 displayed 访问被拒绝（HTTP 403），链接可能已过期。 on card"
+    },
+    "m3_expressive_wavy_pause_and_queue": {
+      "pause_interrupt_latency_sec": 0.66,
+      "wavy_progress": "LinearWavyProgressIndicator rendered for active and queued cards; pause clicked cleanly during live stream",
+      "queued_next_completed": "A08-queue-three.webm started immediately after pause unwind and completed with SHA-256 bdae754b6bd571106689622597e9c8629063ac414d5876f3623130e91d56b501"
+    },
+    "force_stop_checkpoint_recovery": {
+      "checkpoint_badge": "after am force-stop showed 已缓存断点 18.9 MB / 96.0 MB and 恢复下载 button",
+      "resumed_from_offset": 19791872,
+      "if_range_etag": "\"link-07-96\"",
+      "a07_sha256": "0078a8bd18842d760da507a6acb960be6a0416dda35d55050fabb2a1a5c09af4"
+    },
+    "screenshots": [
+      "Link-A10-hero-light.png",
+      "Link-A10-workspace-batch.png",
+      "Link-A10-live-wavy.png",
+      "Link-A10-checkpoint-restore.png",
+      "Link-A10-dark-mode.png"
+    ]
+  },
+  "unverified": [
+    "Expanded >=840dp tablet/foldable two-pane split layout on physical large screen",
+    "Android 15 foreground service timeout and Android 12+ wallpaper dynamic color on physical device",
+    "Live cloud account (123/Baidu/Quark)",
+    "Live Bilibili / Dropbox real-network transfer",
+    "Bulk restore encrypted links button (restorableSealed > 1) UI tap path"
+  ]
+}

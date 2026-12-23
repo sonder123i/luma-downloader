@@ -1,0 +1,106 @@
+package app.link.mobile;
+
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Immutable UI-agnostic task model for current View diffing and future Compose UI.
+ * Kept pure Java so state formatting and action visibility rules run in offline JVM tests.
+ */
+final class TaskSnapshot {
+    enum Phase { RUNNING, QUEUED, PAUSED, DONE, INTERRUPTED }
+
+    private static final Pattern PERCENT=Pattern.compile("([0-9]+)%$");
+
+    static final class Card {
+        final String id,name,sourceLabel,statusText,structureKey;
+        final Phase phase;
+        final boolean wifiOnly,timedOut,waitingWriterExit,document;
+        final boolean canOpen,canPause,canResume,canRestoreSealed,canReconnectPan,canDiscard,canForget;
+        final int progressPercent;
+
+        Card(String id,String name,String sourceLabel,String statusText,String structureKey,Phase phase,
+             boolean wifiOnly,boolean timedOut,boolean waitingWriterExit,boolean document,
+             boolean canOpen,boolean canPause,boolean canResume,boolean canRestoreSealed,
+             boolean canReconnectPan,boolean canDiscard,boolean canForget,int progressPercent) {
+            this.id=id; this.name=name; this.sourceLabel=sourceLabel; this.statusText=statusText;
+            this.structureKey=structureKey; this.phase=phase; this.wifiOnly=wifiOnly;
+            this.timedOut=timedOut; this.waitingWriterExit=waitingWriterExit; this.document=document;
+            this.canOpen=canOpen; this.canPause=canPause; this.canResume=canResume;
+            this.canRestoreSealed=canRestoreSealed; this.canReconnectPan=canReconnectPan;
+            this.canDiscard=canDiscard; this.canForget=canForget; this.progressPercent=progressPercent;
+        }
+    }
+
+    static String humanBytes(long bytes) {
+        if(bytes<1024)return bytes+" B";
+        if(bytes<1024L*1024L)return String.format(Locale.ROOT,"%.1f KB",bytes/1024.0);
+        if(bytes<1024L*1024L*1024L)return String.format(Locale.ROOT,"%.1f MB",bytes/(1024.0*1024.0));
+        return String.format(Locale.ROOT,"%.2f GB",bytes/(1024.0*1024.0*1024.0));
+    }
+
+    private static boolean isGenericProgressOrInterrupt(String status) {
+        return status.equals("等待下载") || status.equals("排队中") || status.equals("已暂停")
+            || status.startsWith("下载中") || status.startsWith("下载视频") || status.startsWith("下载音轨")
+            || status.startsWith("校验断点") || status.startsWith("正在") || status.startsWith("读取中")
+            || status.startsWith("网络波动") || status.startsWith("等待 Wi-Fi") || status.startsWith("等待网络")
+            || status.startsWith("已中断") || status.startsWith("系统后台下载时限已到");
+    }
+
+    static Card build(String id,String name,String storedStatus,String fileUri,String sealed,
+                      boolean pan,boolean doc,boolean wifiOnly,TransferQueue.State queueState,
+                      boolean hasWriter,boolean hasPending,long checkpointBytes,long checkpointTotal) {
+        boolean done=fileUri!=null;
+        boolean queued=!done && queueState==TransferQueue.State.QUEUED;
+        boolean running=!done && queueState==TransferQueue.State.RUNNING;
+        boolean held=!done && queueState==TransferQueue.State.PAUSED && hasPending;
+        String safeStored=storedStatus==null?"等待下载":storedStatus;
+        boolean timedOut=safeStored.startsWith("系统后台下载时限已到");
+
+        String source=(doc?"授权文件":pan?"123 云盘":sealed!=null?"直链 · 本机已加密":"链接下载")
+            +(wifiOnly?" · 仅 Wi-Fi":"");
+        Phase phase=done?Phase.DONE:running?Phase.RUNNING:queued?Phase.QUEUED:held?Phase.PAUSED:Phase.INTERRUPTED;
+
+        String text=safeStored;
+        if(queued) text="排队中 · 等待前一个任务结束";
+        else if(running) text=safeStored.equals("排队中")?"正在启动":safeStored;
+        else if(held) text=hasWriter?"正在暂停…":"已暂停 · 点击继续可重新排队";
+        else if(!done && !hasPending) {
+            String base=isGenericProgressOrInterrupt(safeStored)
+                ?(timedOut?"系统后台下载时限已到 · ":"")
+                    +(sealed!=null?"可使用本机直链检查断点":pan?"请重新连接并选择原文件":doc?"请重新选择文件":"重新导入同一链接可检查断点")
+                :safeStored;
+            if(!doc && checkpointBytes>0) {
+                String cached=humanBytes(checkpointBytes)+(checkpointTotal>0?" / "+humanBytes(checkpointTotal):"");
+                text=base+"（已缓存断点 "+cached+"）";
+            } else {
+                text=base;
+            }
+        }
+
+        int pct=-1;
+        if(running) {
+            Matcher m=PERCENT.matcher(text);
+            pct=m.find()?Math.max(0,Math.min(100,Integer.parseInt(m.group(1)))):-2;
+        } else if(queued) {
+            pct=-2;
+        }
+
+        boolean canOpen=done;
+        boolean canPause=queued || running;
+        boolean waitingWriterExit=held && hasWriter;
+        boolean canResume=(held && !hasWriter) || (phase==Phase.INTERRUPTED && hasPending);
+        boolean canRestoreSealed=phase==Phase.INTERRUPTED && !hasPending && sealed!=null;
+        boolean canReconnectPan=phase==Phase.INTERRUPTED && pan;
+        boolean canDiscard=(queued || (held && !hasWriter && hasPending) || phase==Phase.INTERRUPTED) && !done;
+        boolean canForget=done;
+
+        String structureKey=id+":"+phase+":"+waitingWriterExit+":"+canOpen+":"+canResume
+            +":"+canRestoreSealed+":"+canReconnectPan+":"+canDiscard+":"+doc+":"+source;
+
+        return new Card(id,name==null?"文件":name,source,text,structureKey,phase,wifiOnly,timedOut,
+            waitingWriterExit,doc,canOpen,canPause,canResume,canRestoreSealed,canReconnectPan,
+            canDiscard,canForget,pct);
+    }
+}

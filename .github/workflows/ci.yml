@@ -1,0 +1,55 @@
+name: CI (Offline Checks)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  offline-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONNOUSERSITE: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install PySide6-Essentials==6.12.0 "yt-dlp[default,curl-cffi]==2026.11.23" yt-dlp-ejs==0.8.0 qrcode==8.2 zxing-cpp==3.2.2
+
+      - name: Leak scan
+        run: python scripts/scan_leaks.py
+
+      - name: Workspace audit (tracked links)
+        shell: pwsh
+        run: |
+          python -c "import re, sys; from pathlib import Path; from urllib.parse import unquote; errors = []; allowed = {'AGENTS.md','CONTRIBUTING.md','README.md','ROADMAP.md','THIRD-PARTY-NOTICES.md'}; [errors.append(f'Review root entry: {f}') for f in Path().iterdir() if f.suffix.lower() in ('.zip','.log','.pyc','.apk','.exe') or (f.suffix == '.md' and f.name not in allowed)]; docs = [*Path().glob('*.md'), *Path('docs').rglob('*.md')]; skip = lambda p: any(x in p.replace(chr(92),'/') for x in ('.tmp/','build/','archives/')) or (p.endswith('.mp4') and 'design/' in p.replace(chr(92),'/')); [errors.append(f'{f}: missing {t}') for f in docs for raw in re.findall(r'\]\(([^)\r\n]+)\)', f.read_text(encoding='utf-8-sig')) for t in [unquote(raw.split('#')[0])] if t and not t.startswith('/') and ':' not in t and not skip(t) and not (f.parent/t).exists()]; print(f'{len(docs)} documents checked, {len(errors)} issues'); [print(e) for e in errors]; sys.exit(bool(errors))"
+
+      - name: Setup install/uninstall tests
+        run: python -m unittest tests.test_setup_uninstall
+
+      - name: Core QML UI regressions
+        env:
+          QT_QPA_FONTDIR: C:\Windows\Fonts
+        run: python -m unittest tests.test_next_ui_contracts tests.test_next_ui_motion tests.test_next_ui_integration
+
+      - name: Tray coalescing tests (isolated process)
+        run: python -m unittest tests.test_tray_coalesce
+
+      - name: Upstream parity regressions
+        run: python -m unittest tests.test_upstream_parity_abc tests.test_upstream_parity_d tests.test_upstream_parity_e tests.test_upstream_parity_f tests.test_upstream_parity_g tests.test_upstream_parity_h tests.test_upstream_parity_i

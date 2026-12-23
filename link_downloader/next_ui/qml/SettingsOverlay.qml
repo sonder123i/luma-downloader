@@ -1,0 +1,696 @@
+import QtQuick
+
+Item {
+    id: settingsRoot
+
+    required property var tokens
+    required property var stage
+    property Item backdropSource: null
+    // Desktop lifecycle bridge (null in isolated QML harnesses without `desktop` context).
+    property var desktopBridge: null
+
+    visible: stage.settingsOpen
+    onVisibleChanged: {
+        if (visible) {
+            if (typeof stage.refreshRuntimeDiagnostics === "function")
+                stage.refreshRuntimeDiagnostics()
+            closeSettingsButton.forceActiveFocus()
+        }
+    }
+    Keys.onEscapePressed: stage.closeSettings()
+    Keys.onPressed: function(event) {
+        if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab) return
+        const current = Window.window.activeFocusItem
+        const forward = event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier)
+        const next = current.nextItemInFocusChain(forward)
+        let node = next
+        while (node && node !== settingsRoot) node = node.parent
+        const target = node ? next : closeSettingsButton
+        target.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+        if (target !== closeSettingsButton) {
+            const y = target.mapToItem(setCol, 0, 0).y
+            const bottom = y + target.height + 6
+            if (bottom > settingsScroll.contentY + settingsScroll.height)
+                settingsScroll.contentY = bottom - settingsScroll.height
+            else if (y < settingsScroll.contentY) settingsScroll.contentY = Math.max(0, y - 6)
+        }
+        event.accepted = true
+    }
+    anchors.fill: parent
+
+    component DesktopToggle: Rectangle {
+        id: row
+        activeFocusOnTab: true
+        Accessible.name: label
+        Keys.onReturnPressed: row.toggled()
+        Keys.onSpacePressed: row.toggled()
+        Rectangle { anchors.fill: parent; color: "transparent"; radius: parent.radius; border.width: parent.activeFocus ? 2 : 0; border.color: settingsRoot.tokens.progress }
+        property string label: ""
+        property bool checked: false
+        property string controlName: ""
+        signal toggled()
+        width: parent ? parent.width : 0
+        height: 40
+        radius: settingsRoot.tokens.radiusControl
+        color: settingsRoot.tokens.stageBg2
+        border.width: 1
+        border.color: settingsRoot.tokens.borderHairline
+        Row {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            spacing: 10
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 80
+                text: row.label
+                color: settingsRoot.tokens.textPrimary
+                font.family: settingsRoot.tokens.fontFamily
+                font.pixelSize: settingsRoot.tokens.typeMeta
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 58
+                height: 26
+                radius: 13
+                color: row.checked ? settingsRoot.tokens.stateVerified : settingsRoot.tokens.cardSurface
+                border.width: 1
+                border.color: row.checked ? settingsRoot.tokens.stateVerified : settingsRoot.tokens.borderHairline
+                Text {
+                    anchors.centerIn: parent
+                    text: row.checked ? "已开启" : "已关闭"
+                    color: row.checked ? settingsRoot.tokens.actionText : settingsRoot.tokens.textSecondary
+                    font.family: settingsRoot.tokens.fontFamily
+                    font.pixelSize: settingsRoot.tokens.typeMicro
+                    font.weight: Font.Bold
+                }
+            }
+        }
+        MouseArea {
+            objectName: row.controlName
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: row.toggled()
+        }
+    }
+
+    component DesktopChip: Rectangle {
+        id: chip
+        activeFocusOnTab: true
+        Accessible.name: label
+        Keys.onReturnPressed: chip.clicked()
+        Keys.onSpacePressed: chip.clicked()
+        Rectangle { anchors.fill: parent; color: "transparent"; radius: parent.radius; border.width: parent.activeFocus ? 2 : 0; border.color: settingsRoot.tokens.progress }
+        property string label: ""
+        property string controlName: ""
+        property bool selected: false
+        property bool fixedWidth: false
+        signal clicked()
+        width: fixedWidth ? 64 : chipTxt.implicitWidth + 26
+        height: 32
+        radius: 16
+        color: selected ? settingsRoot.tokens.focusRing : settingsRoot.tokens.cardSurface
+        border.width: 1
+        border.color: selected ? settingsRoot.tokens.focusRing : settingsRoot.tokens.borderHairline
+        Text {
+            id: chipTxt
+            anchors.centerIn: parent
+            text: chip.label
+            color: chip.selected ? settingsRoot.tokens.actionText : settingsRoot.tokens.textPrimary
+            font.family: settingsRoot.tokens.fontFamily
+            font.pixelSize: settingsRoot.tokens.typeMicro
+            font.weight: Font.DemiBold
+        }
+        MouseArea {
+            objectName: chip.controlName
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: chip.clicked()
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: tokens.scrim
+        MouseArea {
+            anchors.fill: parent
+            onClicked: stage.closeSettings()
+        }
+    }
+
+    GlassSurface {
+        anchors.centerIn: parent
+        width: Math.min(680, parent.width - 40)
+        height: Math.min(540, parent.height - 40)
+        tokens: settingsRoot.tokens
+        backdropSource: settingsRoot.backdropSource
+        panelRadius: tokens.radiusGlass
+        enableShadow: true
+        denseFrost: true
+
+        MouseArea { anchors.fill: parent } // Prevent click-through close
+
+        Column {
+            anchors.fill: parent; anchors.margins: 22; spacing: 16
+
+            Row {
+                width: parent.width; height: 36
+                Text {
+                    width: parent.width - 70; anchors.verticalCenter: parent.verticalCenter
+                    text: "设置"
+                    color: tokens.textPrimary; font.family: tokens.fontFamily
+                    font.pixelSize: tokens.typeTitle; font.weight: Font.Bold
+                }
+                LinkButton {
+                    id: closeSettingsButton
+                    objectName: "closeSettingsButton"
+                    paletteTokens: settingsRoot.tokens
+                    width: 70; height: 36; soft: true
+                    text: "关闭"
+                    onClicked: stage.closeSettings()
+                }
+            }
+
+            Flickable {
+                id: settingsScroll
+                objectName: "settingsScroll"
+                width: parent.width
+                height: parent.height - 52
+                contentWidth: width
+                contentHeight: setCol.implicitHeight + 10
+                clip: true
+
+                Column {
+                    id: setCol
+                    width: parent.width
+                    spacing: 16
+
+                    SubscriptionPanel {
+                        width: parent.width
+                        tokens: settingsRoot.tokens
+                        service: settingsRoot.stage.subscriptions || null
+                    }
+
+                    // 1. Theme Tier Switcher
+                    Column {
+                        width: parent.width; spacing: 8
+                        Text {
+                            text: "外观"
+                            color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
+                        }
+                        Row {
+                            id: themeRow
+                            width: parent.width; spacing: 10
+                            Repeater {
+                                id: themeRepeater
+                                model: settingsRoot.desktopBridge
+                                    ? [
+                                        { key: "system", label: "跟随系统" },
+                                        { key: "night", label: "纯黑" },
+                                        { key: "day", label: "纯白" },
+                                        { key: "contrast", label: "高对比度" }
+                                      ]
+                                    : [
+                                        { key: "night", label: "纯黑" },
+                                        { key: "day", label: "纯白" },
+                                        { key: "contrast", label: "高对比度" }
+                                      ]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool systemPref: settingsRoot.desktopBridge
+                                        ? settingsRoot.desktopBridge.themePreference === "system" : false
+                                    readonly property bool sel: modelData.key === "system"
+                                        ? (systemPref && stage.themeTier !== "contrast")
+                                        : (stage.themeTier === modelData.key
+                                           && !(systemPref && modelData.key !== "contrast"))
+                                    width: (parent.width - 10 * (themeRepeater.count - 1)) / themeRepeater.count
+                                    height: 38; radius: tokens.radiusControl
+                                    color: sel ? tokens.focusRing : tokens.stageBg2
+                                    activeFocusOnTab: true
+                                    Accessible.name: modelData.label + (sel ? "，当前" : "")
+                                    Accessible.role: Accessible.Button
+                                    Keys.onReturnPressed: themeHit.choose()
+                                    Keys.onSpacePressed: themeHit.choose()
+                                    border.width: activeFocus ? 3 : 1
+                                    border.color: activeFocus ? tokens.progress : sel ? tokens.focusRing : tokens.borderHairline
+                                    Text {
+                                        anchors.centerIn: parent; text: modelData.label
+                                        color: sel ? tokens.actionText : tokens.textPrimary
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
+                                    }
+                                    MouseArea {
+                                        id: themeHit
+                                        objectName: "desktopTheme_" + modelData.key
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: choose()
+                                        function choose() {
+                                            if (modelData.key === "system") {
+                                                if (settingsRoot.desktopBridge) settingsRoot.desktopBridge.setThemePreference("system")
+                                            } else {
+                                                stage.setThemeTier(modelData.key)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Render Tier Switcher + Runtime Diagnostics
+                    Column {
+                        width: parent.width; spacing: 8
+                        Text {
+                            text: "视觉效果  ·  " + stage.graphicsApiName
+                            color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
+                        }
+                        Row {
+                            width: parent.width; spacing: 10
+                            Repeater {
+                                model: [
+                                    { key: "full", label: "完整动效" },
+                                    { key: "balanced", label: "均衡" },
+                                    { key: "safe", label: "减少动效" }
+                                ]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool sel: stage.renderTier === modelData.key
+                                    width: (parent.width - 20) / 3; height: 38; radius: tokens.radiusControl
+                                    color: sel ? tokens.focusRing : tokens.stageBg2
+                                    activeFocusOnTab: true
+                                    Accessible.name: modelData.label + (sel ? "，当前" : "")
+                                    Accessible.role: Accessible.Button
+                                    Keys.onReturnPressed: stage.setRenderTier(modelData.key)
+                                    Keys.onSpacePressed: stage.setRenderTier(modelData.key)
+                                    border.width: activeFocus ? 3 : 1
+                                    border.color: activeFocus ? tokens.progress : sel ? tokens.focusRing : tokens.borderHairline
+                                    Text {
+                                        anchors.centerIn: parent; text: modelData.label
+                                        color: sel ? tokens.actionText : tokens.textPrimary
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: stage.setRenderTier(modelData.key)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Real Runtime Status & Engine Control
+                    Column {
+                        width: parent.width; spacing: 8
+                        Text {
+                            text: "引擎与本地数据状态"
+                            color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
+                        }
+                        Rectangle {
+                            width: parent.width; height: engRow.implicitHeight + 20
+                            radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
+                            Row {
+                                id: engRow
+                                anchors.fill: parent; anchors.margins: 10; spacing: 12
+                                Column {
+                                    width: parent.width - 120; spacing: 3
+                                    Text {
+                                        text: "网盘引擎：" + (stage.engineOnline ? "已连接" : ({"stopped":"未启动", "starting":"正在启动", "connecting":"正在连接", "offline":"未连接", "failed":"启动失败", "error":"连接失败"})[stage.engineState] || "未连接")
+                                        color: stage.engineOnline ? tokens.stateVerified : tokens.stateWarning
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.Bold
+                                    }
+                                    Text {
+                                        width: parent.width; elide: Text.ElideMiddle
+                                        text: "数据目录：" + stage.dataDirText
+                                        color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                    }
+                                }
+                                Rectangle {
+                                    visible: !stage.engineOnline
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 96; height: 34; radius: tokens.radiusControl
+                                    color: tokens.focusRing
+                                    Text {
+                                        anchors.centerIn: parent; text: "重连引擎"
+                                        color: tokens.actionText; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro; font.weight: Font.Bold
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        activeFocusOnTab: true
+                                Accessible.name: "重连引擎"
+                                Keys.onReturnPressed: stage.panReconnect()
+                                Keys.onSpacePressed: stage.panReconnect()
+                                Rectangle {
+                                    anchors.fill: parent; radius: settingsRoot.tokens.radiusControl
+                                    color: "transparent"; border.width: parent.activeFocus ? 2 : 0
+                                    border.color: settingsRoot.tokens.progress
+                                }
+                                onClicked: stage.panReconnect()
+                                    }
+                                }
+                            }
+                        }
+                        // Local runtime & session health status (read-only, no secrets)
+                        Rectangle {
+                            objectName: "runtimeDiagnosticsCard"
+                            width: parent.width; height: diagRow.implicitHeight + 20
+                            radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
+                            Row {
+                                id: diagRow
+                                anchors.fill: parent; anchors.margins: 10; spacing: 12
+                                Column {
+                                    width: parent.width - 110; spacing: 3
+                                    Text {
+                                        width: parent.width; elide: Text.ElideRight
+                                        text: "解析内核：" + (stage.coreUpdateStatusText || "当前使用内置解析内核")
+                                        color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro; font.weight: Font.DemiBold
+                                    }
+                                    Text {
+                                        width: parent.width; elide: Text.ElideRight
+                                        text: "长效登录：" + (stage.biliTvStatusText || "未检查")
+                                        color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                    }
+                                    Text {
+                                        width: parent.width; elide: Text.ElideRight
+                                        text: "会话健康：" + (stage.loginHealthStatusText || "未检查")
+                                        color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                    }
+                                }
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 86; height: 32; radius: tokens.radiusControl
+                                    color: tokens.cardSurface
+                                    border.width: 1; border.color: tokens.borderHairline
+                                    Text {
+                                        anchors.centerIn: parent; text: "检查状态"
+                                        color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro; font.weight: Font.DemiBold
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        activeFocusOnTab: true
+                                        objectName: "refreshRuntimeDiagnosticsBtn"
+                                        Accessible.name: "检查内核与登录状态"
+                                        Keys.onReturnPressed: if (typeof stage.refreshRuntimeDiagnostics === "function") stage.refreshRuntimeDiagnostics()
+                                        Keys.onSpacePressed: if (typeof stage.refreshRuntimeDiagnostics === "function") stage.refreshRuntimeDiagnostics()
+                                        Rectangle {
+                                            anchors.fill: parent; radius: settingsRoot.tokens.radiusControl
+                                            color: "transparent"; border.width: parent.activeFocus ? 2 : 0
+                                            border.color: settingsRoot.tokens.progress
+                                        }
+                                        onClicked: if (typeof stage.refreshRuntimeDiagnostics === "function") stage.refreshRuntimeDiagnostics()
+                                    }
+                                }
+                            }
+                        }
+                        // Clipboard Watch Switch
+                        Rectangle {
+                            width: parent.width; height: 40; radius: tokens.radiusControl
+                            color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
+                            Row {
+                                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 10
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter; width: parent.width - 80
+                                    text: "检测剪贴板中的链接并提示导入"
+                                    color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
+                                }
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter; width: 58; height: 26; radius: 13
+                                    color: stage.clipboardWatch ? tokens.stateVerified : tokens.cardSurface
+                                    border.width: 1; border.color: stage.clipboardWatch ? tokens.stateVerified : tokens.borderHairline
+                                    Text {
+                                        anchors.centerIn: parent; text: stage.clipboardWatch ? "已开启" : "已关闭"
+                                        color: stage.clipboardWatch ? tokens.actionText : tokens.textSecondary
+                                        font.family: tokens.fontFamily; font.pixelSize: settingsRoot.tokens.typeMicro; font.weight: Font.Bold
+                                    }
+                                }
+                            }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                activeFocusOnTab: true
+                                Accessible.name: "检测剪贴板中的链接"
+                                Keys.onReturnPressed: stage.setClipboardWatch(!stage.clipboardWatch)
+                                Keys.onSpacePressed: stage.setClipboardWatch(!stage.clipboardWatch)
+                                Rectangle {
+                                    anchors.fill: parent; radius: settingsRoot.tokens.radiusControl
+                                    color: "transparent"; border.width: parent.activeFocus ? 2 : 0
+                                    border.color: settingsRoot.tokens.progress
+                                }
+                                onClicked: stage.setClipboardWatch(!stage.clipboardWatch)
+                            }
+                        }
+                    }
+
+                    // 4. Hotkey Reference
+                    Rectangle {
+                        width: parent.width; height: hkCol.implicitHeight + 20
+                        radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
+                        Column {
+                            id: hkCol; anchors.fill: parent; anchors.margins: 10; spacing: 4
+                            Text {
+                                text: "快捷键"
+                                color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.Bold
+                            }
+                            Text {
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: "Ctrl+1 至 4 切换页面 · Ctrl+L 输入链接 · Ctrl+I 导入文件 · Ctrl+Enter 解析多行链接 · Esc 收起"
+                                color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                            }
+                        }
+                    }
+
+                    // 5. Desktop lifecycle, directories, notifications, hotkey & about (classic desktop settings)
+                    Column {
+                        id: desktopCol
+                        visible: !!settingsRoot.desktopBridge
+                        width: parent.width; spacing: 8
+                        readonly property var d: settingsRoot.desktopBridge
+
+                        Text {
+                            text: "桌面与通知"
+                            color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
+                        }
+
+                        DesktopToggle {
+                            label: "关闭窗口时最小化到系统托盘"
+                            checked: !!desktopCol.d && desktopCol.d.minimizeToTray
+                            controlName: "desktopMinimizeToTray"
+                            onToggled: if (desktopCol.d) desktopCol.d.setMinimizeToTray(!desktopCol.d.minimizeToTray)
+                        }
+                        DesktopToggle {
+                            label: "下载完成后发送桌面通知"
+                            checked: !!desktopCol.d && desktopCol.d.notifyOnComplete
+                            controlName: "desktopNotifyOnComplete"
+                            onToggled: if (desktopCol.d) desktopCol.d.setNotifyOnComplete(!desktopCol.d.notifyOnComplete)
+                        }
+                        Text {
+                            objectName: "desktopTrayStatus"
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: !desktopCol.d ? "" : (desktopCol.d.trayAvailable
+                                ? "系统托盘：可用。关闭窗口会收进托盘并继续下载。"
+                                : "系统托盘：不可用。关闭窗口时如有任务运行会先提示，不会留下无入口的后台进程。")
+                            color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                        }
+
+                        // Download directories
+                        Rectangle {
+                            width: parent.width; height: dirCol.implicitHeight + 20
+                            radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
+                            Column {
+                                id: dirCol
+                                anchors.fill: parent; anchors.margins: 10; spacing: 6
+                                Text {
+                                    text: "默认保存目录"
+                                    color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                }
+                                Row {
+                                    width: parent.width; spacing: 8
+                                    Text {
+                                        width: parent.width - 144; anchors.verticalCenter: parent.verticalCenter
+                                        elide: Text.ElideMiddle
+                                        text: desktopCol.d ? desktopCol.d.defaultDownloadDir : ""
+                                        color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
+                                    }
+                                    DesktopChip {
+                                        label: "更改"; controlName: "desktopChooseDefaultDir"; fixedWidth: true
+                                        onClicked: if (desktopCol.d) desktopCol.d.chooseDirectory("default")
+                                    }
+                                    DesktopChip {
+                                        label: "恢复默认"; controlName: "desktopResetDefaultDir"; fixedWidth: true
+                                        onClicked: if (desktopCol.d) desktopCol.d.resetDirectory("default")
+                                    }
+                                }
+                                Text {
+                                    text: "视频独立默认目录（可选）"
+                                    color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                }
+                                Row {
+                                    width: parent.width; spacing: 8
+                                    Text {
+                                        width: parent.width - 144; anchors.verticalCenter: parent.verticalCenter
+                                        elide: Text.ElideMiddle
+                                        text: desktopCol.d ? desktopCol.d.videoDownloadDirDisplay : ""
+                                        color: desktopCol.d && desktopCol.d.videoDownloadDir.length > 0 ? tokens.textPrimary : tokens.textMuted
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
+                                    }
+                                    DesktopChip {
+                                        label: "更改"; controlName: "desktopChooseVideoDir"; fixedWidth: true
+                                        onClicked: if (desktopCol.d) desktopCol.d.chooseDirectory("video")
+                                    }
+                                    DesktopChip {
+                                        label: "恢复跟随"; controlName: "desktopResetVideoDir"; fixedWidth: true
+                                        onClicked: if (desktopCol.d) desktopCol.d.resetDirectory("video")
+                                    }
+                                }
+                                Text {
+                                    objectName: "desktopDirectoryError"
+                                    visible: !!desktopCol.d && desktopCol.d.directoryError.length > 0
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: desktopCol.d ? desktopCol.d.directoryError : ""
+                                    color: tokens.stateWarning; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                }
+                            }
+                        }
+
+                        // Single-video default output
+                        Column {
+                            width: parent.width; spacing: 6
+                            Text {
+                                text: "单视频默认输出（批量下载仍按视频处理）"
+                                color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                            }
+                            Row {
+                                width: parent.width; spacing: 8
+                                DesktopChip {
+                                    label: "视频成品"; controlName: "desktopOutput_video"
+                                    selected: !!desktopCol.d && desktopCol.d.videoDefaultOutput === "video"
+                                    onClicked: if (desktopCol.d) desktopCol.d.setVideoDefaultOutput("video")
+                                }
+                                DesktopChip {
+                                    label: "仅音频"; controlName: "desktopOutput_audio"
+                                    selected: !!desktopCol.d && desktopCol.d.videoDefaultOutput === "audio"
+                                    onClicked: if (desktopCol.d) desktopCol.d.setVideoDefaultOutput("audio")
+                                }
+                                DesktopChip {
+                                    label: "仅封面"; controlName: "desktopOutput_cover"
+                                    selected: !!desktopCol.d && desktopCol.d.videoDefaultOutput === "cover"
+                                    onClicked: if (desktopCol.d) desktopCol.d.setVideoDefaultOutput("cover")
+                                }
+                            }
+                        }
+
+                        // Global hotkey
+                        Rectangle {
+                            width: parent.width; height: hotkeyCol.implicitHeight + 20
+                            radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
+                            Column {
+                                id: hotkeyCol
+                                anchors.fill: parent; anchors.margins: 10; spacing: 8
+                                DesktopToggle {
+                                    label: "全局快捷键唤出窗口"
+                                    checked: !!desktopCol.d && desktopCol.d.hotkeyEnabled
+                                    controlName: "desktopHotkeyEnabled"
+                                    onToggled: if (desktopCol.d) desktopCol.d.setHotkeyEnabled(!desktopCol.d.hotkeyEnabled)
+                                }
+                                Row {
+                                    width: parent.width; spacing: 8
+                                    Rectangle {
+                                        width: parent.width - 76; height: 34; radius: 10
+                                        color: tokens.cardSurface
+                                        border.width: 1; border.color: hkInput.activeFocus ? tokens.focusRing : tokens.borderHairline
+                                        TextInput {
+                                            id: hkInput
+                                            objectName: "desktopHotkeyInput"
+                                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            color: tokens.textPrimary
+                                            font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
+                                            selectByMouse: true; maximumLength: 64
+                                            text: desktopCol.d ? desktopCol.d.hotkey : ""
+                                            onAccepted: {
+                                                if (!desktopCol.d) return
+                                                desktopCol.d.setHotkey(hkInput.text)
+                                                hkInput.text = Qt.binding(function() { return desktopCol.d ? desktopCol.d.hotkey : "" })
+                                            }
+                                        }
+                                    }
+                                    DesktopChip {
+                                        id: hotkeyApply
+                                        label: "应用"; controlName: "desktopHotkeyApply"; fixedWidth: true
+                                        onClicked: {
+                                            if (!desktopCol.d) return
+                                            desktopCol.d.setHotkey(hkInput.text)
+                                            hkInput.text = Qt.binding(function() { return desktopCol.d ? desktopCol.d.hotkey : "" })
+                                        }
+                                    }
+                                }
+                                Text {
+                                    objectName: "desktopHotkeyError"
+                                    visible: !!desktopCol.d && desktopCol.d.hotkeyError.length > 0
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: desktopCol.d ? desktopCol.d.hotkeyError : ""
+                                    color: tokens.stateWarning; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                }
+                                Text {
+                                    objectName: "desktopHotkeyUnsupported"
+                                    visible: !!desktopCol.d && !desktopCol.d.hotkeySupported
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: "当前系统不支持全局快捷键。"
+                                    color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                }
+                            }
+                        }
+
+                        Text {
+                            objectName: "desktopSettingsError"
+                            visible: !!desktopCol.d && desktopCol.d.settingsError.length > 0
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: desktopCol.d ? desktopCol.d.settingsError : ""
+                            color: tokens.stateWarning; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                        }
+
+                        Row {
+                            width: parent.width; spacing: 10
+                            DesktopChip {
+                                label: "退出应用…"; controlName: "desktopQuitButton"
+                                onClicked: if (desktopCol.d) desktopCol.d.requestQuit()
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "有任务运行时先确认，再暂停并保存队列"
+                                color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                            }
+                        }
+
+                        // About & third-party notice (classic settings entry)
+                        Rectangle {
+                            width: parent.width; height: aboutCol.implicitHeight + 20
+                            radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
+                            Column {
+                                id: aboutCol
+                                anchors.fill: parent; anchors.margins: 10; spacing: 6
+                                Text {
+                                    objectName: "desktopAboutVersion"
+                                    text: desktopCol.d ? desktopCol.d.versionText : ""
+                                    color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.Bold
+                                }
+                                Text {
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: desktopCol.d ? desktopCol.d.tagline : ""
+                                    color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                }
+                                DesktopChip {
+                                    label: "关于与第三方声明"; controlName: "desktopOpenAbout"
+                                    onClicked: if (desktopCol.d) desktopCol.d.showAbout()
+                                }
+                                Text {
+                                    objectName: "desktopAboutNotice"
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: desktopCol.d ? desktopCol.d.aboutNotice : ""
+                                    color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

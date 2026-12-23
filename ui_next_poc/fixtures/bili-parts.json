@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "bili-parts",
+  "label": "B站分P · 3P",
+  "themeTier": "night",
+  "renderTier": "full",
+  "ambientPalette": {
+    "dominant": "#3b2140",
+    "secondary": "#161a2e",
+    "accent": "#ff8fb3",
+    "onAccent": "#1b0a12",
+    "surfaceTint": "#191426",
+    "scrim": "#08070f",
+    "source": "cover",
+    "contrastPassed": true,
+    "coverKey": "cover:bili-parts"
+  },
+  "entries": [
+    {
+      "entryKey": "e:bili-parts",
+      "line": 1,
+      "source": "video",
+      "displayHost": "bilibili.com",
+      "title": "【合成样例】三分钟看懂分P舞台",
+      "subtitle": "演示作者 · 2026-12-19",
+      "status": "ready",
+      "statusText": "解析成功，共 3 个分 P，可勾选后加入队列。",
+      "statusLevel": "success",
+      "issueCode": "",
+      "mode": "parts",
+      "cardKind": "episodeList",
+      "coverState": "ready",
+      "coverKey": "cover:bili-parts",
+      "accentRole": "src-bilibili",
+      "durationMs": 185000,
+      "isLive": false,
+      "platform": "bilibili",
+      "author": "演示作者",
+      "published": "2026-12-19",
+      "qualities": [
+        { "value": -1, "label": "自动最佳", "sizeBytes": -1, "estimated": false },
+        { "value": 1080, "label": "1080p", "sizeBytes": 183500800, "estimated": true },
+        { "value": 720, "label": "720p", "sizeBytes": 104857600, "estimated": true }
+      ],
+      "partCount": 3,
+      "collectionCount": 0,
+      "selectedCount": 1,
+      "selectionSummary": "已选 1 / 2 可选集（1 集已入队）",
+      "subItems": [
+        {
+          "itemKey": "it:bili-p1",
+          "number": 1,
+          "label": "P1",
+          "title": "开场：舞台与光轴",
+          "durationMs": 61000,
+          "sizeBytes": -1,
+          "state": "done",
+          "checked": true,
+          "selectable": false,
+          "reason": "已加入队列",
+          "mediaKind": "video"
+        },
+        {
+          "itemKey": "it:bili-p2",
+          "number": 2,
+          "label": "P2",
+          "title": "分集带与选集",
+          "durationMs": 62000,
+          "sizeBytes": -1,
+          "state": "todo",
+          "checked": true,
+          "selectable": true,
+          "reason": "",
+          "mediaKind": "video"
+        },
+        {
+          "itemKey": "it:bili-p3",
+          "number": 3,
+          "label": "P3",
+          "title": "队列岛与灯珠",
+          "durationMs": 62000,
+          "sizeBytes": -1,
+          "state": "failed",
+          "checked": false,
+          "selectable": true,
+          "reason": "上次未加入",
+          "mediaKind": "video"
+        }
+      ],
+      "passwordState": "none",
+      "passwordLabel": "",
+      "canEnqueue": true,
+      "canReopen": false,
+      "historyId": "h:bili-parts",
+      "updatedAtMs": 1797600000000,
+      "active": true
+    }
+  ],
+  "pan": null,
+  "tasks": [],
+  "history": []
+}

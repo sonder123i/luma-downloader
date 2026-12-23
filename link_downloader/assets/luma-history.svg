@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="150" viewBox="0 0 240 150">
+  <defs>
+    <linearGradient id="arc" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#50ebc3"/><stop offset=".39" stop-color="#12c2ef"/>
+      <stop offset=".75" stop-color="#5274f8"/><stop offset="1" stop-color="#ac88fb"/>
+    </linearGradient>
+    <linearGradient id="face" x1=".3" y1="0" x2=".65" y2="1">
+      <stop stop-color="#f5feff"/><stop offset=".75" stop-color="#d7e3ff"/><stop offset="1" stop-color="#b2b5ff"/>
+    </linearGradient>
+    <radialGradient id="aura"><stop stop-color="#7582ff" stop-opacity=".45"/><stop offset="1" stop-color="#7b96fd" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse cx="121" cy="119" rx="90" ry="26" fill="url(#aura)"/>
+  <g fill="none" stroke="url(#arc)" stroke-opacity=".35">
+    <ellipse cx="121" cy="118" rx="91" ry="24"/><ellipse cx="121" cy="118" rx="65" ry="16"/>
+  </g>
+  <circle cx="124" cy="69" r="46" fill="url(#face)"/>
+  <path d="M86 98a48 48 0 1 0 -8 -43" fill="none" stroke="url(#arc)" stroke-width="13" stroke-linecap="round"/>
+  <path d="M62 43q-5 0-3 5l11 20q2 4 6 2l19-14q4-4-1-5Z" fill="#2ed3d7"/>
+  <path d="M124 43V70l18 12" stroke="#4264d8" stroke-linecap="round" stroke-linejoin="round" stroke-width="9" fill="none"/>
+  <circle cx="192" cy="40" r="7" fill="url(#arc)"/><circle cx="53" cy="92" r="4" fill="#39d6c5"/>
+</svg>

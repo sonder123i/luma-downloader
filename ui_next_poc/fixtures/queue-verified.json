@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "queue-verified",
+  "label": "校验通过与历史文件",
+  "themeTier": "night",
+  "renderTier": "full",
+  "ambientPalette": {
+    "dominant": "#143a2e",
+    "secondary": "#101c1a",
+    "accent": "#63d6a0",
+    "onAccent": "#04170f",
+    "surfaceTint": "#12211d",
+    "scrim": "#050b09",
+    "source": "cover",
+    "contrastPassed": true,
+    "coverKey": "cover:verified"
+  },
+  "entries": [],
+  "pan": null,
+  "tasks": [
+    {
+      "taskKey": "video:t-ok-01",
+      "taskId": "t-ok-01",
+      "engine": "video",
+      "provider": "video",
+      "name": "成品样片-1080p.mp4",
+      "status": "completed",
+      "phase": "已完成 · 1080p · h264 · 30 fps",
+      "statusText": "已完成 · 1080p · h264 · 30 fps",
+      "progress": 1.0,
+      "progressText": "100% · 校验通过",
+      "downloadedBytes": 183500800,
+      "totalBytes": 183500800,
+      "totalEstimated": false,
+      "speedBytesPerSec": 0.0,
+      "etaSeconds": -1,
+      "transferText": "",
+      "quality": "1080p",
+      "operation": "download",
+      "saveDir": "C:/mock/Downloads",
+      "filePath": "C:/mock/Downloads/成品样片-1080p.mp4",
+      "resumable": false,
+      "priority": 0,
+      "verified": true,
+      "skipped": false,
+      "errorText": "",
+      "errorCategory": "",
+      "errorHint": "",
+      "diagnosticText": "",
+      "recoveryText": "",
+      "retryAtMs": 0,
+      "chunkMap": [],
+      "waveform": [],
+      "stages": [
+        { "stageKey": "download", "label": "下载", "state": "done", "detail": "" },
+        { "stageKey": "merge", "label": "合并音视频", "state": "done", "detail": "" },
+        { "stageKey": "extract", "label": "提取音频", "state": "skipped", "detail": "" },
+        { "stageKey": "mux", "label": "封装字幕轨", "state": "skipped", "detail": "" },
+        { "stageKey": "verify", "label": "校验成品", "state": "done", "detail": "校验通过" },
+        { "stageKey": "publish", "label": "落盘", "state": "done", "detail": "" }
+      ],
+      "mediaHeight": 1080,
+      "mediaCodec": "h264",
+      "mediaFps": 30,
+      "dynamicRange": "SDR",
+      "canPause": false,
+      "canResume": false,
+      "canCancel": false,
+      "canRetry": true,
+      "canPrioritize": false,
+      "canRemoveCompleted": true,
+      "canRetryInDirectory": false,
+      "canOpenLocation": true,
+      "focused": true,
+      "updatedAtMs": 1797600040000
+    }
+  ],
+  "history": [
+    {
+      "historyId": "h:verified-01",
+      "source": "video",
+      "title": "【合成样例】成品样片",
+      "reopenDisplay": "bilibili.com/video/BV0000000001",
+      "canReopen": true,
+      "lastParsedAtMs": 1797600000000,
+      "activityAtMs": 1797600040000,
+      "files": [
+        {
+          "taskId": "t-ok-01",
+          "name": "成品样片-1080p.mp4",
+          "path": "C:/mock/Downloads/成品样片-1080p.mp4",
+          "sizeBytes": 183500800,
+          "completedAtMs": 1797600040000,
+          "status": "present"
+        },
+        {
+          "taskId": "t-ok-02",
+          "name": "成品样片-1080p.ass",
+          "path": "D:/mock/moved/成品样片-1080p.ass",
+          "sizeBytes": -1,
+          "completedAtMs": 1797600041000,
+          "status": "missing"
+        }
+      ]
+    },
+    {
+      "historyId": "h:quark-archived-02",
+      "source": "quark",
+      "title": "【合成样例】学习资料归档",
+      "reopenDisplay": "pan.quark.cn/s/mock000002",
+      "canReopen": true,
+      "lastParsedAtMs": 1797500000000,
+      "activityAtMs": 1797500020000,
+      "files": [
+        {
+          "taskId": "t-q-09",
+          "name": "讲座合集.pdf",
+          "path": "C:/mock/Downloads/讲座合集.pdf",
+          "sizeBytes": 2097152,
+          "completedAtMs": 1797500020000,
+          "status": "present"
+        }
+      ]
+    }
+  ]
+}

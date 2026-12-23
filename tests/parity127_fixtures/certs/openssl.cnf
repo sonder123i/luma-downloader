@@ -1,0 +1,10 @@
+[req]
+distinguished_name=dn
+x509_extensions=ext
+prompt=no
+[dn]
+CN=comment.bilibili.com
+[ext]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,digitalSignature,keyCertSign
+subjectAltName=DNS:comment.bilibili.com,DNS:i0.hdslb.com

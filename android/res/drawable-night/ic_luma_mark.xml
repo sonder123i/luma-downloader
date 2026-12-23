@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Luma mark, same geometry as link_downloader/assets/luma-day.svg -->
+    <path
+        android:fillColor="#FAFAFA"
+        android:pathData="M16 25a14 14 0 0 1 28 0v32c0 16 8 24 24 24h24a14 14 0 0 1 0 28H66C34 109 16 90 16 59Z" />
+    <path android:pathData="M100 19a18 18 0 1 1 0 36a18 18 0 1 1 0 -36Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="86.14"
+                android:centerY="24.04"
+                android:gradientRadius="51.3">
+                <item android:color="#FF79F5E0" android:offset="0" />
+                <item android:color="#FF2CCCEF" android:offset="0.34" />
+                <item android:color="#FF4171FF" android:offset="0.74" />
+                <item android:color="#FF895AFF" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

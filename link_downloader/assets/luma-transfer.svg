@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150" width="240" height="150">
+  <defs>
+    <linearGradient id="light" x1="0" y1="0" x2="0.9" y2="1">
+      <stop stop-color="#51efc1"/><stop offset=".38" stop-color="#13b9f7"/>
+      <stop offset=".72" stop-color="#5465ff"/><stop offset="1" stop-color="#b494ff"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#25cfb0"/><stop offset=".49" stop-color="#549fff"/><stop offset="1" stop-color="#9e78f8"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#56ceff" stop-opacity=".45"/><stop offset="1" stop-color="#a394ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="120" cy="102" rx="114" ry="46" fill="url(#halo)"/>
+  <g fill="none" stroke="url(#rim)" stroke-width="1.6">
+    <ellipse cx="120" cy="105" rx="113" ry="37" opacity=".34" stroke-dasharray="2 5"/>
+    <ellipse cx="120" cy="105" rx="87" ry="27" opacity=".38"/>
+    <ellipse cx="120" cy="105" rx="60" ry="18" opacity=".56"/>
+    <ellipse cx="120" cy="105" rx="32" ry="9" fill="url(#rim)" fill-opacity=".22"/>
+  </g>
+  <path d="M72 71V94Q72 110 88 110H152Q168 110 168 94V71" fill="none" stroke="url(#rim)" stroke-width="12" stroke-linecap="round" stroke-opacity=".48"/>
+  <path d="M109 18Q109 7 120 7Q131 7 131 18V55L143 43C153 33 168 48 158 58L128 88Q120 96 112 88L82 58C72 48 87 33 97 43L109 55Z" fill="url(#light)"/>
+  <path d="M109 55L120 66L143 43C153 33 168 48 158 58L128 88Q120 96 112 88L101 77L120 66Z" fill="#b9baff" opacity=".31"/>
+  <circle cx="71" cy="31" r="4" fill="#32d4b6"/>
+  <circle cx="174" cy="22" r="6" fill="url(#light)"/>
+</svg>

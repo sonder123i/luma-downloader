@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>微光下载器</title>
+<style>
+  body { margin: 20px; width: 330px; color: #000; background: #fff; font: 14px/1.6 system-ui, sans-serif }
+  h1 { margin: 0 0 12px; font-size: 19px }
+  textarea { width: 100%; box-sizing: border-box; border: 1px solid; border-radius: 12px; padding: 10px; resize: vertical; font: inherit }
+  footer { display: flex; gap: 8px; justify-content: end }
+  button { border: 1px solid; border-radius: 24px; background: #fff; color: #000; padding: 7px 18px; font: inherit; cursor: pointer }
+  #send { background: #000; color: #fff }
+  button:disabled { opacity: .5; cursor: default }
+  #choices { max-height: 140px; overflow: auto }
+  #choices label { display: block; overflow-wrap: anywhere }
+</style>
+<h1>发送到微光工作台</h1>
+<label for="pages">当前页或粘贴多条公开作品页，每行一条，最多 20 条</label>
+<textarea id="pages" rows="5" maxlength="32768" spellcheck="false" autocomplete="off"></textarea>
+<div id="choices"></div>
+<p id="status" role="status">仅发送所列链接。下载需在工作台确认。</p>
+<footer><button id="cancel">取消</button><button id="send" disabled>发送预览</button></footer>
+<script src="pages.js"></script>
+<script src="popup.js"></script>
+</html>

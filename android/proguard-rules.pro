@@ -1,0 +1,6 @@
+-keep class app.link.mobile.MainActivity { *; }
+-keep class app.link.mobile.LinkViewModel { *; }
+-keep class app.link.mobile.TransferService { *; }
+-keep class app.link.mobile.ResumeLink { *; }
+-dontwarn java.awt.**
+-dontwarn javax.swing.**
