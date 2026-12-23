@@ -82,15 +82,15 @@ Item {
         Keys.onReturnPressed: sw.toggled()
         Keys.onSpacePressed: sw.toggled()
         width: 42; height: 24; radius: 12
-        color: sw.checked ? settingsRoot.tokens.focusRing : settingsRoot.tokens.softFill
+        color: sw.checked ? settingsRoot.tokens.action : settingsRoot.tokens.softFill
         border.width: settingsRoot.tokens.isContrast ? 1 : (sw.checked ? 0 : 1)
-        border.color: sw.checked ? settingsRoot.tokens.focusRing : settingsRoot.tokens.borderHairline
+        border.color: sw.checked ? settingsRoot.tokens.action : settingsRoot.tokens.borderHairline
         Behavior on color { enabled: !settingsRoot.tokens.isSafe; ColorAnimation { duration: 140 } }
         Rectangle {
             y: 3
             x: sw.checked ? parent.width - width - 3 : 3
             width: 18; height: 18; radius: 9
-            color: "#FFFFFF"
+            color: sw.checked ? settingsRoot.tokens.actionText : (settingsRoot.tokens.isDay ? "#FFFFFF" : "#D4D4D8")
             Behavior on x { enabled: !settingsRoot.tokens.isSafe; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
         }
         MouseArea {

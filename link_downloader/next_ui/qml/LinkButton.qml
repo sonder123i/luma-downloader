@@ -22,7 +22,7 @@ T.AbstractButton {
     Keys.onEnterPressed: click()
     readonly property bool solid: primary && (!selected || paletteTokens.isContrast)
     readonly property color ink: luminous ? paletteTokens.textPrimary : solid ? paletteTokens.actionText
-        : selected ? paletteTokens.focusRing : paletteTokens.textSecondary
+        : selected ? paletteTokens.textPrimary : paletteTokens.textSecondary
 
     scale: down && !paletteTokens.isSafe ? 0.975 : 1
     Behavior on scale {
@@ -36,12 +36,12 @@ T.AbstractButton {
             const t = button.paletteTokens
             if (button.luminous) return button.down ? t.selection : t.controlFace
             if (button.solid) {
-                if (button.down) return Qt.tint(t.action, t.isDay ? "#40FFFFFF" : "#40000000")
-                if (button.hovered) return Qt.tint(t.action, t.isDay ? "#25FFFFFF" : "#25000000")
+                if (button.down) return Qt.tint(t.action, t.isDay ? "#35FFFFFF" : "#2D000000")
+                if (button.hovered) return Qt.tint(t.action, t.isDay ? "#22FFFFFF" : "#18000000")
                 return t.action
             }
             if (t.isContrast) return t.stageBg0
-            if (button.selected) return t.softFill
+            if (button.selected) return t.selection
             if (button.down || button.hovered) return t.hoverFill
             return button.soft ? t.softFill : "transparent"
         }
@@ -55,9 +55,11 @@ T.AbstractButton {
             border.color: button.paletteTokens.focusRing
         }
         border.width: button.visualFocus || (button.selected && button.paletteTokens.isContrast) ? 2
-                      : (button.luminous || (button.soft && !button.solid && !button.selected)) ? 1 : 0
+                      : (button.luminous || button.selected || (button.soft && !button.solid)) ? 1 : 0
         border.color: button.visualFocus || button.paletteTokens.isContrast
-                      ? button.paletteTokens.focusRing : button.paletteTokens.borderHairline
+                      ? button.paletteTokens.focusRing
+                      : button.selected ? (button.paletteTokens.isDay ? "#2E000000" : "#38FFFFFF")
+                      : button.paletteTokens.borderHairline
         Loader {
             anchors.fill: parent
             anchors.margins: -12

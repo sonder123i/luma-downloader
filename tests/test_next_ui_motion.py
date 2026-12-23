@@ -197,7 +197,7 @@ class TestWorkbenchInteraction(unittest.TestCase):
             "status": "running", "percent": 47, "transfer": {"speed": 3145728},
         }, "video")])
         self.ctrl._sync_queue_derived()
-        for theme, expected in (("day", "#f6f7fa"), ("night", "#0e1117"),
+        for theme, expected in (("day", "#f5f5f6"), ("night", "#0b0b0c"),
                                 ("contrast", "#000000")):
             self.ctrl.setThemeTier(theme)
             for route in ("entry", "queue", "pan", "history"):

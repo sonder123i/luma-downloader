@@ -18,38 +18,38 @@ QtObject {
     readonly property bool isFull: !isSafe && renderTier === "full"
 
     // Media and task colors never tint the workspace.
-    // Restrained elevated obsidian neutrals in dark mode; crisp cool-neutral light mode.
-    readonly property color stageBg0: isContrast ? "#000000" : (isDay ? "#F6F7FA" : (oledPureBlack ? "#000000" : "#0E1117"))
-    readonly property color stageBg1: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#141820")
-    readonly property color stageBg2: isContrast ? "#141414" : (isDay ? "#EEF1F6" : "#1A1F29")
-    readonly property color textPrimary: isContrast ? "#FFFFFF" : (isDay ? "#111827" : "#F3F5F8")
-    readonly property color textSecondary: isContrast ? "#EEEEEE" : (isDay ? "#475569" : "#B6C0CF")
-    readonly property color textMuted: isContrast ? "#DDDDDD" : (isDay ? "#64748B" : "#7E8B9E")
+    // Pure neutral obsidian/zinc scale in dark mode (zero blue cast); crisp neutral light mode.
+    readonly property color stageBg0: isContrast ? "#000000" : (isDay ? "#F5F5F6" : (oledPureBlack ? "#000000" : "#0B0B0C"))
+    readonly property color stageBg1: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#111113")
+    readonly property color stageBg2: isContrast ? "#141414" : (isDay ? "#ECECEE" : "#17171A")
+    readonly property color textPrimary: isContrast ? "#FFFFFF" : (isDay ? "#18181B" : "#F4F4F5")
+    readonly property color textSecondary: isContrast ? "#EEEEEE" : (isDay ? "#52525B" : "#A1A1AA")
+    readonly property color textMuted: isContrast ? "#DDDDDD" : (isDay ? "#71717A" : "#71717A")
 
-    readonly property color glassTint: isContrast ? "#FF0A0A0A" : (isDay ? "#D8FFFFFF" : "#14FFFFFF")
-    readonly property color matteTop: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#1C212C")
-    readonly property color matteBottom: isContrast ? "#0A0A0A" : (isDay ? "#F8FAFC" : "#151922")
-    readonly property color matteFlat: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#181C25")
-    readonly property color cardSurface: isContrast ? "#101010" : (isDay ? "#FFFFFF" : "#191E28")
-    readonly property color rimStart: isContrast || isDay ? "#FFFFFF" : "#42FFFFFF"
-    readonly property color rimEnd: isContrast ? "#FFFFFF" : (isDay ? "#E2E8F0" : "#12FFFFFF")
-    readonly property color matteTopRim: isContrast || isDay ? "#FFFFFF" : "#1EFFFFFF"
-    readonly property color borderHairline: isContrast ? "#FFFFFF" : (isDay ? "#140F172A" : "#17FFFFFF")
+    readonly property color glassTint: isContrast ? "#FF0A0A0A" : (isDay ? "#D8FFFFFF" : "#12FFFFFF")
+    readonly property color matteTop: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#18181B")
+    readonly property color matteBottom: isContrast ? "#0A0A0A" : (isDay ? "#F7F7F8" : "#121214")
+    readonly property color matteFlat: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#141416")
+    readonly property color cardSurface: isContrast ? "#101010" : (isDay ? "#FFFFFF" : "#141416")
+    readonly property color rimStart: isContrast || isDay ? "#FFFFFF" : "#38FFFFFF"
+    readonly property color rimEnd: isContrast ? "#FFFFFF" : (isDay ? "#E4E4E7" : "#12FFFFFF")
+    readonly property color matteTopRim: isContrast || isDay ? "#FFFFFF" : "#1CFFFFFF"
+    readonly property color borderHairline: isContrast ? "#FFFFFF" : (isDay ? "#14000000" : "#16FFFFFF")
 
-    // One calm royal-blue brand accent with crisp white foreground in both day and night modes.
-    readonly property color focusRing: isContrast ? "#FFD60A" : (isDay ? "#2563EB" : "#3B78E7")
-    readonly property color progress: isContrast ? focusRing : (isDay ? "#2563EB" : "#3B78E7")
+    // High-contrast monochrome primary action (white-on-dark / ink-on-light), Vercel/Raycast style.
+    readonly property color focusRing: isContrast ? "#FFD60A" : (isDay ? "#18181B" : "#E4E4E7")
+    readonly property color progress: isContrast ? focusRing : (isDay ? "#18181B" : "#E4E4E7")
     readonly property color stateError: isContrast ? "#FF6B6B" : (isDay ? "#C43232" : "#EE6A6A")
     readonly property color stateVerified: isContrast ? "#4ADE80" : (isDay ? "#10825A" : "#34C38F")
     readonly property color stateWarning: isContrast ? "#FFD60A" : (isDay ? "#A16207" : "#E5A93C")
-    readonly property color action: focusRing
-    readonly property color actionText: isContrast ? "#000000" : "#FFFFFF"
-    readonly property color selection: isContrast ? stageBg0 : (isDay ? "#EBF2FF" : "#1B2A44")
-    readonly property color hoverFill: isDay ? "#0D0F172A" : "#14FFFFFF"
-    readonly property color softFill: isDay ? "#EEF1F6" : "#212733"
-    readonly property color field: isContrast ? "#000000" : (isDay ? "#F1F4F9" : "#141821")
-    readonly property color controlFace: isDay ? "#FFFFFF" : "#12161E"
-    readonly property color scrim: isDay ? "#400F172A" : "#9907090D"
+    readonly property color action: isContrast ? focusRing : (isDay ? "#18181B" : "#F4F4F5")
+    readonly property color actionText: isContrast ? "#000000" : (isDay ? "#FFFFFF" : "#09090B")
+    readonly property color selection: isContrast ? stageBg0 : (isDay ? "#E4E4E7" : "#27272A")
+    readonly property color hoverFill: isDay ? "#0D000000" : "#14FFFFFF"
+    readonly property color softFill: isDay ? "#EFEFF1" : "#202023"
+    readonly property color field: isContrast ? "#000000" : (isDay ? "#F4F4F5" : "#111113")
+    readonly property color controlFace: isDay ? "#FFFFFF" : "#111113"
+    readonly property color scrim: isDay ? "#40000000" : "#99000000"
 
     // Typography (DESIGN_SYSTEM 2.2 aligned + user font scale)
     readonly property string fontFamily: uiFontFamily || "Microsoft YaHei UI"
@@ -73,27 +73,27 @@ QtObject {
     readonly property int animMsEnter: isSafe ? 1 : 175
     readonly property int animMsAccent: isSafe ? 1 : (isBalanced ? 360 : 600)
 
-    // Restrained translucent nav slot. One blue brand accent only.
-    readonly property color navSlotFill: isContrast ? stageBg0 : (isDay ? "#A6FFFFFF" : "#12FFFFFF")
-    readonly property color navSlotRim: isContrast ? borderHairline : (isDay ? "#332563EB" : "#2A3A5A")
+    // Restrained translucent nav slot. Pure neutral hairline rim.
+    readonly property color navSlotFill: isContrast ? stageBg0 : (isDay ? "#B0FFFFFF" : "#10FFFFFF")
+    readonly property color navSlotRim: isContrast ? borderHairline : (isDay ? "#14000000" : "#1EFFFFFF")
 
-    // R15 iOS-26-inspired liquid-glass floating chrome. One restrained blue accent.
-    readonly property color accentBlue: isContrast ? focusRing : (isDay ? "#2563EB" : "#5B8CFF")
-    readonly property color grooveFill: isContrast ? stageBg0 : (isDay ? "#EEF1F6" : "#1A1F29")
-    readonly property color grooveRim: isContrast ? borderHairline : (isDay ? "#140F172A" : "#1AFFFFFF")
-    readonly property color floatFillTop: isContrast ? "#0A0A0A" : (isDay ? "#EDFFFFFF" : "#EE262A33")
-    readonly property color floatFillBottom: isContrast ? "#0A0A0A" : (isDay ? "#DBFFFFFF" : "#E01C2028")
-    readonly property color floatRim: isContrast ? borderHairline : (isDay ? "#140F172A" : "#1AFFFFFF")
-    readonly property color floatSheen: isContrast ? "#FFFFFF" : (isDay ? "#D9FFFFFF" : "#1FFFFFFF")
-    readonly property color floatShadow: isContrast ? "#00000000" : (isDay ? "#120F172A" : "#45000000")
+    // R15 liquid-glass floating chrome in neutral obsidian/zinc.
+    readonly property color accentBlue: isContrast ? focusRing : (isDay ? "#18181B" : "#F4F4F5")
+    readonly property color grooveFill: isContrast ? stageBg0 : (isDay ? "#EFEFF1" : "#151517")
+    readonly property color grooveRim: isContrast ? borderHairline : (isDay ? "#14000000" : "#1AFFFFFF")
+    readonly property color floatFillTop: isContrast ? "#0A0A0A" : (isDay ? "#F0FFFFFF" : "#EE202023")
+    readonly property color floatFillBottom: isContrast ? "#0A0A0A" : (isDay ? "#E0FFFFFF" : "#E018181B")
+    readonly property color floatRim: isContrast ? borderHairline : (isDay ? "#14000000" : "#1AFFFFFF")
+    readonly property color floatSheen: isContrast ? "#FFFFFF" : (isDay ? "#D9FFFFFF" : "#1CFFFFFF")
+    readonly property color floatShadow: isContrast ? "#00000000" : (isDay ? "#12000000" : "#45000000")
     // Selected navigation pill: slightly brighter neutral fill plus a clear 1px
-    // white top lip so the dark-theme pill edge reads against the slate groove.
-    readonly property color navFloatTop: isContrast ? "#0A0A0A" : (isDay ? "#F2FFFFFF" : "#F22C313D")
-    readonly property color navFloatBottom: isContrast ? "#0A0A0A" : (isDay ? "#E0FFFFFF" : "#EB20242D")
-    readonly property color navFloatRim: isContrast ? borderHairline : (isDay ? "#1F0F172A" : "#33FFFFFF")
-    readonly property color navFloatSheen: isContrast ? "#FFFFFF" : (isDay ? "#F2FFFFFF" : "#47FFFFFF")
-    readonly property color cardTopRim: isContrast ? "#FFFFFF" : (isDay ? "#E6FFFFFF" : "#14FFFFFF")
-    readonly property color cardBorder: isContrast ? borderHairline : (isDay ? "#140F172A" : "#1AFFFFFF")
+    // white top lip so the dark-theme pill edge reads cleanly against the neutral groove.
+    readonly property color navFloatTop: isContrast ? "#0A0A0A" : (isDay ? "#F5FFFFFF" : "#F228282C")
+    readonly property color navFloatBottom: isContrast ? "#0A0A0A" : (isDay ? "#E6FFFFFF" : "#EB1E1E22")
+    readonly property color navFloatRim: isContrast ? borderHairline : (isDay ? "#1F000000" : "#2EFFFFFF")
+    readonly property color navFloatSheen: isContrast ? "#FFFFFF" : (isDay ? "#F2FFFFFF" : "#3EFFFFFF")
+    readonly property color cardTopRim: isContrast ? "#FFFFFF" : (isDay ? "#E6FFFFFF" : "#12FFFFFF")
+    readonly property color cardBorder: isContrast ? borderHairline : (isDay ? "#14000000" : "#18FFFFFF")
 
     // R15 concentric radii & fluid motion bounds (safe tier collapses to instant).
     readonly property int navOuterHeight: 42
