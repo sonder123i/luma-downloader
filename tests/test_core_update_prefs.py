@@ -152,6 +152,45 @@ class TestCoreUpdateRemote(unittest.TestCase):
         self.assertIn("重启", msg)
         self.assertTrue((Path(h.ctrl._data_dir) / "core_update.reset").is_file())
 
+    def test_prune_saved_dirs_and_old_installers(self):
+        import os
+        import time
+        from link_downloader.next_ui import updater_bridge
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            # Create 3 stale saved core_update backups; only 1 newest should remain.
+            names = [
+                "core_update.saved-aaa",
+                "core_update.prev.saved-bbb",
+                "core_update.saved-ccc",
+            ]
+            now = time.time()
+            for idx, name in enumerate(names):
+                d = base / name
+                d.mkdir()
+                os.utime(d, (now - (30 - idx * 10), now - (30 - idx * 10)))
+            removed = core_update._prune_saved_dirs(base, keep_max=1)
+            self.assertEqual(removed, 2)
+            remaining = [p.name for p in base.iterdir() if p.is_dir() and ".saved-" in p.name]
+            self.assertEqual(remaining, ["core_update.saved-ccc"])
+
+            # Prune obsolete Luma-Setup-*.exe installers without touching unrelated files.
+            old_exe = base / "Luma-Setup-0.1.0.exe"
+            old_part = base / "Luma-Setup-0.1.0.exe.part"
+            old_meta = base / "Luma-Setup-0.1.0.exe.part.json"
+            new_exe = base / "Luma-Setup-0.2.0.exe"
+            keep_other = base / "notes.txt"
+            for f in (old_exe, old_part, old_meta, new_exe, keep_other):
+                f.write_bytes(b"x")
+            pruned = updater_bridge._prune_old_downloads(base, keep=new_exe)
+            self.assertEqual(pruned, 3)
+            self.assertTrue(new_exe.exists())
+            self.assertTrue(keep_other.exists())
+            self.assertFalse(old_exe.exists())
+            self.assertFalse(old_part.exists())
+            self.assertFalse(old_meta.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -221,6 +221,30 @@ def _retire_dir(folder: Path) -> None:
         return
     backup = folder.with_name(f"{folder.name}.saved-{uuid.uuid4().hex}")
     os.rename(folder, backup)
+    _prune_saved_dirs(folder.parent, keep_max=1)
+
+
+def _prune_saved_dirs(data_dir: Path | str, *, keep_max: int = 1) -> int:
+    """Keep at most ``keep_max`` newest ``core_update*.saved-*`` backup directories."""
+    base = Path(data_dir)
+    if not base.is_dir():
+        return 0
+    try:
+        saved = [
+            p for p in base.iterdir()
+            if p.is_dir() and p.name.startswith("core_update") and ".saved-" in p.name
+        ]
+    except OSError:
+        return 0
+    if len(saved) <= max(0, keep_max):
+        return 0
+    saved.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    removed = 0
+    for stale in saved[max(0, keep_max):]:
+        shutil.rmtree(stale, ignore_errors=True)
+        if not stale.exists():
+            removed += 1
+    return removed
 
 
 def stage_from_wheels(
@@ -331,6 +355,7 @@ def install_override(
 ) -> bool:
     """Apply reset/pending transitions and activate a verified override if newer."""
     active, _pending, _prev, reset = _dirs(data_dir)
+    _prune_saved_dirs(data_dir, keep_max=1)
     if reset.exists():
         if active.exists():
             shutil.rmtree(active, ignore_errors=True)

@@ -109,6 +109,32 @@ def _remove_download_files(dest: Path) -> None:
             pass
 
 
+def _prune_old_downloads(download_dir: Path, *, keep: Path) -> int:
+    """Remove obsolete ``Luma-Setup-*.exe`` (and ``.part``) files, keeping ``keep``."""
+    removed = 0
+    keep_resolved = keep.resolve()
+    try:
+        entries = list(download_dir.iterdir())
+    except OSError:
+        return 0
+    for entry in entries:
+        if not entry.is_file():
+            continue
+        name = entry.name
+        if not (name.startswith("Luma-Setup-") and (
+            name.endswith(".exe") or name.endswith(".exe.part") or name.endswith(".exe.part.json")
+        )):
+            continue
+        try:
+            if entry.resolve() == keep_resolved:
+                continue
+            entry.unlink()
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 def _read_meta(path: Path) -> dict[str, Any] | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -654,6 +680,7 @@ class UpdaterBridge(QObject):
                 self._downloaded_path = None
                 self._set_state("error", f"下载或校验失败：{exc}")
                 return False
+            _prune_old_downloads(self._download_dir, keep=target)
             self._downloaded_path = target
             self._progress = 100
             if index > 0:
