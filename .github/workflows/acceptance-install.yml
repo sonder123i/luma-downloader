@@ -1,0 +1,106 @@
+name: Windows Full Installer Acceptance (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acceptance-install-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  full-installer-acceptance:
+    name: Full 0.1.0 installer silent install / uninstall on temporary Windows runner
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      SOURCE_DATE_EPOCH: "1767225600"
+      PYTHONNOUSERSITE: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+
+    steps:
+      - name: Checkout (no persisted credentials)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Report runner OS and permissions
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          "OS: $($os.Caption) | Version: $($os.Version) | Build: $($os.BuildNumber)"
+          "Runner OS env: $env:RUNNER_OS | Image: $env:RUNNER_IMAGE"
+          "Token permissions: contents=read (no secrets used)"
+
+      - name: Bootstrap locked runtime and pinned engines
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $uvDir = Join-Path (Get-Location) '.tools\uv'
+          $uv = Join-Path $uvDir 'bin\uv.exe'
+          python -m pip --disable-pip-version-check --no-cache-dir install --upgrade --target $uvDir "uv==0.13.13"
+          $env:UV_PYTHON_INSTALL_DIR = Join-Path (Get-Location) '.tools\python'
+          $env:UV_CACHE_DIR = Join-Path (Get-Location) '.tools\uv-cache'
+          & $uv sync --locked --managed-python
+          if ($LASTEXITCODE -ne 0) { throw "uv sync failed" }
+          .\.venv\Scripts\python.exe scripts\fetch_engines.py
+          if ($LASTEXITCODE -ne 0) { throw "fetch_engines failed" }
+          .\scripts\build_channels.ps1
+
+      - name: Build full 0.1.0 portable ZIP and Inno Setup installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path (Get-Location) 'build\acceptance'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          .\.venv\Scripts\python.exe scripts\build_portable.py --include-next-ui --out $out
+          $zip = Get-ChildItem -LiteralPath $out -Filter 'LumaDownloader-*-win64-portable.zip' | Select-Object -First 1
+          if (-not $zip) { throw "Portable ZIP missing" }
+          # The portable ZIP carries licenses/LICENSE; the .iss LicenseFile and
+          # build_inno_setup.py layout check expect a top-level LICENSE in the staging tree.
+          $stage = Join-Path $env:RUNNER_TEMP 'acceptance-setup-stage'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          .\.venv\Scripts\python.exe -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" $zip.FullName $stage
+          $bundle = Join-Path $stage 'LumaDownloader-0.1.0-win64-portable'
+          if (-not (Test-Path -LiteralPath $bundle)) { throw "Bundle directory missing in ZIP" }
+          Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $bundle 'LICENSE') -Force
+          $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe', 'C:\Program Files\Inno Setup 6\ISCC.exe') |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw "Inno Setup 6 ISCC.exe not found on runner" }
+          .\.venv\Scripts\python.exe scripts\build_inno_setup.py --source-dir $bundle --out-dir $out --output-name Luma-Setup --version 0.1.0 --compression lzma2/max --iscc $iscc
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed" }
+          $setup = Join-Path $out 'Luma-Setup.exe'
+          "PORTABLE_ZIP=$($zip.FullName)"
+          "SETUP_EXE=$setup"
+          "PORTABLE_SHA256=$((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLower())"
+          "SETUP_SHA256=$((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLower())"
+          "SETUP_BYTES=$((Get-Item -LiteralPath $setup).Length)"
+
+      - name: Reuse portable bundle verification
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -LiteralPath 'build\acceptance' -Filter 'LumaDownloader-*-win64-portable.zip' | Select-Object -First 1
+          .\.venv\Scripts\python.exe scripts\verify_portable.py --zip $zip.FullName --work 'build\acceptance-verify' --expect-pan123
+          if ($LASTEXITCODE -ne 0) { throw "Portable verification failed" }
+
+      - name: Full installer silent install, launch, registered uninstall and data preservation
+        shell: pwsh
+        env:
+          ACCEPTANCE_WORK: ${{ runner.temp }}\luma-acceptance
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem -LiteralPath 'build\acceptance' -Filter 'LumaDownloader-*-win64-portable.zip' | Select-Object -First 1
+          $setup = Join-Path (Get-Location) 'build\acceptance\Luma-Setup.exe'
+          .\.venv\Scripts\python.exe scripts\acceptance_install_check.py $setup.FullName $zip.FullName $env:ACCEPTANCE_WORK
+          if ($LASTEXITCODE -ne 0) { throw "Full installer acceptance failed" }
