@@ -152,6 +152,32 @@ class TestCoreUpdateRemote(unittest.TestCase):
         self.assertIn("重启", msg)
         self.assertTrue((Path(h.ctrl._data_dir) / "core_update.reset").is_file())
 
+    def test_desktop_bridge_background_check_finishes(self):
+        from tests.test_parity127_desktop import DesktopHarness, FakeHotkey, make_run, wait_until
+
+        meta = _payload({
+            "2026.12.12": [{
+                "filename": "yt_dlp-2026.12.12-py3-none-any.whl",
+                "packagetype": "bdist_wheel",
+                "url": "https://files.pythonhosted.org/packages/yt_dlp-2026.12.12-py3-none-any.whl",
+                "digests": {"sha256": "a" * 64},
+            }]
+        })
+
+        def fake_json(target_url: str):
+            return _payload({}) if "yt-dlp-ejs" in target_url else meta
+
+        run = make_run("core_bg")
+        h = DesktopHarness(run, tray_available=True, hotkey_supported=True, hotkey_factory=FakeHotkey())
+        self.addCleanup(h.close)
+        h.desktop.setPref("core_update_channel", "stable")
+        self.assertTrue(h.desktop.startCoreUpdateCheck(
+            auto_download=False, fetch_json=fake_json, background=True
+        ))
+        self.assertTrue(wait_until(lambda: not h.desktop.coreUpdateBusy, 3.0))
+        self.assertNotIn("正在检查", h.desktop.coreUpdateMessage)
+        self.assertTrue(h.desktop.coreUpdateMessage)
+
     def test_prune_saved_dirs_and_old_installers(self):
         import os
         import time

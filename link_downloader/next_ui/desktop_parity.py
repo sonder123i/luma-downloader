@@ -35,6 +35,7 @@ from PySide6.QtCore import (
     QObject,
     QStandardPaths,
     Qt,
+    QTimer,
     Signal,
     Slot,
 )
