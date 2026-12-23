@@ -15,36 +15,38 @@ QtObject {
     readonly property bool isFull: !isSafe && renderTier === "full"
 
     // Media and task colors never tint the workspace.
-    readonly property color stageBg0: isDay ? "#FFFFFF" : "#000000"
-    readonly property color stageBg1: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#141414")
-    readonly property color stageBg2: isContrast ? "#141414" : (isDay ? "#F5F7FB" : "#20232D")
-    readonly property color textPrimary: isContrast ? "#FFFFFF" : (isDay ? "#141414" : "#FAFAFA")
-    readonly property color textSecondary: isContrast ? "#EEEEEE" : (isDay ? "#414141" : "#D4D4D4")
-    readonly property color textMuted: isContrast ? "#DDDDDD" : (isDay ? "#656565" : "#A5A5A5")
+    // Restrained elevated obsidian neutrals in dark mode; crisp cool-neutral light mode.
+    readonly property color stageBg0: isContrast ? "#000000" : (isDay ? "#F6F7FA" : "#0E1117")
+    readonly property color stageBg1: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#141820")
+    readonly property color stageBg2: isContrast ? "#141414" : (isDay ? "#EEF1F6" : "#1A1F29")
+    readonly property color textPrimary: isContrast ? "#FFFFFF" : (isDay ? "#111827" : "#F3F5F8")
+    readonly property color textSecondary: isContrast ? "#EEEEEE" : (isDay ? "#475569" : "#B6C0CF")
+    readonly property color textMuted: isContrast ? "#DDDDDD" : (isDay ? "#64748B" : "#7E8B9E")
 
     readonly property color glassTint: isContrast ? "#FF0A0A0A" : (isDay ? "#D8FFFFFF" : "#14FFFFFF")
-    readonly property color matteTop: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#202020")
-    readonly property color matteBottom: isContrast ? "#0A0A0A" : (isDay ? "#FAFAFA" : "#161616")
-    readonly property color matteFlat: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#181818")
-    readonly property color cardSurface: isContrast ? "#101010" : (isDay ? "#FFFFFF" : "#161616")
-    readonly property color rimStart: isContrast || isDay ? "#FFFFFF" : "#52FFFFFF"
-    readonly property color rimEnd: isContrast ? "#FFFFFF" : (isDay ? "#DEDEDE" : "#14FFFFFF")
-    readonly property color matteTopRim: isContrast || isDay ? "#FFFFFF" : "#25FFFFFF"
-    readonly property color borderHairline: isContrast ? "#FFFFFF" : (isDay ? "#E2E2E2" : "#333333")
+    readonly property color matteTop: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#1C212C")
+    readonly property color matteBottom: isContrast ? "#0A0A0A" : (isDay ? "#F8FAFC" : "#151922")
+    readonly property color matteFlat: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#181C25")
+    readonly property color cardSurface: isContrast ? "#101010" : (isDay ? "#FFFFFF" : "#191E28")
+    readonly property color rimStart: isContrast || isDay ? "#FFFFFF" : "#42FFFFFF"
+    readonly property color rimEnd: isContrast ? "#FFFFFF" : (isDay ? "#E2E8F0" : "#12FFFFFF")
+    readonly property color matteTopRim: isContrast || isDay ? "#FFFFFF" : "#1EFFFFFF"
+    readonly property color borderHairline: isContrast ? "#FFFFFF" : (isDay ? "#140F172A" : "#17FFFFFF")
 
-    readonly property color focusRing: isContrast ? "#FFD60A" : (isDay ? "#2563EB" : "#5B8CFF")
-    readonly property color progress: isContrast ? focusRing : (isDay ? "#2563EB" : "#5B8CFF")
-    readonly property color stateError: isContrast ? "#FF6B6B" : (isDay ? "#BC2433" : "#FF8787")
-    readonly property color stateVerified: isContrast ? "#4ADE80" : (isDay ? "#09754B" : "#59DAA2")
-    readonly property color stateWarning: isContrast ? "#FFD60A" : (isDay ? "#935500" : "#FBBF24")
+    // One calm royal-blue brand accent with crisp white foreground in both day and night modes.
+    readonly property color focusRing: isContrast ? "#FFD60A" : (isDay ? "#2563EB" : "#3B78E7")
+    readonly property color progress: isContrast ? focusRing : (isDay ? "#2563EB" : "#3B78E7")
+    readonly property color stateError: isContrast ? "#FF6B6B" : (isDay ? "#C43232" : "#EE6A6A")
+    readonly property color stateVerified: isContrast ? "#4ADE80" : (isDay ? "#10825A" : "#34C38F")
+    readonly property color stateWarning: isContrast ? "#FFD60A" : (isDay ? "#A16207" : "#E5A93C")
     readonly property color action: focusRing
-    readonly property color actionText: stageBg0
-    readonly property color selection: isContrast ? stageBg0 : (isDay ? "#E8ECFF" : "#292F50")
-    readonly property color hoverFill: isDay ? "#10000000" : "#1FFFFFFF"
-    readonly property color softFill: isDay ? "#F2F4F9" : "#252833"
-    readonly property color field: isContrast ? "#000000" : (isDay ? "#F0F3FA" : "#1B1E28")
-    readonly property color controlFace: isDay ? "#FFFFFF" : "#080808"
-    readonly property color scrim: isDay ? "#52000000" : "#A1000000"
+    readonly property color actionText: isContrast ? "#000000" : "#FFFFFF"
+    readonly property color selection: isContrast ? stageBg0 : (isDay ? "#EBF2FF" : "#1B2A44")
+    readonly property color hoverFill: isDay ? "#0D0F172A" : "#14FFFFFF"
+    readonly property color softFill: isDay ? "#EEF1F6" : "#212733"
+    readonly property color field: isContrast ? "#000000" : (isDay ? "#F1F4F9" : "#141821")
+    readonly property color controlFace: isDay ? "#FFFFFF" : "#12161E"
+    readonly property color scrim: isDay ? "#400F172A" : "#9907090D"
 
     // Typography (DESIGN_SYSTEM 2.2 aligned)
     readonly property string fontFamily: "Microsoft YaHei UI"
@@ -55,9 +57,9 @@ QtObject {
     readonly property int typeMeta: 13
     readonly property int typeMicro: 12
 
-    // Radii & Spacing (DESIGN_SYSTEM 2.3 aligned: Glass >= 2x Content)
-    readonly property int radiusContent: 10
-    readonly property int radiusControl: 8
+    // Radii & Spacing (unified geometry across buttons, inputs, cards and panels)
+    readonly property int radiusContent: 12
+    readonly property int radiusControl: 9
     readonly property int radiusPill: 18
     readonly property int radiusGlass: 16
     readonly property int stageGutter: windowWidth >= 1280 ? 24 : (windowWidth >= 1080 ? 20 : 16)
