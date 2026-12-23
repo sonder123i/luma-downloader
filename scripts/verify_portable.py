@@ -390,6 +390,7 @@ def entry_selector_ok(arguments, selector):
 # Stage 1-11 additions that must be present in a current portable bundle.
 # Kept as plain relative paths so the check stays independent of the build.
 REQUIRED_BUNDLE_FILES = (
+    "LICENSE",
     "link_downloader/library.py",
     "link_downloader/subscriptions.py",
     "link_downloader/extension_bridge.py",
@@ -459,6 +460,12 @@ def check_static(root):
                  "使用说明.txt", "build-info.json", "SHA256SUMS.txt", "engines.lock.json"):
         if not (root / name).is_file():
             failures.append(name)
+    root_license = root / "LICENSE"
+    bundled_license = root / "licenses" / "LICENSE"
+    if not root_license.is_file():
+        failures.append("LICENSE (installer LicenseFile)")
+    elif bundled_license.is_file() and sha256(root_license) != sha256(bundled_license):
+        failures.append("LICENSE differs from licenses/LICENSE")
     # A default workbench launcher must ship both the classic fallback and
     # the compatibility alias; archived classic-only builds have neither.
     default_text = (root / default_launcher(root)).read_text(encoding="utf-8", errors="replace")
@@ -1088,13 +1095,23 @@ def make_junction(link, target):
 
 
 def check_launchers(root, work):
-    probe = work / "启动 探针"
+    # cmd.exe on English-locale Windows (cp437/cp1252 GitHub runners) can fail
+    # to execute a .cmd whose path contains non-ASCII characters. Use an
+    # ASCII-only probe directory and an ASCII copy of the exact diagnostic
+    # launcher bytes, asserting byte equality so the real launcher content is
+    # still exercised verbatim instead of bypassing the diagnostic check.
+    probe = work / "launcher-probe"
     if probe.exists():
         shutil.rmtree(probe)
     probe.mkdir(parents=True)
     names = launcher_names(root)
     for name in names:
         shutil.copy2(root / name, probe / name)
+    diagnostic = root / "启动诊断.cmd"
+    diagnostic_copy = probe / "diagnostic.cmd"
+    shutil.copy2(diagnostic, diagnostic_copy)
+    if diagnostic_copy.read_bytes() != diagnostic.read_bytes():
+        raise RuntimeError("diagnostic launcher copy is not byte-identical")
     copy_dir(root / "link_downloader", probe / "link_downloader")
     (probe / "link_downloader" / "__main__.py").write_bytes(
         (CHECKS / "launcher_stub_main.py").read_bytes()
@@ -1105,7 +1122,7 @@ def check_launchers(root, work):
     report_path = probe / "launcher-report.json"
     environment = clean_env(PORTABLE_LAUNCHER_REPORT=str(report_path))
 
-    completed = run(["cmd", "/c", "启动诊断.cmd"], cwd=probe, env=environment, timeout=180)
+    completed = run(["cmd", "/d", "/c", "diagnostic.cmd"], cwd=probe, env=environment, timeout=180)
     payload = None
     if report_path.is_file():
         payload = json.loads(report_path.read_text(encoding="utf-8"))

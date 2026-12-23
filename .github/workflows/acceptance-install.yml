@@ -24,10 +24,6 @@ jobs:
       PYTHONDONTWRITEBYTECODE: "1"
 
     steps:
-      - name: Preserve LF line endings for pinned SHA-256 inputs
-        shell: pwsh
-        run: git config --global core.autocrlf false
-
       - name: Checkout (no persisted credentials)
         uses: actions/checkout@v4
         with:
@@ -72,18 +68,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "build_portable failed" }
           $zip = Get-ChildItem -LiteralPath $out -Filter 'LumaDownloader-*-win64-portable.zip' | Select-Object -First 1
           if (-not $zip) { throw "Portable ZIP missing" }
-          # The portable ZIP carries licenses/LICENSE; the .iss LicenseFile and
-          # build_inno_setup.py layout check expect a top-level LICENSE in the staging tree.
-          $stage = Join-Path $env:RUNNER_TEMP 'acceptance-setup-stage'
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          .\.venv\Scripts\python.exe -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" $zip.FullName $stage
-          $bundle = Join-Path $stage 'LumaDownloader-0.1.0-win64-portable'
-          if (-not (Test-Path -LiteralPath $bundle)) { throw "Bundle directory missing in ZIP" }
-          Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $bundle 'LICENSE') -Force
+          # Exact release.yml build path: compile the installer directly from the ZIP.
           $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe', 'C:\Program Files\Inno Setup 6\ISCC.exe') |
             Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $iscc) { throw "Inno Setup 6 ISCC.exe not found on runner" }
-          .\.venv\Scripts\python.exe scripts\build_inno_setup.py --source-dir $bundle --out-dir $out --output-name Luma-Setup --version 0.1.0 --compression lzma2/max --iscc $iscc
+          .\.venv\Scripts\python.exe scripts\build_inno_setup.py --zip $zip.FullName --out-dir $out --output-name Luma-Setup --version 0.1.0 --compression lzma2/max --iscc $iscc
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed" }
           $setup = Join-Path $out 'Luma-Setup.exe'
           "PORTABLE_ZIP=$($zip.FullName)"
@@ -91,6 +80,13 @@ jobs:
           "PORTABLE_SHA256=$((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLower())"
           "SETUP_SHA256=$((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLower())"
           "SETUP_BYTES=$((Get-Item -LiteralPath $setup).Length)"
+
+      - name: Verify portable bundle including diagnostic launcher
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -LiteralPath 'build\acceptance' -Filter 'LumaDownloader-*-win64-portable.zip' | Select-Object -First 1
+          .\.venv\Scripts\python.exe scripts\verify_portable.py --zip $zip.FullName --work 'build\acceptance-verify' --expect-pan123
+          if ($LASTEXITCODE -ne 0) { throw "Portable verification failed" }
 
       - name: Full installer silent install, launch, registered uninstall and data preservation
         shell: pwsh

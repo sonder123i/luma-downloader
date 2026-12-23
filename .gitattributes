@@ -1,0 +1,7 @@
+# Pinned release inputs are hashed byte-for-byte by link_downloader.release_meta
+# and scripts/build_portable.py. Force LF on every platform so Windows checkouts
+# with core.autocrlf=true do not change their SHA-256 digests.
+/pyproject.toml text eol=lf
+/uv.lock text eol=lf
+/engines.lock.json text eol=lf
+/.python-version text eol=lf

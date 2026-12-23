@@ -845,6 +845,12 @@ def build(out_dir, python_dir, site_packages, bin_dir, *, base_license=None, inc
         src_doc = ROOT / doc_name
         if src_doc.is_file():
             shutil.copy2(src_doc, licenses_dir / doc_name)
+    # Keep an identical top-level LICENSE too: scripts/build_inno_setup.py
+    # (_verify_source_layout) and scripts/luma_installer.iss (LicenseFile)
+    # expect <bundle>/LICENSE when building the installer from this ZIP.
+    root_license = ROOT / "LICENSE"
+    if root_license.is_file():
+        shutil.copy2(root_license, stage / "LICENSE")
     pkg_lic_count = 0
     for dist_info in sorted(site_packages.glob("*.dist-info")):
         if not dist_info.is_dir():
