@@ -240,17 +240,46 @@ class UpdaterBridge(QObject):
         menu = Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "LinkDesktop"
         return (install_root, menu)
 
+    @staticmethod
+    def _is_inno_install(pkg_root: Path) -> bool:
+        """Detect an Inno Setup per-user installation via marker file or uninstaller."""
+        marker = pkg_root / "luma-install.ini"
+        if marker.is_file():
+            try:
+                text = marker.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                return False
+            return "kind=inno" in text.replace(" ", "").lower()
+        return (pkg_root / "unins000.exe").is_file() and (pkg_root / "runtime" / "python" / "pythonw.exe").is_file()
+
+    def _resolve_install_command(self, installer: Path, app_dir: Path | None = None) -> list[str] | None:
+        """Build silent-update CLI args for Inno Setup or legacy WindowsSetup.cs installs."""
+        target = self._resolve_install_target(app_dir)
+        if target is not None:
+            install_root, menu_dir = target
+            return [str(installer), "--silent-update", str(install_root), str(menu_dir), "1"]
+        pkg_root = Path(app_dir) if app_dir is not None else Path(__file__).resolve().parents[2]
+        if self._is_inno_install(pkg_root):
+            return [
+                str(installer),
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                "/CLOSEAPPLICATIONS",
+                f"/DIR={pkg_root}",
+                "/LUMA_RELAUNCH=1",
+            ]
+        return None
+
     @Slot(result=bool)
     def installUpdate(self) -> bool:
         if not self.canInstall or self._downloaded_path is None:
             self._set_state("error", "请先完成更新包下载与校验。")
             return False
-        target = self._resolve_install_target()
-        if target is None:
+        cmd = self._resolve_install_command(self._downloaded_path)
+        if cmd is None:
             self._set_state("ready", "当前为源码或便携版目录，请手动运行已校验的安装包完成升级。")
             return False
-        install_root, menu_dir = target
-        cmd = [str(self._downloaded_path), "--silent-update", str(install_root), str(menu_dir), "1"]
         try:
             self._launcher(cmd)
         except Exception as exc:

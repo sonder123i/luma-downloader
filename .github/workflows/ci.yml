@@ -40,8 +40,39 @@ jobs:
         run: |
           python -c "import re, sys; from pathlib import Path; from urllib.parse import unquote; errors = []; allowed = {'AGENTS.md','CONTRIBUTING.md','README.md','ROADMAP.md','THIRD-PARTY-NOTICES.md'}; [errors.append(f'Review root entry: {f}') for f in Path().iterdir() if f.suffix.lower() in ('.zip','.log','.pyc','.apk','.exe') or (f.suffix == '.md' and f.name not in allowed)]; docs = [*Path().glob('*.md'), *Path('docs').rglob('*.md')]; skip = lambda p: any(x in p.replace(chr(92),'/') for x in ('.tmp/','build/','archives/')) or (p.endswith('.mp4') and 'design/' in p.replace(chr(92),'/')); [errors.append(f'{f}: missing {t}') for f in docs for raw in re.findall(r'\]\(([^)\r\n]+)\)', f.read_text(encoding='utf-8-sig')) for t in [unquote(raw.split('#')[0])] if t and not t.startswith('/') and ':' not in t and not skip(t) and not (f.parent/t).exists()]; print(f'{len(docs)} documents checked, {len(errors)} issues'); [print(e) for e in errors]; sys.exit(bool(errors))"
 
-      - name: Setup install/uninstall & update manifest tests
-        run: python -m unittest tests.test_setup_uninstall tests.test_update_manifest tests.test_updater_bridge
+      - name: Setup install/uninstall, Inno Setup & update manifest tests
+        run: python -m unittest tests.test_setup_uninstall tests.test_inno_setup tests.test_update_manifest tests.test_updater_bridge
+
+      - name: Inno Setup 6 compile & silent install/uninstall smoke test
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'luma-inno-smoke-src'
+          $out = Join-Path $env:RUNNER_TEMP 'luma-inno-smoke-out'
+          $inst = Join-Path $env:RUNNER_TEMP 'luma-inno-smoke-inst'
+          $dataDir = Join-Path $env:LOCALAPPDATA 'LinkDownloadDesktop'
+          New-Item -ItemType Directory -Force -Path "$stage\runtime\python", "$stage\link_downloader\assets", $out, $dataDir | Out-Null
+          Copy-Item -LiteralPath 'link_downloader\assets\luma.ico' -Destination "$stage\link_downloader\assets\luma.ico" -Force
+          Copy-Item -LiteralPath 'LICENSE' -Destination "$stage\LICENSE" -Force
+          Set-Content -LiteralPath "$stage\runtime\python\pythonw.exe" -Value 'stub' -Encoding ascii
+          Set-Content -LiteralPath "$stage\hello.txt" -Value 'ok' -Encoding ascii
+          $sentinel = Join-Path $dataDir 'inno-smoke-keep.txt'
+          Set-Content -LiteralPath $sentinel -Value 'keep' -Encoding ascii
+          $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe', 'C:\Program Files\Inno Setup 6\ISCC.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y
+          }
+          python scripts/build_inno_setup.py --source-dir $stage --out-dir $out --output-name Luma-Smoke-Setup --compression lzma2/max
+          $setupExe = Join-Path $out 'Luma-Smoke-Setup.exe'
+          $p1 = Start-Process -FilePath $setupExe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=`"$inst`"","/MERGETASKS=`"!desktopicon`"" -Wait -PassThru
+          if ($p1.ExitCode -ne 0) { throw "Inno silent install failed: $($p1.ExitCode)" }
+          if (-not (Test-Path "$inst\luma-install.ini")) { throw 'luma-install.ini missing after install' }
+          if (-not (Test-Path "$inst\unins000.exe")) { throw 'unins000.exe missing after install' }
+          if (-not (Test-Path "$inst\hello.txt")) { throw 'hello.txt missing after install' }
+          $p2 = Start-Process -FilePath "$inst\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($p2.ExitCode -ne 0) { throw "Inno silent uninstall failed: $($p2.ExitCode)" }
+          if (-not (Test-Path $sentinel)) { throw 'User data sentinel was deleted by uninstall!' }
+          Remove-Item -LiteralPath $sentinel -Force
+          Write-Output 'Inno Setup 6 compile, silent install, marker check, uninstall & data preservation PASS.'
 
       - name: Core QML UI regressions
         env:
