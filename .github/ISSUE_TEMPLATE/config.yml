@@ -1,0 +1,17 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 下载最新版本 / Latest release
+    url: https://github.com/sonder123i/luma-downloader/releases
+    about: 遇到安装、升级或启动问题前，请先确认使用的是最新 Release，并查看发布说明。
+  - name: 安全漏洞私报 / Report a vulnerability
+    url: https://github.com/sonder123i/luma-downloader/security/advisories/new
+    about: 请勿在公开 Issue 中披露漏洞细节、Cookie、Token 或私密链接。
+  - name: 参与贡献 / Contributing guide
+    url: https://github.com/sonder123i/luma-downloader/blob/main/CONTRIBUTING.md
+    about: 开发环境、本地门禁命令与提交规范。
+  - name: 文档导航 / Documentation
+    url: https://github.com/sonder123i/luma-downloader/blob/main/docs/README.md
+    about: 架构、已知问题、测试与发布流程文档。
+  - name: 讨论区 / Discussions
+    url: https://github.com/sonder123i/luma-downloader/discussions
+    about: 使用问题、想法交流或不适合开 Issue 的讨论。

@@ -1,0 +1,47 @@
+name: 功能建议 / Feature request
+description: 提出新功能、站点适配或体验改进建议
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索已有 Issue，避免重复；安全漏洞请按 Security 页面私报。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 需求背景与使用场景
+      description: 现在遇到了什么问题？在什么场景下需要这个功能？
+      placeholder: 例如：我希望在下载前预览选集大小，避免下载不需要的分集……
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的方案
+      description: 你希望它如何工作？界面、交互或行为上的预期。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 替代方案或已有变通做法
+      description: 可选。目前是否已有临时办法，或其他工具的做法可参考。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 相关模块
+      options:
+        - 链接解析 / 选集
+        - 视频下载 / 断点续传
+        - 队列 / 历史 / 资源库
+        - 网盘引擎 / 登录
+        - 安装 / 升级 / 卸载 / 自动更新
+        - 界面 / 交互 / 显示
+        - 文档 / 开发体验
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息
+      description: 可选。截图、参考项目链接或验收标准。请勿包含 Cookie、Token、提取码或他人私密链接。

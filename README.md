@@ -1,9 +1,13 @@
 # Luma Downloader · 微光下载器
 
+简体中文 | [English](README.en.md)
+
 轻触微光，收藏所爱。
 
 面向 **Windows 10 / 11 x64** 的开源下载工作台：把视频页链接、分享短链、图集、网盘分享和磁力/种子放进同一个队列，断点续传、分批选集、保留已有成品。
 
+[![CI](https://github.com/sonder123i/luma-downloader/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sonder123i/luma-downloader/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/sonder123i/luma-downloader)](https://github.com/sonder123i/luma-downloader/releases/latest)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 ![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078D4.svg)
 ![Status: 0.1.0 Beta](https://img.shields.io/badge/status-0.1.0%20beta-orange.svg)
@@ -73,7 +77,9 @@ $zip = "build\portable\LumaDownloader-$ver-win64-portable.zip"
 ## 贡献、安全与文档
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) — 环境准备、门禁命令与提交规范
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — 社区行为准则
 - [.github/SECURITY.md](.github/SECURITY.md) — 漏洞私报渠道与脱敏要求
+- [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
 - [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) — 第三方组件版本、源码对应与随包许可证说明
 - [docs/README.md](docs/README.md) — 文档导航；[docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) — 架构与模块分层
 

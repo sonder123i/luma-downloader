@@ -1,6 +1,11 @@
 # 参与贡献
 
-感谢关注 **Luma Downloader · 微光下载器**！本项目遵循 [GPL-3.0-or-later](LICENSE)。
+感谢关注 **Luma Downloader · 微光下载器**！本项目遵循 [GPL-3.0-or-later](LICENSE)，参与贡献即表示同意遵守 [行为准则](CODE_OF_CONDUCT.md)。
+
+## 提交 Issue 与 PR
+
+- 缺陷与功能建议请使用仓库的 Issue 表单，并先阅读 [.github/SECURITY.md](.github/SECURITY.md) 的脱敏要求；安全漏洞请走私报渠道。
+- PR 请填写 [PR 模板](.github/pull_request_template.md) 中的验证项与回滚说明；界面改动请附运行前后截图。
 
 ## 开发环境
 

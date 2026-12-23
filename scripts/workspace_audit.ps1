@@ -23,7 +23,7 @@ for name in ('build', 'dist', '.tmp', 'archives', 'docs', 'tests'):
                 skipped.append(exc)
     print(f'{name}: {count} files, {size/1048576:.2f} MiB, {len(skipped)} skipped')
 for f in Path().iterdir():
-    if f.suffix.lower() in ('.zip','.log','.pyc','.apk','.exe') or (f.suffix == '.md' and f.name not in ('AGENTS.md','CONTRIBUTING.md','README.md','ROADMAP.md','THIRD-PARTY-NOTICES.md')):
+    if f.suffix.lower() in ('.zip','.log','.pyc','.apk','.exe') or (f.suffix == '.md' and f.name not in ('AGENTS.md','CHANGELOG.md','CODE_OF_CONDUCT.md','CONTRIBUTING.md','README.md','README.en.md','ROADMAP.md','THIRD-PARTY-NOTICES.md')):
         errors.append(f'Review root entry: {f}')
 docs = [*Path().glob('*.md'), *Path('docs').rglob('*.md')]
 for f in docs:
