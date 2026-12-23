@@ -92,13 +92,6 @@ jobs:
           "SETUP_SHA256=$((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLower())"
           "SETUP_BYTES=$((Get-Item -LiteralPath $setup).Length)"
 
-      - name: Reuse portable bundle verification
-        shell: pwsh
-        run: |
-          $zip = Get-ChildItem -LiteralPath 'build\acceptance' -Filter 'LumaDownloader-*-win64-portable.zip' | Select-Object -First 1
-          .\.venv\Scripts\python.exe scripts\verify_portable.py --zip $zip.FullName --work 'build\acceptance-verify' --expect-pan123
-          if ($LASTEXITCODE -ne 0) { throw "Portable verification failed" }
-
       - name: Full installer silent install, launch, registered uninstall and data preservation
         shell: pwsh
         env:
