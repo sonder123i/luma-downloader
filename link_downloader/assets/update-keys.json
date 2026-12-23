@@ -1,5 +1,10 @@
 {
   "schemaVersion": 1,
-  "comment": "Pin only ECDSA P-256 public keys here (never private keys). Generate keys outside the repository with scripts/make_update_manifest.py --generate-key-pair <external-dir>.",
-  "keys": []
+  "comment": "Pin only ECDSA P-256 public keys here (never private keys).",
+  "keys": [
+    {
+      "keyId": "luma-update-2026-12",
+      "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE975VVKUBPbJ19960XSNrN2B/m6Ku\njhc6zDMYraL11+O/ItDKdvyC7kNwMwcV7F9ecKX9Uk6FfuU26rF2XMwh/g==\n-----END PUBLIC KEY-----"
+    }
+  ]
 }
