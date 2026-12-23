@@ -13,9 +13,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from .brand import DISPLAY_NAME, TAGLINE
-
-VERSION = "0.0.0"
+from .brand import DISPLAY_NAME, TAGLINE, VERSION
 
 COMPONENTS = (
     ("PySide6 (Qt 6)", "LGPL-3.0", "窗口、控件与绘制"),

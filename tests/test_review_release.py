@@ -231,7 +231,7 @@ def _make_site_packages(directory, packages=(("demo-pkg", "1.0.0"),)):
 
 def _uv_lock(packages=(("demo-pkg", "1.0.0"),)):
     rows = ['version = 1', '', '[[package]]', 'name = "link-download-desktop"',
-            'version = "0.0.0"', '']
+            f'version = "{meta.VERSION}"', '']
     for name, version in packages:
         rows += ['[[package]]', f'name = "{name}"', f'version = "{version}"', '']
     return "\n".join(rows)
@@ -248,7 +248,7 @@ class BuildInputFixture:
         (self.root / "link_downloader" / "__init__.py").write_text("", encoding="utf-8")
         (self.root / "extension" / "manifest.json").write_text("{}", encoding="utf-8")
         (self.root / "pyproject.toml").write_text(
-            '[project]\nname = "link-download-desktop"\nversion = "0.0.0"\n', encoding="utf-8")
+            f'[project]\nname = "link-download-desktop"\nversion = "{meta.VERSION}"\n', encoding="utf-8")
         (self.root / "uv.lock").write_text(_uv_lock(packages), encoding="utf-8")
         (self.root / ".python-version").write_text("3.12.16\n", encoding="utf-8")
         self.python_dir = _make_runtime(
@@ -411,10 +411,10 @@ class BuildInputValidationTest(unittest.TestCase):
     def test_bad_inputs_never_replace_existing_accepted_output(self):
         fixture = BuildInputFixture(self)
         out = scratch_dir(self) / "out"
-        stage = out / "LumaDownloader-0.0.0-win64-portable"
+        stage = out / f"LumaDownloader-{meta.VERSION}-win64-portable"
         stage.mkdir(parents=True)
         (stage / "accepted.txt").write_text("accepted package", encoding="utf-8")
-        archive = out / "LumaDownloader-0.0.0-win64-portable.zip"
+        archive = out / f"LumaDownloader-{meta.VERSION}-win64-portable.zip"
         archive.write_bytes(b"ACCEPTED-ZIP")
         (fixture.bin_dir / "tool.exe").write_bytes(b"tampered-engine")
         with fixture.patches(), self.assertRaises(SystemExit):
@@ -554,7 +554,7 @@ class VerifiedBaseTest(unittest.TestCase):
         self.assertEqual(records["tool.exe"], {"bytes": len(b"synthetic-tool.exe"),
                                                "sha256": sha(b"synthetic-tool.exe")})
         out = scratch_dir(self) / "out"
-        stage = out / "LumaDownloader-0.0.0-win64-portable"
+        stage = out / f"LumaDownloader-{meta.VERSION}-win64-portable"
         stage.mkdir(parents=True)
         (stage / "accepted.txt").write_text("accepted", encoding="utf-8")
         with fixture.patches(), contextlib.redirect_stdout(io.StringIO()):
@@ -564,7 +564,7 @@ class VerifiedBaseTest(unittest.TestCase):
         self.assertTrue((Path(result["tree"]) / "third_party/ffmpeg-LICENSE.txt").is_file())
         # A base record mismatch is refused and leaves a fresh accepted marker.
         other = scratch_dir(self) / "out2"
-        accepted = other / "LumaDownloader-0.0.0-win64-portable"
+        accepted = other / f"LumaDownloader-{meta.VERSION}-win64-portable"
         accepted.mkdir(parents=True)
         (accepted / "accepted.txt").write_text("keep", encoding="utf-8")
         bad_records = dict(records)

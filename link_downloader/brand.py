@@ -7,7 +7,7 @@ if TYPE_CHECKING:
 
 BRAND = "Luma"
 PRODUCT = "Luma Downloader"
-VERSION = "0.0.0"
+VERSION = "0.1.0"
 CHANNEL = "preview"
 RELEASE_LABEL = "未签名测试版"
 DISPLAY_NAME = f"{PRODUCT} · 微光下载器"

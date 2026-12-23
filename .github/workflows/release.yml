@@ -51,6 +51,14 @@ jobs:
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "channel=$channel" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $baseVer = $ver.Split('-')[0]
+          $pyprojMatch = Select-String -LiteralPath 'pyproject.toml' -Pattern '^\s*version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $brandMatch = Select-String -LiteralPath 'link_downloader\brand.py' -Pattern '^\s*VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $pyprojVer = if ($pyprojMatch) { $pyprojMatch.Matches[0].Groups[1].Value } else { '' }
+          $brandVer = if ($brandMatch) { $brandMatch.Matches[0].Groups[1].Value } else { '' }
+          if ($pyprojVer -ne $baseVer -or $brandVer -ne $baseVer) {
+            throw "Version mismatch: tag=$tag (base $baseVer), pyproject.toml=$pyprojVer, brand.py=$brandVer. Bump version before tagging to prevent infinite update prompts."
+          }
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5

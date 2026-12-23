@@ -1064,8 +1064,9 @@ class TestClassicSettings(DesktopTestCase):
         err = [i for i in walk(h.win.contentItem()) if i.objectName() == "desktopHotkeyError"][0]
         self.assertTrue(err.isVisible())
         # About/version block is visible inside the scroll content.
+        from link_downloader.brand import VERSION as APP_VERSION
         about = [i for i in walk(h.win.contentItem()) if i.objectName() == "desktopAboutVersion"][0]
-        self.assertIn("0.0.0", about.property("text"))
+        self.assertIn(APP_VERSION, about.property("text"))
         self.assertIn("未签名测试版", about.property("text"))
         components = h.desktop.aboutComponents
         self.assertEqual(len(components), 5)
