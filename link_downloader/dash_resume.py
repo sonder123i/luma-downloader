@@ -14,9 +14,9 @@ def _paths(folder, task_id, lane, *, prefix=".link-dash"):
 
 
 def clear(folder, task_id):
-    for lane in ("audio", "video"):
-        for path in _paths(folder, task_id, lane):
-            path.unlink(missing_ok=True)
+    from .media_resume import unlink_checkpoints
+    unlink_checkpoints(path for lane in ("audio", "video")
+                       for path in _paths(folder, task_id, lane))
 
 
 def available(folder, task_id):

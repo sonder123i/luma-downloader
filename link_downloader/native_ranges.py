@@ -78,7 +78,7 @@ def _hget(headers, name, default=""):
     return default
 
 
-def rank_candidate_urls(urls, request, opener, *, probe_bytes=1024 * 1024, timeout=3.5):
+def rank_candidate_urls(urls, request, opener, *, probe_bytes=1024 * 1024, timeout=3.5, strict=False):
     """Probe backup CDN URLs in parallel and return fastest-first order.
 
     Any URL that fails probing is ranked last; never drops candidates or raises.
@@ -98,6 +98,15 @@ def rank_candidate_urls(urls, request, opener, *, probe_bytes=1024 * 1024, timeo
         try:
             resp = opener(req)
             try:
+                if strict:
+                    h = resp.headers
+                    cr = _hget(h, "Content-Range", "")
+                    if (resp.status != 206 or not cr.startswith(f"bytes 0-{probe_bytes - 1}/")
+                            or not cr.split("/")[-1].isdigit()
+                            or str(_hget(h, "Content-Length")) != str(probe_bytes)
+                            or not http_resume.strong_tag(_hget(h, "ETag"))
+                            or http_resume.resource(resp.url, "bilibili") != http_resume.resource(url, "bilibili")):
+                        return -1.0
                 while got < probe_bytes and time.monotonic() - t0 < timeout:
                     chunk = resp.read(64 * 1024)
                     if not chunk:
@@ -107,7 +116,7 @@ def rank_candidate_urls(urls, request, opener, *, probe_bytes=1024 * 1024, timeo
                 resp.close()
         except Exception:
             return -1.0
-        return got / max(time.monotonic() - t0, 1e-3)
+        return got / max(time.monotonic() - t0, 1e-3) if got == probe_bytes else -1.0
 
     pool = ThreadPoolExecutor(max_workers=min(6, len(unique)))
     try:
@@ -122,7 +131,7 @@ def rank_candidate_urls(urls, request, opener, *, probe_bytes=1024 * 1024, timeo
         speeds = [f.result() if f.done() and not f.cancelled() and not f.exception() else -1.0 for f in futures]
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
-    return [unique[i] for i in sorted(range(len(unique)), key=lambda i: -speeds[i])]
+    return [unique[i] for i in sorted(range(len(unique)), key=lambda i: -speeds[i]) if not strict or speeds[i] > 0]
 
 
 class RangeReader:
@@ -145,14 +154,15 @@ class RangeReader:
             if isinstance(u, str) and u.startswith("https://")
             and fingerprint(http_resume.resource(u, self.state.extractor)) == point.target
         ]
-        if len(same_res) > 1 and not getattr(state, "_candidates_ranked", False):
+        if len(same_res) > 1 and not start and not getattr(state, "_candidates_ranked", False):
             try:
-                same_res = rank_candidate_urls(same_res, request, opener, probe_bytes=512 * 1024, timeout=2.5)[:4]
+                same_res = rank_candidate_urls(same_res, request, opener, probe_bytes=512 * 1024, timeout=2.5, strict=True)[:4]
             except Exception:
                 same_res = same_res[:4]
             state.candidates = tuple(same_res)
             state._candidates_ranked = True
         self.candidates = tuple(same_res) if same_res else (request.url,)
+        self.primary = self.candidates[0]
         self.blocks = media_ranges.ordered_blocks(
             start, point.size, point.tag, connections, self.fetch,
             lambda n: notify(n, "调整并行连接"))
@@ -161,11 +171,12 @@ class RangeReader:
     def fetch(self, span):
         from yt_dlp.networking.exceptions import HTTPError, TransportError
         point = self.state.point
-        block_index = span.offset // media_ranges.BLOCK
-        cands = self.candidates
+        # Use alternatives only after an error, with full per-block validation.
+        primary = self.primary
+        cands = (primary,) + tuple(u for u in self.candidates if u != primary)
         for attempt in range(len(_RANGE_RETRY_DELAYS) + 1):
             req = self.request.copy()
-            req.url = cands[(block_index + attempt) % len(cands)]
+            req.url = cands[attempt % len(cands)]
             req.headers["Range"] = f"bytes={span.offset}-{span.end}"
             req.headers["If-Range"] = span.tag
             req.headers["Accept-Encoding"] = "identity"
@@ -186,6 +197,8 @@ class RangeReader:
                             or content_enc != "identity"
                             or transfer_enc
                             or fingerprint(http_resume.resource(response.url, self.state.extractor)) != point.target):
+                        if attempt + 1 < len(cands):
+                            continue
                         raise media_ranges.SingleConnection
                     buf = bytearray()
                     while len(buf) < length:
@@ -197,6 +210,8 @@ class RangeReader:
                         buf.extend(chunk)
                     if len(buf) != length:
                         raise media_ranges.SingleConnection
+                    if attempt and self.primary == primary:
+                        self.primary = req.url
                     return buf, bool(attempt)
                 finally:
                     response.close()
@@ -215,6 +230,7 @@ class RangeReader:
         if not self.current:
             try:
                 self.current = memoryview(next(self.blocks))
+                self.state._range_failures = 0
             except StopIteration:
                 return b""
             except media_ranges.SingleConnection:

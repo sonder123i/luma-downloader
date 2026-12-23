@@ -122,6 +122,9 @@ class FileState:
                 or event.get("tmpfilename") != str(self.part)
                 or (event.get("downloaded_bytes") or 0) < pt.offset + STEP):
             return False
+        # Save the first prefix promptly, then amortize flushes on large files.
+        if pt.offset and pt.size >= 64 * STEP and event["downloaded_bytes"] - pt.offset < 8 * STEP:
+            return False
         try:
             size = self.part.stat().st_size
             if size <= pt.offset or size >= pt.size or self.part.is_symlink():

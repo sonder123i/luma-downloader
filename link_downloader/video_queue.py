@@ -114,17 +114,64 @@ class VideoQueue(QObject):
         return "已暂停，可重新下载"
 
     @staticmethod
+    def _checkpoint_paths(task, folder):
+        tid = task.get("id")
+        if not isinstance(tid, str) or not re.fullmatch("[a-f0-9]{32}", tid):
+            return ()
+        if task.get("operation", "download") == "download":
+            return tuple(p for lane in ("video", "audio") for p in dash_resume._paths(folder, tid, lane))
+        if task.get("operation") == "download_web_media":
+            point = Checkpoint(folder, tid, "")
+            return (point.part, point.meta, point.temp)
+        return ()
+
+    @staticmethod
+    def _old_checkpoints(task):
+        # Only derive exact private names from the task ID. Never trust a
+        # filename stored in JSON or remove a replacement with a new identity.
+        pending = []
+        records = task.pop("oldCheckpoints", [])
+        for record in records if isinstance(records, list) else ():
+            if not isinstance(record, dict) or not isinstance(record.get("dir"), str):
+                continue
+            folder = Path(record["dir"])
+            files = record.get("files")
+            if not folder.is_absolute() or not isinstance(files, dict):
+                continue
+            remaining = {}
+            for path in VideoQueue._checkpoint_paths(task, folder):
+                stamp = files.get(path.name)
+                if not isinstance(stamp, dict) or not stamp.get("ino"):
+                    continue
+                if not queue_publish.matches_identity(path, stamp):
+                    continue
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    remaining[path.name] = stamp
+            if remaining:
+                pending.append(dict(dir=str(folder), files=remaining))
+        if pending:
+            task["oldCheckpoints"] = pending
+            task["checkpointCleanup"] = True
+            task["error"] = "未能清理下载断点，请检查保存目录。"
+
+    @staticmethod
     def clear_checkpoint(task):
+        task.pop("checkpointCleanup", None)
+        VideoQueue._old_checkpoints(task)
         if task.get("operation", "download") == "download":
             task.pop("dashReady", None)
             try:
                 dash_resume.clear(task["saveDir"], task["id"])
             except (OSError, ValueError):
+                task["checkpointCleanup"] = True
                 task["error"] = "未能清理视频分片断点，请检查保存目录。"
         if task.get("operation") == "download_web_media":
             try:
                 Checkpoint(task["saveDir"], task["id"], task["url"]).clear()
             except (OSError, ValueError):
+                task["checkpointCleanup"] = True
                 task["error"] = "未能清理下载断点，请检查保存目录。"
 
     def remember_context(self, post_url, context_url):
@@ -260,6 +307,8 @@ class VideoQueue(QObject):
                     task.pop("limitKiB", None)
                 if task["status"] in {"queued", "running", "cancelling"} and "pendingPublish" not in task:
                     interrupted = True
+                    if task["status"] == "cancelling":
+                        task["cancelRequested"] = True
                     task.update(status="paused", percent=0, phase=self.paused_label(task))
                 self.tasks[task["id"]] = task
                 if "pendingPublish" in task or "stage" in task:
@@ -287,6 +336,49 @@ class VideoQueue(QObject):
             # Leftover staging folders recorded by earlier finished tasks are
             # retried only after their ownership and path are verified again.
             self.recover_cleanup()
+            for tid, task in list(self.tasks.items()):
+                if (task.get("cancelRequested") is True and task.get("status") == "paused"
+                        and not any(k in task for k in ("stage", "pendingPublish", "stageHold"))):
+                    cancelled = dict(task, status="cancelled", phase="", checkpointCleanup=True)
+                    cancelled.pop("cancelRequested", None)
+                    cancelled.pop("dashReady", None)
+                    self.commit_task(cancelled)
+                if self.tasks[tid].get("checkpointCleanup") is True:
+                    self._retry_cleanup(tid)
+
+    def _retry_cleanup(self, tid, retries=2):
+        if self.closing or not self.writable or tid in self.active:
+            return
+        task = self.tasks.get(tid)
+        if not task or task.get("stage") or task.get("pendingPublish"):
+            return
+        if task.get("cleanup"):
+            self.recover_cleanup(tid)
+            task = self.tasks.get(tid, {})
+        if task.get("status") not in ("completed", "skipped", "cancelled"):
+            return
+        if task.get("checkpointCleanup") is True:
+            updated = dict(task)
+            if updated.get("error") in ("未能清理视频分片断点，请检查保存目录。", "未能清理下载断点，请检查保存目录。"):
+                updated["error"] = ""
+            self.clear_checkpoint(updated)
+            if updated != task:
+                self.commit_task(updated)
+            task = self.tasks.get(tid, {})
+        if retries and (task.get("checkpointCleanup") or task.get("cleanup")):
+            QTimer.singleShot(1500, self, lambda: self._retry_cleanup(tid, retries - 1))
+
+    def _cleanup_before_forget(self, keys):
+        for tid in keys:
+            task = self.tasks[tid]
+            if task.get("stage") or task.get("pendingPublish"):
+                return False
+            if task.get("cleanup") or task.get("checkpointCleanup"):
+                self._retry_cleanup(tid, 0)
+                task = self.tasks[tid]
+                if task.get("cleanup") or task.get("checkpointCleanup"):
+                    return False
+        return True
 
     def recover_cleanup(self, task_id=None):
         """Remove verifiable staging leftovers recorded on finished tasks.
@@ -504,11 +596,12 @@ class VideoQueue(QObject):
                 return None
             # Clear the pointer and remove only our own verified stage folder
             # (resume checkpoints live next to it and are left untouched).
+            updated = dict(task)
             try:
                 stage_cleanup.remove_stage(stage, binding["token"], parent=folder)
             except (stage_cleanup.CleanupRefused, OSError):
-                pass
-            updated = dict(task)
+                if owned:
+                    updated["cleanup"] = dict(path=str(stage), token=binding["token"], dir=str(folder))
             updated.pop("stage", None)
             updated.pop("stageHold", None)
             self.commit_task(updated)
@@ -620,7 +713,7 @@ class VideoQueue(QObject):
         if not isinstance(task, dict):
             return task
         return {key: value for key, value in task.items()
-                if key not in {"pendingPublish", "cleanup", "stage"}}
+                if key not in {"pendingPublish", "cleanup", "stage", "checkpointCleanup", "oldCheckpoints", "cancelRequested"}}
 
     def report_error(self, message):
         self.error = message
@@ -1042,7 +1135,7 @@ class VideoQueue(QObject):
         hook = self._publish_hook(task_id)
         try:
             worker.stage_binding = binding
-            if self._pooled and operation in ("download", "download_web_media", *GALLERY_MEDIA_OPERATIONS):
+            if self._pooled and operation in ("download", "download_web_media", "download_audio", "download_original_audio", *GALLERY_MEDIA_OPERATIONS):
                 worker.rate_word = self._rates[task_id] = bandwidth.RateWord()
                 worker.video_connections = self.video_connections
                 worker.web_connections = self.web_worker.web_connections
@@ -1186,7 +1279,10 @@ class VideoQueue(QObject):
         paused = task_id in self.pausing or (self.closing and task["status"] != "cancelling")
         self.pausing.discard(task_id)
         kind = outcome["kind"]
+        if task["status"] == "cancelling" and kind == "error" and not outcome.get("preserve_stage"):
+            kind = "cancelled"
         task = dict(task, phase="", percent=0)
+        task.pop("cancelRequested", None)
         if outcome.get("preserve_stage"):
             # A pre-publish record failed to save.  No file was published;
             # keep the persistent stage binding and the staged product for a
@@ -1213,7 +1309,7 @@ class VideoQueue(QObject):
                         task["phase"] += " · " + media["dynamic"]
                     if task.get("height_limit") and media["height"] < task["height_limit"]:
                         task["phase"] += f" · 上限 {task['height_limit']}p，按可用片源和策略选择"
-            if task.get("operation", "download") == "download":
+            if task.get("operation", "download") in ("download", "download_web_media"):
                 self.clear_checkpoint(task)
         elif kind == "skipped":
             task.update(status="skipped", phase="同名已跳过")
@@ -1223,7 +1319,8 @@ class VideoQueue(QObject):
             if task["status"] == "paused":
                 task["phase"] = self.paused_label(task)
             else:
-                self.clear_checkpoint(task)
+                task.pop("dashReady", None)
+                task["checkpointCleanup"] = True
         else:
             task.update(status="failed", error=outcome["text"])
         if outcome.get("cleanup_path"):
@@ -1248,6 +1345,8 @@ class VideoQueue(QObject):
         elif not self.commit_task(task):
             self.tasks[task["id"]] = task
             self.changed.emit(self._signal_task(task))
+        if task.get("checkpointCleanup") or task.get("cleanup"):
+            self._retry_cleanup(task_id)
         if not self.active:
             if self.closing:
                 self.lock.unlock()
@@ -1311,17 +1410,20 @@ class VideoQueue(QObject):
     def cancel(self, task_id):
         task = self.tasks[task_id]
         resumable = task.get("operation") == "download_web_media" or task.get("dashReady")
+        if task.get("stageHold") or task.get("pendingPublish") or (task.get("stage") and task["status"] != "running"):
+            return
         if task["status"] == "queued" or (resumable and task["status"] in {"paused", "failed"}):
             cancelled = dict(task, status="cancelled", phase="", error="")
             cancelled.pop("dashReady", None)
+            cancelled["checkpointCleanup"] = True
             if self.commit_task(cancelled):
                 self.site_sources.pop(task_id, None)
-                self.clear_checkpoint(cancelled)
-                if cancelled["error"]:
-                    self.changed.emit(self._signal_task(cancelled))
+                self._retry_cleanup(task_id)
         elif task["status"] == "running" and task_id in self.active:
-            task.update(status="cancelling", phase="正在取消…")
-            self.changed.emit(self._signal_task(task))
+            self.pausing.discard(task_id)
+            cancelling = dict(task, status="cancelling", phase="正在取消…")
+            if not self.commit_task(cancelling):
+                return
             self.active[task_id][0].cancel()
 
     REMOVABLE_STATUSES = frozenset({"completed", "failed", "cancelled", "paused", "skipped"})
@@ -1337,6 +1439,8 @@ class VideoQueue(QObject):
         keys = list(dict.fromkeys(task_ids))
         if not keys or any(self.tasks.get(k, {}).get("provider") != "video"
                            or self.tasks[k].get("status") != "completed" or k in self.active for k in keys):
+            return False
+        if not self._cleanup_before_forget(keys):
             return False
         previous = self.tasks.copy()
         for key in keys:
@@ -1374,6 +1478,8 @@ class VideoQueue(QObject):
                     or (task.get("status") != "completed"
                         and ("pendingPublish" in task or key in self.pending_completion))):
                 return False
+        if not self._cleanup_before_forget(keys):
+            return False
         previous = self.tasks.copy()
         for key in keys:
             del self.tasks[key]
@@ -1424,7 +1530,18 @@ class VideoQueue(QObject):
         except (OSError, ValueError, TypeError, RuntimeError):
             return False
 
+        if not self._cleanup_before_forget([task_id]):
+            return False
+        task = self.tasks[task_id]
         updated = dict(task, saveDir=str(folder), status="queued", percent=0, phase="", error="")
+        previous = Path(task["saveDir"])
+        if previous.is_absolute() and previous != folder:
+            stamps = {p.name: stamp for p in self._checkpoint_paths(task, previous)
+                      if (stamp := queue_publish.file_identity(p)) is not None}
+            if stamps:
+                old = task.get("oldCheckpoints")
+                updated["oldCheckpoints"] = [*(old if isinstance(old, list) else []),
+                                             dict(dir=str(previous), files=stamps)]
         for key in ("dashReady", "filePath", "transfer"):
             updated.pop(key, None)
         if not self.commit_task(updated):
@@ -1450,9 +1567,14 @@ class VideoQueue(QObject):
         if task_id in self.pending_completion or task_id in self.pending_publish:
             self._retry_publish_commit(task_id)
             return
+        if not self._cleanup_before_forget([task_id]):
+            return
+        task = self.tasks[task_id]
         if task.get("authRequired") and task_id not in self.private_urls:
             self.commit_task(dict(task, error=AUTH_REPASTE_ERROR))
             return
+        task = dict(task)
+        task.pop("cancelRequested", None)
         if self.commit_task(dict(task, status="queued", percent=0, error="", phase="")):
             self.schedule()
 

@@ -1,5 +1,6 @@
 # 当前 Luma Downloader · 微光下载器（2026-12-23）
 
+- 本地维护版更新了分片调度、重试、速率与取消清理。以受控目录重启后清掉被占用断点、保留成品、按序写入为验收条件。各站账号、直播、网盘内部调度和持续带宽未做全量实测。
 - **当前发布基线 v0.1.0（就绪待打 tag，公开仓）**：[GitHub 仓库](https://github.com/sonder123i/luma-downloader) · [首发说明](../release-notes/v0.1.0.md) · [R21 离线报告](../.tmp/candidate-20261223-r21/verify-pass/verify-report.json)
 - **安装与压缩**：R21 安全裁剪（ZIP `211,420,963` B / `3,526` 文件，较 R20 减 `24.6 MB / -10.4%`）；已接入 **Inno Setup 6**（`lzma2/max` 固实压缩、禁 `ultra64`、杀毒中文重试提示、`AppUserModelID`、保数据卸载），`windows-latest` CI 实编译与安装卸载哨兵全绿（`51276800029`）。
 - **自动更新与 R2 镜像**：ECDSA P-256 签名清单、验签 fail-closed、Range 安全续传（`.part`/`.part.json`、206/200 忽略 Range/416/资源变化/损坏拒绝安装、最多 4 次退避）与网络错误回退 GitHub 已实现；`release.yml` 增加可选 R2 镜像步骤（`continue-on-error`，仅上传已验签清单与核验安装包，基线清单不含未核验链接，缺凭据/用量异常/上传失败跳过并告警，标准存储、单对象 300 MiB/总量 1 GiB、预警与超限停传、有限重试、已有 3 个成功版本时新增版本写入前跳过并告警人工清理、已存在版本重试不误计、排除 smoke、禁止自动删除），详见 [R2 镜像发布与防护](R2-MIRROR.md)；凭据步骤隔离、R2 端点/桶/r2.dev 根地址硬校验、禁用重定向/代理、脱敏、只读 `--preflight` 与手动 smoke 工作流已补；离线回归 `test_r2_mirror` + `test_r2_smoke` + `test_updater_bridge` + `test_update_manifest` + `test_inno_setup` 65/65 PASS。

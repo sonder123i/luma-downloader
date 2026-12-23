@@ -185,10 +185,10 @@ class DownloadJob(QObject):
                                 limit_kib=self.web_limit_kib)
         elif operation == "download" and resume_id:
             self.request["resume_id"] = resume_id
-        if operation in ("download", "download_web_media") or gallery_media:
+        if operation in ("download", "download_web_media", "download_audio", "download_original_audio") or gallery_media:
             if self.rate_word:
                 self.request["rate_word"] = self.rate_word.name
-            if operation == "download":
+            if operation in ("download", "download_audio", "download_original_audio"):
                 self.request["connections"] = self.video_connections
         if context_url is not None:
             # An in-memory share context travels through the existing worker

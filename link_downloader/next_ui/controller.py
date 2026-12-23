@@ -392,7 +392,7 @@ def _default_param_options(engine_online: bool = False) -> dict[str, Any]:
 
 
 _TRANSFER_BOUNDS = {
-    "localConcurrency": (1, 4), "videoConnections": (1, 8), "webConnections": (1, 4),
+    "localConcurrency": (1, 4), "videoConnections": (1, 8), "webConnections": (1, 8),
     "localSpeedLimitKiB": (0, 1048576), "webSpeedLimitKiB": (0, 1048576),
 }
 
@@ -5191,7 +5191,7 @@ class RealStageController(QObject):
             ("engineMaxConcurrent", isinstance(cand["engineMaxConcurrent"], int) and not isinstance(cand["engineMaxConcurrent"], bool) and 1 <= cand["engineMaxConcurrent"] <= 20, "引擎并发必须在 1..20"),
             ("engineSpeedLimitKB", isinstance(cand["engineSpeedLimitKB"], int) and not isinstance(cand["engineSpeedLimitKB"], bool) and 0 <= cand["engineSpeedLimitKB"] <= 1048576, "引擎限速范围 0..1048576"),
             ("engineMaxAutoRetries", isinstance(cand["engineMaxAutoRetries"], int) and not isinstance(cand["engineMaxAutoRetries"], bool) and 0 <= cand["engineMaxAutoRetries"] <= 20, "自动重试必须在 0..20"),
-            ("webConnections", isinstance(cand["webConnections"], int) and not isinstance(cand["webConnections"], bool) and 1 <= cand["webConnections"] <= 4, "直链连接数必须在 1..4"),
+            ("webConnections", isinstance(cand["webConnections"], int) and not isinstance(cand["webConnections"], bool) and 1 <= cand["webConnections"] <= 8, "直链连接数必须在 1..8"),
             ("webSpeedLimitKiB", isinstance(cand["webSpeedLimitKiB"], int) and not isinstance(cand["webSpeedLimitKiB"], bool) and 0 <= cand["webSpeedLimitKiB"] <= 1048576, "直链限速范围 0..1048576"),
             ("liveSeconds", live_capture.valid(cand["liveSeconds"]), "直播时长必须为 1–360 分钟的整分钟"),
             ("proxyMode", cand["proxyMode"] == "system-readonly", "代理配置当前为系统只读"),

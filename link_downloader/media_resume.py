@@ -14,6 +14,18 @@ def fingerprint(url):
     return hashlib.sha256(url.encode("utf-8")).hexdigest()
 
 
+def unlink_checkpoints(paths):
+    """One locked file must not leave every other lane on disk."""
+    failure = None
+    for path in paths:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            failure = exc
+    if failure:
+        raise failure
+
+
 class Checkpoint:
     def __init__(self, folder, task_id, url):
         if not isinstance(task_id, str) or not re.fullmatch("[0-9a-f]{32}", task_id):
@@ -27,8 +39,7 @@ class Checkpoint:
         self.digest = hashlib.sha256()
 
     def clear(self):
-        for path in (self.meta, self.part, self.temp):
-            path.unlink(missing_ok=True)
+        unlink_checkpoints((self.meta, self.part, self.temp))
         self.offset = 0
         self.digest = hashlib.sha256()
 

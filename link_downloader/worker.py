@@ -285,12 +285,37 @@ class SingleVideoDL(YoutubeDL):
     def _http_file(self, name, info):
         for attempt in range(2):
             state = http_resume.FileState(self.dash_task[0], name, info)
-            state.fallback = bool(attempt)
+            state.fallback = False
             raw_cands = [u for u in (info.get("url_candidates") or ()) if isinstance(u, str) and u.startswith("https://")]
             if not raw_cands and isinstance(info.get("url"), str) and info["url"].startswith("https://"):
                 raw_cands = _bili_url_candidates(info["url"], []) if str(info.get("extractor_key") or "").lower() == "bilibili" else [info["url"]]
             state.candidates = tuple(dict.fromkeys([info.get("url"), *raw_cands])) if raw_cands else ()
             state.restore()
+            if state.point.offset and state.extractor.lower() == "bilibili":
+                from .media_resume import fingerprint
+                # Prefer the original verified endpoint on resume.
+                for candidate in state.candidates:
+                    if (isinstance(candidate, str) and candidate.startswith("https://")
+                            and fingerprint(http_resume.resource(candidate, state.extractor)) == state.point.target):
+                        info = dict(info, url=candidate)
+                        break
+            # Select a single primary before establishing the representation.
+            # Never change the source of a restored prefix, or probe under a cap.
+            if (not state.point.offset and not attempt and self.range_connections > 1
+                    and len(state.candidates) > 1 and state.extractor.lower() == "bilibili"
+                    and not (self.pacer and self.pacer.word.read())):
+                from yt_dlp.networking import Request
+                origin = http_resume.resource(info["url"], state.extractor)
+                urls = [u for u in state.candidates if isinstance(u, str)
+                        and http_resume.resource(u, state.extractor) == origin]
+                if len(urls) > 1:
+                    ranked = native_ranges.rank_candidate_urls(
+                        urls, Request(info["url"], headers=dict(info.get("http_headers") or {})),
+                        super().urlopen, probe_bytes=512 * 1024, timeout=2.5, strict=True)
+                    if ranked:
+                        info = dict(info, url=ranked[0])
+                        state.candidates = tuple(ranked[:4])
+                        state._candidates_ranked = True
             if state.point.offset:
                 send("progress", text="本地断点已校验，正在核对远端文件…", dash_ready=True)
 
@@ -346,6 +371,8 @@ class SingleVideoDL(YoutubeDL):
                     raise UserError("播放地址已过期，原作品或画质已变化，请重新解析。") from None
                 Path(str(name) + ".part").unlink(missing_ok=True)
                 return self._http_file(name, new_info)
+        if info.get("protocol") in ("http_dash_segments", "m3u8_native"):
+            self._window(self.params.get("concurrent_fragment_downloads", 1), "原生分段下载")
         if dash_resume.hls_candidate(info):
             prepared = self._hls_info(info)
             if prepared is None:
@@ -436,14 +463,14 @@ _RETRY_RE = re.compile(r"Retrying(?: fragments?(?: \d+)?)? \((\d+)/(\d+)\)")
 _FILE_ACCESS_WAITS = (0.3, 0.7, 1.5, 3.0, 5.0)
 
 
-def _retry_sleep(attempt):
+def _retry_sleep(n):
     """Exponential backoff capped at 10s so sleep/wake recovers without blocking pause."""
-    return min(10, 2 ** max(0, int(attempt)))
+    return min(10, 2 ** max(0, int(n)))
 
 
-def _file_access_sleep(attempt):
+def _file_access_sleep(n):
     """Backoff for Windows Defender / indexer / thumbnail WinError 32 rename locks."""
-    idx = max(0, min(int(attempt), len(_FILE_ACCESS_WAITS) - 1))
+    idx = max(0, min(int(n), len(_FILE_ACCESS_WAITS) - 1))
     return _FILE_ACCESS_WAITS[idx]
 
 
@@ -542,6 +569,7 @@ def progress_reporter():
     last_update = 0.0
     last_stream = None
     first_byte = 0
+    samples = []
 
     def report(data):
         nonlocal last_update, last_stream, first_byte
@@ -552,7 +580,8 @@ def progress_reporter():
             now = time.monotonic()
             count = data.get("downloaded_bytes")
             count = count if type(count) in (float, int) else 0
-            if stream != last_stream:
+            if stream != last_stream or (samples and count < samples[-1][1]):
+                samples.clear()
                 last_stream, first_byte, last_update = stream, count, 0.
             # The first 1 KiB read can include the time to fetch an entire
             # range. Let the writer catch up before projecting a finish time.
@@ -567,6 +596,17 @@ def progress_reporter():
             stats = metrics(data)
             total = stats.get("total_bytes", stats.get("total_bytes_estimate"))
             done = stats.get("downloaded_bytes")
+            if done is not None:
+                samples.append((now, done))
+                while len(samples) > 2 and samples[1][0] <= now - 4:
+                    samples.pop(0)
+                elapsed = now - samples[0][0]
+                if elapsed >= 1:
+                    speed = (done - samples[0][1]) / elapsed
+                    stats["speed"] = speed
+                    stats.pop("eta", None)
+                    if total and speed and total > done:
+                        stats["eta"] = int((total - done) / speed + .999)
             percent = int(min(99, done * 100 / total)) if total and done is not None else None
             info = data.get("info_dict", {})
             text = "正在下载音频…" if info.get("vcodec") == "none" else "正在下载视频…"
@@ -778,7 +818,7 @@ GALLERY_DOWNLOAD_OPERATIONS = frozenset({
 
 def run(request):
     mapping = request.get("rate_word")
-    if mapping and request["operation"] in ("download", "download_web_media", *GALLERY_DOWNLOAD_OPERATIONS):
+    if mapping and request["operation"] in ("download", "download_web_media", "download_audio", "download_original_audio", *GALLERY_DOWNLOAD_OPERATIONS):
         word = bandwidth.RateWord(mapping)
         try:
             return _run(dict(request, pacer=bandwidth.Pacer(word)))
@@ -1506,6 +1546,10 @@ def _run(request):
             if selected is not None:
                 audio_options["format"] = selected
         with SingleVideoDL(audio_options) as engine:
+            engine.pacer = request.get("pacer")
+            cap = request.get("connections", 1)
+            if type(cap) is int and 1 <= cap <= 8:
+                engine.params["concurrent_fragment_downloads"] = min(4, cap)
             bilibili_login.attach_session(engine, source_url)
             youtube_login.attach_session(engine, source_url)
             engine.extract_info(url, download=True)
@@ -1607,6 +1651,9 @@ def _run(request):
         cap = request.get("connections")
         from .media_ranges import MAX_CONNECTIONS as _MAX_RANGE_CONNS
         engine.range_connections = cap if type(cap) is int and 1 <= cap <= _MAX_RANGE_CONNS else 1
+        # Native fragmented media has its own executor. Keep its memory
+        # footprint bounded even when HTTP byte ranges allow eight readers.
+        engine.params["concurrent_fragment_downloads"] = min(4, engine.range_connections)
         engine.pacer = request.get("pacer")
         if (not request.get("channel_source") and not channels.code(url)
                 and url.startswith("https://")):

@@ -2311,12 +2311,15 @@ class DownloadQueueModel(_BaseListModel):
                 self._last_nonzero_speed[tk] = (now, raw_spd)
             if dl_b >= 0:
                 win = self._byte_windows.setdefault(tk, [])
+                if win and dl_b < win[-1][1]:
+                    win.clear()
+                    self._last_nonzero_speed.pop(tk, None)
                 if not win or dl_b != win[-1][1]:
                     win.append((now, dl_b))
                 # Keep points in the last 12s plus one anchor point before the
                 # cutoff so a bursty transfer (e.g. Baidu free-tier 3–6s sleeps)
                 # never collapses to len(win) == 1 and flashes 0 B/s.
-                cutoff = now - 12.0
+                cutoff = now - (12.0 if t.get("engine") == "pan" else 4.0)
                 recent = [p for p in win if p[0] >= cutoff]
                 older = [p for p in win if p[0] < cutoff]
                 if older and len(recent) < 2:
@@ -2334,7 +2337,7 @@ class DownloadQueueModel(_BaseListModel):
                         if raw_spd <= 0.0:
                             smoothed = rolling
                         elif dt >= 1.0:
-                            smoothed = 0.6 * rolling + 0.4 * raw_spd
+                            smoothed = 0.6 * rolling + 0.4 * raw_spd if t.get("engine") == "pan" else rolling
                     elif raw_spd <= 0.0 and age > 8.0:
                         smoothed = 0.0
                 elif raw_spd <= 0.0:

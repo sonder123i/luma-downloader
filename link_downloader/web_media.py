@@ -1003,7 +1003,7 @@ def _free_name(stage, filename):
 def _fetch_block(target, family, size, span, pacer=None):
     # Reuse the validated final target and public-address checks on every GET.
     # Redirects or a different representation require a fresh serial request.
-    for attempt in range(2):
+    for attempt in range(3):
         try:
             response = _request(target, accept=f"{family}*", resume=span)
             try:
@@ -1026,9 +1026,9 @@ def _fetch_block(target, family, size, span, pacer=None):
         except WebMediaError as error:
             if str(error) != PAGE_FAILED:
                 raise
-            if attempt:
+            if attempt >= 2:
                 raise SingleConnection() from None
-            time.sleep(0.25)
+            time.sleep((0.15, 0.4)[attempt])
 
 
 def _resilient_chunks(target, response, point, handle, family, progress):
@@ -1102,7 +1102,9 @@ def download_media(media_url, stage, progress=None, *, resume_id=None,
             # No new request may reuse bytes without Checkpoint.matches().
             if progress:
                 progress("播放地址已过期，正在重新读取公开分享…", None)
-            return _download_media(media_url, stage, progress, resume_id, 1, limit_kib, measured, pacer, engine_dir)
+            return _download_media(media_url, stage, progress, resume_id,
+                                   1 if limit_kib or (pacer and pacer.word.read()) else connections,
+                                   limit_kib, measured, pacer, engine_dir)
         except SingleConnection:
             # A new request verifies any prefix committed before fallback.
             if progress:
@@ -1145,6 +1147,8 @@ def _download_media(media_url, stage, progress, resume_id=None, connections=1, l
     label = f"正在下载{KIND_LABELS[kind]}…"
     last = 0.0
 
+    samples = []
+
     def report(percent):
         nonlocal last
         if progress is None:
@@ -1154,8 +1158,13 @@ def _download_media(media_url, stage, progress, resume_id=None, connections=1, l
             return
         last = now
         if measured is not None:
-            elapsed = now - started
-            measured(label, percent, total, length, (total - initial) / elapsed if elapsed >= .15 else None)
+            if not samples:
+                samples.append((started, initial))
+            samples.append((now, total))
+            while len(samples) > 2 and samples[1][0] <= now - 4:
+                samples.pop(0)
+            elapsed = now - samples[0][0]
+            measured(label, percent, total, length, (total - samples[0][1]) / elapsed if elapsed >= .15 else None)
         else:
             progress(label, percent)
 
@@ -1216,7 +1225,7 @@ def _download_media(media_url, stage, progress, resume_id=None, connections=1, l
                 label = f"正在续传{KIND_LABELS[kind]}…"
             base_label = label
             if parallel:
-                update_window(2)
+                update_window(min(4, connections))
             initial = total
             started = last = time.monotonic()
             if progress is not None:
@@ -1258,7 +1267,7 @@ def _download_media(media_url, stage, progress, resume_id=None, connections=1, l
                         total += len(chunk)
                         if durable:
                             checkpoint.digest.update(chunk)
-                            if not checkpoint.offset or total - checkpoint.offset >= 2 * 1024 * 1024:
+                            if not checkpoint.offset or total - checkpoint.offset >= (8 if length >= 64 * 1024**2 else 2) * 1024**2:
                                 checkpoint.save(handle)
                         report(min(99, int(total * 100 / length)) if length else None)
                 except (WebMediaError, SingleConnection):

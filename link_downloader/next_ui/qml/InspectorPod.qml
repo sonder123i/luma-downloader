@@ -546,7 +546,7 @@ Item {
                                 width: parent.width; spacing: 6
                                 Repeater {
                                     model: choices.rate ? [0, 512, 1024, 2048, 4096, 8192, 16384]
-                                         : (choices.param === "videoConnections" ? [1, 2, 4, 6, 8] : [1, 2, 3, 4])
+                                         : (choices.param === "videoConnections" || choices.param === "webConnections" ? [1, 2, 3, 4, 6, 8] : [1, 2, 3, 4])
                                     LinkButton {
                                         required property int modelData
                                         objectName: "transport-" + choices.param + "-" + modelData
@@ -576,7 +576,7 @@ Item {
                         Choices { caption: "单条直链限速"; param: "webSpeedLimitKiB"; rate: true }
                         Text {
                             width: parent.width; wrapMode: Text.Wrap
-                            text: "普通视频与直链共享总限速，改动即时生效。"
+                            text: "连接数用于新任务，原生 HLS/DASH 最多 4 路。普通视频、直链、原生音频与图集共享总限速。直播、外部剪辑及网盘独立运行。"
                                   + (p.webSpeedLimitKiB ? " 已启用单条直链限速，自动改为单连接。" : "")
                             color: tokens.textMuted; font.family: tokens.fontFamily
                             font.pixelSize: tokens.typeMicro; lineHeight: 1.3
