@@ -12,7 +12,7 @@
 
 ## 下载与安装
 
-- **GitHub Releases（公开发布后）**：[Releases 页面](https://github.com/sonder123i/luma-downloader/releases) 下载 `Luma-Setup.exe`（安装版）或 `LumaDownloader-0.1.0-win64-portable.zip`（便携版）。当前 `v0.1.0` 尚未推送 tag 公开发布，可先按下方「开发者构建」自行打包。
+- **GitHub Releases**：[Releases 页面](https://github.com/sonder123i/luma-downloader/releases) 下载 `Luma-Setup.exe`（安装版）或 `LumaDownloader-0.1.0-win64-portable.zip`（便携版），校验清单见 `SHA256SUMS.txt`。
 - **安装**：双击 `Luma-Setup.exe`，默认中文界面（可切换 English），按用户安装，无需管理员权限。默认目录为 `%LOCALAPPDATA%\Programs\LumaDownloader`（若检测到旧的 `LinkDesktop` 安装则沿用原目录）。
 - **卸载**：在 Windows「设置 → 应用 → 安装的应用」找到「Luma Downloader · 微光下载器」卸载，或运行安装目录下的 `Luma-Uninstall.exe`（也兼容 `Luma-Setup.exe --uninstall`）。默认保留 `%LOCALAPPDATA%\LinkDownloadDesktop` 下的设置、历史和已下载文件。
 - **SmartScreen 提示**：安装包未做代码签名，Windows 可能显示「未知发布者」，请核对来源与 `SHA256SUMS.txt` 后再运行。
@@ -30,7 +30,7 @@
 
 ## 主要限制与未验证项（诚实清单）
 
-- **未签名、未全量实机验证**：代码签名未配置；干净 Windows 11 交互安装、真实跨版本在线升级（`v0.1.0 → v0.1.1`）和国内直连 GitHub 大包下载速度尚未完整实测。
+- **未签名、未全量实机验证**：代码签名未配置；真实跨版本在线升级（`v0.1.0 → v0.1.1`）和国内直连 GitHub 大包下载速度尚未完整实测。
 - **账号与会员内容有限**：123 / 百度 / 夸克长期登录态矩阵、B 站大会员专属画质、部分需登录或 DRM 的视频不保证可用；PikPak 等仅部分支持。
 - **双界面与伴生端**：默认是微光 QML 工作台（`Luma.cmd` / `--next-ui`），经典五页界面（`Luma-Classic.cmd` / `--classic`）保留作兼容回退；`android/` 与 `extension/` 为独立演进的实验性伴生端。
 - 当前进度见 [docs/NEXT.md](docs/NEXT.md)，已知问题见 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)，发布说明见 [release-notes/v0.1.0.md](release-notes/v0.1.0.md)。
