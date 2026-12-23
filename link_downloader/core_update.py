@@ -371,8 +371,8 @@ def install_override(
 
     if not (active / "yt_dlp" / "__init__.py").is_file():
         return False
-    if not verify_dir(active):
-        _LOG.warning("在线更新内核未通过完整性校验，尝试回滚或回退到内置版本。")
+    if not verify_dir(active) or not smoke_test_dir(active):
+        _LOG.warning("在线更新内核未通过完整性或冒烟自检，尝试回滚或回退到内置版本。")
         if not rollback(data_dir):
             return False
 
@@ -409,11 +409,52 @@ def _validate_pypi_url(url: str) -> str:
     return parsed.geturl()
 
 
-def _default_fetch_json(url: str, timeout: int = _DEFAULT_TIMEOUT) -> dict[str, object]:
+def smoke_test_dir(folder: Path | str) -> bool:
+    """Lightweight offline sanity check before activating an override dir."""
+    root = Path(folder)
+    init_file = root / "yt_dlp" / "__init__.py"
+    ver_file = root / "yt_dlp" / "version.py"
+    if not init_file.is_file() or not ver_file.is_file():
+        return False
+    if not dir_version(root):
+        return False
+    try:
+        for path in (init_file, ver_file):
+            source = path.read_text(encoding="utf-8")
+            compile(source, str(path), "exec")
+    except (OSError, UnicodeError, SyntaxError, ValueError):
+        return False
+    return True
+
+
+def resolve_proxy_from_settings(store) -> str | None:
+    """Return ``""`` for direct, ``http(s)://...`` for manual, or ``None`` for system."""
+    if store is None:
+        return None
+    mode = str(store.get("proxy_mode") or "system").strip().lower()
+    if mode == "direct":
+        return ""
+    if mode == "manual":
+        raw = str(store.get("proxy_url") or "").strip()
+        if raw.lower().startswith(("http://", "https://")):
+            return raw
+    return None
+
+
+def _build_opener(proxy: str | None = None):
+    import urllib.request
+    if proxy == "":
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    if proxy and proxy.lower().startswith(("http://", "https://")):
+        return urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    return urllib.request.build_opener()
+
+
+def _default_fetch_json(url: str, timeout: int = _DEFAULT_TIMEOUT, proxy: str | None = None) -> dict[str, object]:
     import urllib.request
     safe_url = _validate_pypi_url(url)
     req = urllib.request.Request(safe_url, headers={"User-Agent": "LumaDownloader-CoreUpdater/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _build_opener(proxy).open(req, timeout=timeout) as resp:
         raw = resp.read(8 * 1024 * 1024)
     data = json.loads(raw.decode("utf-8"))
     if not isinstance(data, dict):
@@ -421,12 +462,12 @@ def _default_fetch_json(url: str, timeout: int = _DEFAULT_TIMEOUT) -> dict[str, 
     return data
 
 
-def _default_fetch_bytes(url: str, timeout: int = _DEFAULT_TIMEOUT) -> bytes:
+def _default_fetch_bytes(url: str, timeout: int = _DEFAULT_TIMEOUT, proxy: str | None = None) -> bytes:
     import urllib.request
     safe_url = _validate_pypi_url(url)
     req = urllib.request.Request(safe_url, headers={"User-Agent": "LumaDownloader-CoreUpdater/1.0"})
     buf = bytearray()
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _build_opener(proxy).open(req, timeout=timeout) as resp:
         while True:
             chunk = resp.read(65536)
             if not chunk:
@@ -486,11 +527,12 @@ def check_remote_update(
     current_version: str | None,
     *,
     channel: str = "stable",
+    proxy: str | None = None,
     fetch_json=None,
 ) -> dict[str, object]:
     """Check PyPI for a newer yt-dlp (+ optional yt-dlp-ejs) wheel on ``channel``."""
     ch = normalize_channel(channel)
-    loader = fetch_json or _default_fetch_json
+    loader = fetch_json or (lambda u: _default_fetch_json(u, proxy=proxy))
     try:
         main_payload = loader("https://pypi.org/pypi/yt-dlp/json")
         picked = select_wheel_from_payload(main_payload, channel=ch)
@@ -548,10 +590,11 @@ def download_and_stage(
     data_dir: Path | str,
     wheels: Sequence[tuple[str, str, str]],
     *,
+    proxy: str | None = None,
     fetch_bytes=None,
 ) -> dict[str, object]:
     """Download HTTPS wheels with SHA-256 verification and stage into ``core_update.next``."""
-    loader = fetch_bytes or _default_fetch_bytes
+    loader = fetch_bytes or (lambda u: _default_fetch_bytes(u, proxy=proxy))
     blobs: list[tuple[str, bytes, str]] = []
     for filename, url, expected_sha256 in wheels:
         safe_url = _validate_pypi_url(url)

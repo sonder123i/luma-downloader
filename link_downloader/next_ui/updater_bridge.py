@@ -67,15 +67,62 @@ def _parse_manifest_urls(primary: str | None, fallbacks: list[str] | tuple[str, 
     return tuple(dedup)
 
 
-def _default_fetch_json(url: str) -> dict[str, Any]:
+def _build_opener(proxy: str | None = None):
+    if proxy == "":
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    if proxy and proxy.lower().startswith(("http://", "https://")):
+        return urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    return urllib.request.build_opener()
+
+
+def _default_fetch_json(url: str, proxy: str | None = None) -> dict[str, Any]:
     public_network.validate_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": f"LumaDownloader/{VERSION}", "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with _build_opener(proxy).open(req, timeout=15) as resp:
         data = resp.read(512 * 1024)
     obj = json.loads(data.decode("utf-8"))
     if not isinstance(obj, dict):
         raise update_manifest.ManifestError("远端更新清单格式无效。")
     return obj
+
+
+_NOTE_GROUPS = ("新功能", "改进", "修复")
+
+
+def parse_release_notes(notes: str) -> list[dict[str, Any]]:
+    """Group markdown release notes into ``[{'title': '新功能', 'items': [...]}]``."""
+    lines = [line.rstrip() for line in (notes or "").replace("\r\n", "\n").split("\n")]
+    groups: list[dict[str, Any]] = []
+    plain: list[str] = []
+    cur: dict[str, Any] | None = None
+    for raw in lines:
+        line = raw.strip()
+        if not line:
+            continue
+        hm = re.match(r"^###\s*(.+?)\s*#*$", line)
+        if hm:
+            cur = {"title": hm.group(1).strip(), "items": []}
+            groups.append(cur)
+            continue
+        if re.match(r"^#{1,2}\s", line):
+            continue
+        bm = re.match(r"^(?:[-*+•]|\d+[.、])\s+(.*)$", line)
+        text = (bm.group(1) if bm else line).strip()
+        if not text:
+            continue
+        target = cur["items"] if cur is not None else plain
+        if bm or not target:
+            target.append(text)
+        else:
+            target[-1] += " " + text
+    groups = [g for g in groups if g["items"]]
+    if groups:
+        order = {t: i for i, t in enumerate(_NOTE_GROUPS)}
+        groups.sort(key=lambda g: order.get(g["title"], len(order)))
+        if plain:
+            groups.insert(0, {"title": "", "items": plain})
+        return groups
+    return [{"title": "", "items": plain}] if plain else []
 
 
 _PART_SUFFIX = ".part"
@@ -132,6 +179,44 @@ def _prune_old_downloads(download_dir: Path, *, keep: Path) -> int:
             removed += 1
         except OSError:
             pass
+    return removed
+
+
+def clean_stale_downloads(download_dir: Path, *, max_part_age_seconds: int = 86400) -> int:
+    """Startup cleanup: drop stale partial files and keep only the newest Setup EXE."""
+    base = Path(download_dir)
+    if not base.is_dir():
+        return 0
+    now = time.time()
+    removed = 0
+    exes: list[Path] = []
+    try:
+        entries = list(base.iterdir())
+    except OSError:
+        return 0
+    for entry in entries:
+        if not entry.is_file():
+            continue
+        name = entry.name
+        if not name.startswith("Luma-Setup-"):
+            continue
+        if name.endswith(".exe"):
+            exes.append(entry)
+        elif name.endswith(".exe.part") or name.endswith(".exe.part.json"):
+            try:
+                if now - entry.stat().st_mtime >= max_part_age_seconds:
+                    entry.unlink()
+                    removed += 1
+            except OSError:
+                pass
+    if len(exes) > 1:
+        exes.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        for stale in exes[1:]:
+            try:
+                stale.unlink()
+                removed += 1
+            except OSError:
+                pass
     return removed
 
 
@@ -473,6 +558,10 @@ class UpdaterBridge(QObject):
         launcher: Callable[[list[str]], Any] | None = None,
         browser_opener: Callable[[str], Any] | None = None,
         download_dir: Path | None = None,
+        active_task_count: Callable[[], int] | None = None,
+        proxy_getter: Callable[[], str | None] | None = None,
+        skip_version_getter: Callable[[], str] | None = None,
+        skip_version_setter: Callable[[str], Any] | None = None,
     ) -> None:
         super().__init__(parent)
         self._current_version = str(current_version or VERSION)
@@ -483,11 +572,15 @@ class UpdaterBridge(QObject):
         self._releases_url = (releases_url or DEFAULT_RELEASES_URL).strip()
         self._keys_path = keys_path
         self._expected_channel = expected_channel
-        self._fetcher = fetcher or _default_fetch_json
-        self._downloader = downloader or _default_download
+        self._fetcher = fetcher
+        self._downloader = downloader
         self._launcher = launcher or subprocess.Popen
         self._browser_opener = browser_opener or webbrowser.open
         self._download_dir = Path(download_dir) if download_dir is not None else Path(tempfile.gettempdir()) / "luma-updates"
+        self._active_task_count = active_task_count
+        self._proxy_getter = proxy_getter
+        self._skip_version_getter = skip_version_getter
+        self._skip_version_setter = skip_version_setter
 
         self._status = "idle"
         self._message = ""
@@ -495,6 +588,7 @@ class UpdaterBridge(QObject):
         self._selected_mirror = 0
         self._progress = 0
         self._downloaded_path: Path | None = None
+        self._confirm_install_pending = False
 
     @Property(str, notify=stateChanged)
     def status(self) -> str:
@@ -515,6 +609,32 @@ class UpdaterBridge(QObject):
     @Property(str, notify=stateChanged)
     def releaseNotes(self) -> str:
         return self._info.release_notes if self._info else ""
+
+    @Property("QVariantList", notify=stateChanged)
+    def notesSections(self) -> list[dict[str, Any]]:
+        return parse_release_notes(self._info.release_notes) if self._info else []
+
+    @Property(bool, notify=stateChanged)
+    def confirmInstallPending(self) -> bool:
+        return bool(self._confirm_install_pending)
+
+    @Slot()
+    def cancelInstallConfirm(self) -> None:
+        if self._confirm_install_pending:
+            self._confirm_install_pending = False
+            self._set_state(self._status, "已暂缓安装，已校验安装包已保留，下次点击可直接安装。")
+
+    @Slot(result=bool)
+    def skipCurrentUpdate(self) -> bool:
+        if not self._info:
+            return False
+        ver = self._info.version
+        if self._skip_version_setter is not None:
+            self._skip_version_setter(ver)
+        self._info = None
+        self._confirm_install_pending = False
+        self._set_state("idle", f"已跳过 v{ver}，有更新版本时会再提示。")
+        return True
 
     @Property(str, notify=stateChanged)
     def message(self) -> str:
@@ -585,9 +705,10 @@ class UpdaterBridge(QObject):
             return False
         self._set_state("checking", "正在检查更新…")
         last_exc: Exception | None = None
+        proxy = self._proxy_getter() if self._proxy_getter is not None else None
         for url in self._manifest_urls:
             try:
-                raw = self._fetcher(url)
+                raw = self._fetcher(url) if self._fetcher is not None else _default_fetch_json(url, proxy=proxy)
             except update_manifest.ManifestError as exc:
                 self._info = None
                 self._set_state("error", str(exc))
@@ -615,6 +736,12 @@ class UpdaterBridge(QObject):
             self._selected_mirror = 0
             self._downloaded_path = None
             self._progress = 0
+            self._confirm_install_pending = False
+            skipped = self._skip_version_getter() if self._skip_version_getter is not None else ""
+            if skipped and skipped == info.version:
+                self._info = None
+                self._set_state("up_to_date", f"已跳过 v{info.version}。")
+                return False
             self._set_state("available", f"发现新版本 v{info.version}，已通过签名校验。")
             return True
 
@@ -659,7 +786,12 @@ class UpdaterBridge(QObject):
             self._progress = 0
             self._set_state("downloading", f"正在从「{mirror.name}」下载 v{info.version}…")
             try:
-                self._downloader(mirror.url, target, info.size, self._on_progress)
+                if self._downloader is not None:
+                    self._downloader(mirror.url, target, info.size, self._on_progress)
+                else:
+                    proxy = self._proxy_getter() if self._proxy_getter is not None else None
+                    opener = _build_opener(proxy).open if proxy is not None else None
+                    _default_download(mirror.url, target, info.size, self._on_progress, opener=opener)
             except update_manifest.ManifestError as exc:
                 _remove_download_files(target)
                 self._downloaded_path = None
@@ -754,6 +886,20 @@ class UpdaterBridge(QObject):
         if not self.canInstall or self._downloaded_path is None:
             self._set_state("error", "请先完成更新包下载与校验。")
             return False
+        active = 0
+        if self._active_task_count is not None:
+            try:
+                active = max(0, int(self._active_task_count() or 0))
+            except Exception:
+                active = 0
+        if active > 0 and not self._confirm_install_pending:
+            self._confirm_install_pending = True
+            self._set_state(
+                "ready",
+                f"还有 {active} 个任务正在下载，再次点击「确认安装」将退出并安装更新（已校验安装包会保留，稍后安装无需重下）。",
+            )
+            return False
+        self._confirm_install_pending = False
         cmd = self._resolve_install_command(self._downloaded_path)
         if cmd is None:
             self._set_state("ready", "当前为源码或便携版目录，请手动运行已校验的安装包完成升级。")

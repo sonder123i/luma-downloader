@@ -191,6 +191,107 @@ class TestCoreUpdateRemote(unittest.TestCase):
             self.assertFalse(old_part.exists())
             self.assertFalse(old_meta.exists())
 
+    def test_smoke_proxy_notes_skip_and_install_confirm(self):
+        import os
+        import time
+        from link_downloader.next_ui import updater_bridge
+
+        # 1. Smoke test catches syntax errors safely.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg = root / "yt_dlp"
+            pkg.mkdir()
+            (pkg / "__init__.py").write_text("__version__ = '2026.12.25'\n", encoding="utf-8")
+            (pkg / "version.py").write_text("__version__ = '2026.12.25'\n", encoding="utf-8")
+            self.assertTrue(core_update.smoke_test_dir(root))
+            (pkg / "__init__.py").write_text("def broken(:\n", encoding="utf-8")
+            self.assertFalse(core_update.smoke_test_dir(root))
+
+        # 2. Proxy resolution helper.
+        class _FakeStore:
+            def __init__(self, d): self._d = d
+            def get(self, k): return self._d.get(k)
+        self.assertEqual(core_update.resolve_proxy_from_settings(_FakeStore({"proxy_mode": "direct"})), "")
+        self.assertEqual(
+            core_update.resolve_proxy_from_settings(_FakeStore({"proxy_mode": "manual", "proxy_url": "http://127.0.0.1:7890"})),
+            "http://127.0.0.1:7890",
+        )
+        self.assertIsNone(core_update.resolve_proxy_from_settings(_FakeStore({"proxy_mode": "system"})))
+        self.assertIsNone(core_update.resolve_proxy_from_settings(_FakeStore({"proxy_mode": "manual", "proxy_url": "socks5://127.0.0.1:1080"})))
+
+        # 3. Release notes grouping.
+        sections = updater_bridge.parse_release_notes(
+            "## 更新内容\n### 修复\n- 修了崩溃\n### 新功能\n- 加了设置中心\n### 改进\n- 速度更快"
+        )
+        self.assertEqual([s["title"] for s in sections], ["新功能", "改进", "修复"])
+        self.assertEqual(sections[0]["items"], ["加了设置中心"])
+
+        # 4. Startup stale download cleanup keeps recent .part and newest EXE.
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            now = time.time()
+            old_part = d / "Luma-Setup-0.1.0.exe.part"
+            fresh_part = d / "Luma-Setup-0.2.0.exe.part"
+            old_exe = d / "Luma-Setup-0.1.0.exe"
+            new_exe = d / "Luma-Setup-0.2.0.exe"
+            for f in (old_part, fresh_part, old_exe, new_exe):
+                f.write_bytes(b"data")
+            os.utime(old_part, (now - 90000, now - 90000))
+            os.utime(fresh_part, (now - 10, now - 10))
+            os.utime(old_exe, (now - 1000, now - 1000))
+            os.utime(new_exe, (now - 10, now - 10))
+            updater_bridge.clean_stale_downloads(d, max_part_age_seconds=86400)
+            self.assertFalse(old_part.exists())
+            self.assertTrue(fresh_part.exists())
+            self.assertFalse(old_exe.exists())
+            self.assertTrue(new_exe.exists())
+
+        # 5. Active-task confirmation before install + skip version.
+        launched = []
+        skipped_state = {"ver": ""}
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "Luma-Setup-0.2.0.exe"
+            exe.write_bytes(b"exe")
+            from link_downloader.update_manifest import UpdateInfo, UpdateMirror
+            info = UpdateInfo(
+                channel="stable",
+                key_id="k1",
+                version="0.2.0",
+                version_code=200,
+                size=3,
+                sha256="a" * 64,
+                source_sha="deadbeef",
+                published_at="2026-12-23",
+                release_notes="### 新功能\n- 体验优化",
+                force_update=False,
+                mirrors=(UpdateMirror(id="github", name="GitHub", url="https://github.com/sonder123i/luma-downloader/releases/download/v0.2.0/Luma-Setup-0.2.0.exe"),),
+            )
+            b = updater_bridge.UpdaterBridge(
+                active_task_count=lambda: 2,
+                launcher=lambda cmd: launched.append(cmd),
+                skip_version_getter=lambda: skipped_state["ver"],
+                skip_version_setter=lambda v: skipped_state.__setitem__("ver", v),
+            )
+            b._info = info
+            b._downloaded_path = exe
+            b._status = "ready"
+            # First click asks confirmation instead of launching.
+            self.assertFalse(b.installUpdate())
+            self.assertTrue(b.confirmInstallPending)
+            self.assertEqual(launched, [])
+            # Cancel clears pending confirmation cleanly.
+            b.cancelInstallConfirm()
+            self.assertFalse(b.confirmInstallPending)
+            # Re-confirm then second click proceeds (returns False in source dir, but clears pending).
+            self.assertFalse(b.installUpdate())
+            self.assertTrue(b.confirmInstallPending)
+            b.installUpdate()
+            self.assertFalse(b.confirmInstallPending)
+            # Skip current update records version.
+            b._info = info
+            self.assertTrue(b.skipCurrentUpdate())
+            self.assertEqual(skipped_state["ver"], "0.2.0")
+
 
 if __name__ == "__main__":
     unittest.main()

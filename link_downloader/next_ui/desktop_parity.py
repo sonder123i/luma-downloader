@@ -1731,11 +1731,12 @@ class DesktopController(QObject):
         def _worker() -> None:
             from .. import core_update
             try:
-                res = core_update.check_remote_update(current, channel=channel, fetch_json=fetch_json)
+                proxy = core_update.resolve_proxy_from_settings(self._store)
+                res = core_update.check_remote_update(current, channel=channel, proxy=proxy, fetch_json=fetch_json)
                 msg = str(res.get("message") or "")
                 wheels = res.get("wheels") or []
                 if res.get("ok") and res.get("available") and do_download and wheels:
-                    manifest = core_update.download_and_stage(base, wheels, fetch_bytes=fetch_bytes)
+                    manifest = core_update.download_and_stage(base, wheels, proxy=proxy, fetch_bytes=fetch_bytes)
                     staged_ver = str(manifest.get("version") or res.get("latest") or "")
                     msg = f"已下载校验新内核 {staged_ver}，重启软件后生效。"
             except Exception as exc:

@@ -620,7 +620,24 @@ class RealStageController(QObject):
         self._pan_qr_epoch = 0
         self._accounts = AccountCenter(self)
         self._accounts.visibilityChanged.connect(self._sync_modal)
-        self._updater = UpdaterBridge(self)
+        def _active_update_tasks() -> int:
+            try:
+                return int(sum(1 for t in self._video_tasks_live.values() if t.get("status") in ("running", "queued", "merging"))
+                           + sum(1 for t in self._pan_tasks_raw.values() if t.get("status") in ("running", "queued")))
+            except Exception:
+                return 0
+
+        def _update_proxy() -> str | None:
+            from .. import core_update
+            return core_update.resolve_proxy_from_settings(getattr(self, "_settings", None))
+
+        self._updater = UpdaterBridge(
+            self,
+            active_task_count=_active_update_tasks,
+            proxy_getter=_update_proxy,
+            skip_version_getter=lambda: str(self._settings.get("skip_app_version") or "") if getattr(self, "_settings", None) else "",
+            skip_version_setter=lambda v: self._settings.set("skip_app_version", v) if getattr(self, "_settings", None) else None,
+        )
         self._video_tasks_live: dict[str, dict[str, Any]] = {}
         self._pan_tasks_raw: dict[str, dict[str, Any]] = {}
         self._pan_recovery = PanRecoveryBridge(self)

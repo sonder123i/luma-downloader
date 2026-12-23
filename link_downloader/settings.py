@@ -53,6 +53,7 @@ DEFAULTS = {
     "core_update_channel": "stable",
     "core_check_on_start": True,
     "core_auto_download": False,
+    "skip_app_version": "",
     "gdrive_enabled": False,
     "gdrive_keep_local": True,
     "gdrive_folder": "LumaDownloads",
@@ -153,6 +154,8 @@ def _clean(key: str, value):
         return str(value or "").strip()[:240]
     if key == "core_update_channel":
         return value if value in ("stable", "nightly") else "stable"
+    if key == "skip_app_version":
+        return str(value or "").strip()[:40]
     if key == "gdrive_folder":
         return str(value or "").strip()[:120] or "LumaDownloads"
     if key == "gdrive_client_secret_path":

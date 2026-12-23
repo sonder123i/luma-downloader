@@ -1148,6 +1148,18 @@ Item {
                                             ? appUpdateCard.upd.message
                                             : "使用 ECDSA 签名清单与 SHA-256 校验，仅在点击时联网检查。"
                                         DesktopChip {
+                                            controlName: "skipAppUpdateBtn"
+                                            visible: Boolean(appUpdateCard.upd && appUpdateCard.upd.available && !appUpdateCard.upd.canInstall && appUpdateCard.upd.status !== "downloading")
+                                            label: "跳过此版"
+                                            onClicked: if (appUpdateCard.upd && typeof appUpdateCard.upd.skipCurrentUpdate === "function") appUpdateCard.upd.skipCurrentUpdate()
+                                        }
+                                        DesktopChip {
+                                            controlName: "cancelAppUpdateInstallBtn"
+                                            visible: Boolean(appUpdateCard.upd && appUpdateCard.upd.confirmInstallPending)
+                                            label: "稍后"
+                                            onClicked: if (appUpdateCard.upd && typeof appUpdateCard.upd.cancelInstallConfirm === "function") appUpdateCard.upd.cancelInstallConfirm()
+                                        }
+                                        DesktopChip {
                                             controlName: "openReleasesBtn"
                                             visible: Boolean(appUpdateCard.upd && (appUpdateCard.upd.status === "error" || (appUpdateCard.upd.message && appUpdateCard.upd.message.indexOf("尚未配置") >= 0)))
                                             label: "发布页"
@@ -1161,6 +1173,7 @@ Item {
                                                 if (!u) return "检查更新"
                                                 if (u.status === "checking") return "检查中…"
                                                 if (u.status === "downloading") return u.progress + "%"
+                                                if (u.confirmInstallPending) return "确认安装"
                                                 if (u.canInstall) return "安装重启"
                                                 if (u.status === "error" && u.available) return "重试下载"
                                                 if (u.available) return "下载更新"
@@ -1172,6 +1185,41 @@ Item {
                                                 if (u.canInstall) u.installUpdate()
                                                 else if (u.available) u.downloadUpdate()
                                                 else u.checkForUpdates()
+                                            }
+                                        }
+                                    }
+                                    Column {
+                                        visible: Boolean(appUpdateCard.upd && appUpdateCard.upd.notesSections && appUpdateCard.upd.notesSections.length > 0)
+                                        width: parent.width
+                                        spacing: 6
+                                        topPadding: 8
+                                        bottomPadding: 10
+                                        Repeater {
+                                            model: (appUpdateCard.upd && appUpdateCard.upd.notesSections) ? appUpdateCard.upd.notesSections : []
+                                            delegate: Column {
+                                                required property var modelData
+                                                width: parent ? parent.width : 0
+                                                spacing: 3
+                                                Text {
+                                                    visible: Boolean(modelData.title)
+                                                    text: modelData.title || ""
+                                                    color: tokens.textPrimary
+                                                    font.family: tokens.fontFamily
+                                                    font.pixelSize: tokens.typeMicro
+                                                    font.weight: Font.DemiBold
+                                                }
+                                                Repeater {
+                                                    model: modelData.items || []
+                                                    delegate: Text {
+                                                        required property string modelData
+                                                        width: parent ? parent.width : 0
+                                                        text: "· " + modelData
+                                                        wrapMode: Text.Wrap
+                                                        color: tokens.textSecondary
+                                                        font.family: tokens.fontFamily
+                                                        font.pixelSize: tokens.typeMicro
+                                                    }
+                                                }
                                             }
                                         }
                                     }

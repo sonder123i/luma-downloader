@@ -270,6 +270,10 @@ def _run_workbench(app, args, root, guard: SingleInstanceGuard | None = None):
     if args.quit_after_ms > 0:
         QTimer.singleShot(args.quit_after_ms, app.quit)
     elif desktop is not None and not tool_mode and not args.no_engine:
+        from .updater_bridge import clean_stale_downloads
+        upd = getattr(ctrl, "updater", None)
+        if upd is not None and hasattr(upd, "_download_dir"):
+            clean_stale_downloads(upd._download_dir)
         QTimer.singleShot(4000, desktop, desktop.maybeAutoCheckCoreUpdate)
 
     return app.exec()
