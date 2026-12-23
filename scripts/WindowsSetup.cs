@@ -222,32 +222,64 @@ class WindowsSetup {
         return (len > 0 && len < buf.Capacity) ? buf.ToString().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : full;
     }
 
+    static void ReadShortcut(string path, out string targetPath, out string workingDir, out string arguments) {
+        // WScript.Shell mangles non-ASCII .lnk filenames under non-CJK ANSI code pages
+        // (e.g. "Luma 经典界面.lnk" on en-US Windows returns empty fields). Read via an
+        // ASCII temporary copy in the same directory so upgrades work on every locale.
+        string probe = null;
+        string readPath = path;
+        if (HasNonAscii(Path.GetFileName(path))) {
+            probe = Path.Combine(Path.GetDirectoryName(path), "tmp-rd-" + Guid.NewGuid().ToString("N").Substring(0, 12) + ".lnk");
+            File.Copy(path, probe, true);
+            readPath = probe;
+        }
+        try {
+            dynamic link = Shortcut(readPath);
+            targetPath = (string)link.TargetPath;
+            workingDir = (string)link.WorkingDirectory;
+            arguments = (string)link.Arguments;
+        } finally {
+            if (probe != null) {
+                try { if (File.Exists(probe)) File.Delete(probe); } catch { }
+            }
+        }
+    }
+
+    static bool HasNonAscii(string text) {
+        if (String.IsNullOrEmpty(text)) return false;
+        for (int i = 0; i < text.Length; i++)
+            if (text[i] > 127) return true;
+        return false;
+    }
+
     static string CheckedTarget(string root, string shortcut) {
-        dynamic link = Shortcut(shortcut);
-        string dir = CanonicalPath((string)link.WorkingDirectory);
+        string rawTarget, rawDir, rawArgs;
+        ReadShortcut(shortcut, out rawTarget, out rawDir, out rawArgs);
+        string dir = CanonicalPath(rawDir);
         string expectedRoot = CanonicalPath(root);
-        string targetPath = CanonicalPath((string)link.TargetPath);
+        string targetPath = CanonicalPath(rawTarget);
         if (String.IsNullOrEmpty(dir) ||
             !String.Equals(Path.GetDirectoryName(dir), expectedRoot, StringComparison.OrdinalIgnoreCase) ||
             !String.Equals(targetPath, Path.Combine(dir, Entry), StringComparison.OrdinalIgnoreCase) ||
-            !AllowedArguments((string)link.Arguments))
-            throw new IOException("启动入口不属于此安装目录，已停止切换。");
+            !AllowedArguments(rawArgs))
+            throw new IOException("启动入口不属于此安装目录，已停止切换。(" + Path.GetFileName(shortcut) + ": dir='" + rawDir + "' root='" + expectedRoot + "' target='" + rawTarget + "' args='" + rawArgs + "')");
         return dir;
     }
 
     static bool MatchesTarget(string path, string root, string folder, string args) {
         if (!File.Exists(path)) return false;
         try {
-            dynamic link = Shortcut(path);
-            string dir = CanonicalPath((string)link.WorkingDirectory);
+            string rawTarget, rawDir, rawArgs;
+            ReadShortcut(path, out rawTarget, out rawDir, out rawArgs);
+            string dir = CanonicalPath(rawDir);
             string expectedRoot = CanonicalPath(root);
             string expectedFolder = CanonicalPath(folder);
-            string targetPath = CanonicalPath((string)link.TargetPath);
+            string targetPath = CanonicalPath(rawTarget);
             return !String.IsNullOrEmpty(dir) &&
                 String.Equals(dir, expectedFolder, StringComparison.OrdinalIgnoreCase) &&
                 String.Equals(Path.GetDirectoryName(dir), expectedRoot, StringComparison.OrdinalIgnoreCase) &&
                 String.Equals(targetPath, Path.Combine(dir, Entry), StringComparison.OrdinalIgnoreCase) &&
-                (string)link.Arguments == args;
+                rawArgs == args;
         } catch {
             return false;
         }
