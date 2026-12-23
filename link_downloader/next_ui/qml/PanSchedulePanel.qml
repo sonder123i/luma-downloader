@@ -10,11 +10,19 @@ Rectangle {
     readonly property string errorText: (stage && stage.paramsError) ? stage.paramsError : ""
     readonly property bool synced: editable && p.engineMaxConcurrent !== undefined
         && p.engineSpeedLimitKB !== undefined && p.engineMaxAutoRetries !== undefined
-    color: tokens.cardSurface
+    property bool expanded: false
+    readonly property string summaryText: {
+        const conc = p.engineMaxConcurrent !== undefined ? (p.engineMaxConcurrent + " 并发") : "—"
+        const spd = Number(p.engineSpeedLimitKB || 0) > 0 ? (p.engineSpeedLimitKB + " KB/s") : "不限速"
+        const rty = p.engineMaxAutoRetries !== undefined ? ("重试 " + p.engineMaxAutoRetries + " 次") : ""
+        return [conc, spd, rty].filter(Boolean).join(" · ")
+    }
+    color: expanded ? tokens.cardSurface : tokens.field
     border.width: 1
     border.color: tokens.borderHairline
-    radius: tokens.radiusContent
-    height: content.implicitHeight + 28
+    radius: expanded ? tokens.radiusContent : tokens.radiusControl
+    height: expanded ? (content.implicitHeight + 28) : 38
+    Behavior on height { enabled: !tokens.isSafe; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
     clip: true
 
     function applyValue(param, raw) {
@@ -35,8 +43,61 @@ Rectangle {
         applyValue(param, next)
     }
 
+    // Slim collapsed summary strip (38px, anchored quietly at bottom)
+    Item {
+        id: summaryBar
+        anchors.fill: parent
+        visible: !panel.expanded
+
+        Row {
+            anchors.left: parent.left; anchors.leftMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 10
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 6; height: 6; radius: 3
+                color: panel.editable ? tokens.stateVerified : tokens.textMuted
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "传输调度"
+                color: tokens.textSecondary
+                font.family: tokens.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: panel.summaryText
+                color: tokens.textMuted
+                font.family: tokens.fontFamily; font.pixelSize: 12
+                font.features: ({ "tnum": 1 })
+            }
+            Text {
+                objectName: "panScheduleHint"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !panel.editable || !!panel.errorText
+                text: panel.errorText ? panel.errorText : "· 服务离线"
+                color: panel.errorText ? tokens.stateError : tokens.textMuted
+                font.family: tokens.fontFamily; font.pixelSize: 11
+            }
+        }
+        Text {
+            anchors.right: parent.right; anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            text: "调整"
+            color: tokens.focusRing
+            font.family: tokens.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold
+        }
+        MouseArea {
+            objectName: "panScheduleToggle"
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: panel.expanded = true
+        }
+    }
+
     Column {
         id: content
+        visible: panel.expanded
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
@@ -44,35 +105,49 @@ Rectangle {
         anchors.rightMargin: 18
         spacing: 12
 
-        Row {
+        Item {
             width: parent.width
-            spacing: 10
-            Text {
+            height: 24
+            Row {
+                anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: "传输调度"
-                color: tokens.textPrimary
-                font.family: tokens.fontFamily
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
+                spacing: 10
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "传输调度"
+                    color: tokens.textPrimary
+                    font.family: tokens.fontFamily
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: panel.editable ? "改动即时生效" : "网盘服务离线，暂不可修改"
+                    color: tokens.textMuted
+                    font.family: tokens.fontFamily
+                    font.pixelSize: 12
+                }
+                Text {
+                    objectName: "panScheduleError"
+                    visible: !!panel.errorText
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: panel.errorText
+                    color: tokens.stateError
+                    font.family: tokens.fontFamily
+                    font.pixelSize: 12
+                }
             }
             Text {
-                objectName: "panScheduleHint"
+                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: panel.editable ? "改动即时生效" : "网盘服务离线，暂不可修改"
-                color: tokens.textMuted
-                font.family: tokens.fontFamily
-                font.pixelSize: 12
-            }
-            Text {
-                objectName: "panScheduleError"
-                visible: !!panel.errorText
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(0, parent.width - x)
-                elide: Text.ElideRight
-                text: panel.errorText
-                color: tokens.stateError
-                font.family: tokens.fontFamily
-                font.pixelSize: 12
+                text: "收起"
+                color: tokens.focusRing
+                font.family: tokens.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold
+                MouseArea {
+                    anchors.fill: parent; anchors.margins: -6
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: panel.expanded = false
+                }
             }
         }
 
