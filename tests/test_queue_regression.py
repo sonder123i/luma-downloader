@@ -238,6 +238,31 @@ class QueueTestCase(unittest.TestCase):
         self.assertFalse(point.exists())
         self.assertEqual(video.tasks[task]["status"], "cancelled")
 
+    def test_pause_then_remove_keeps_bytes_and_drops_retired_stage(self):
+        video = self.make_video_queue()
+        tid = self.enqueue_video(video)["id"]
+        video.start_next()
+        video.worker.dash_ready = True
+        video.worker.emit_cancelled_on_cancel = True
+        point = self.dir / f".link-dash-{tid}-video.part"
+        point.write_bytes(b"partial")
+        video.worker.progress.emit("dash", 45)
+        video.pause(tid)
+        self.assertEqual(video.tasks[tid]["status"], "paused")
+        self.assertNotIn("stage", video.tasks[tid])
+        self.assertTrue(video.remove_tasks([tid]))
+        self.assertEqual(point.read_bytes(), b"partial")
+
+    def test_pause_with_unpublished_product_still_blocks_removal(self):
+        video = self.make_video_queue()
+        tid = self.enqueue_video(video)["id"]
+        video.start_next()
+        video.worker.completed.emit({"kind": "error", "preserve_stage": True})
+        self.assertTrue(video.tasks[tid]["stageHold"])
+        self.assertFalse(video.remove_tasks([tid]))
+        video.cancel(tid)
+        self.assertIn("stage", video.tasks[tid])
+
     def test_web_and_video_run_independently_and_keep_lane_order(self):
         queue = self.make_video_queue()
         first = self.enqueue_video(queue)["id"]

@@ -1318,6 +1318,19 @@ class VideoQueue(QObject):
             task["status"] = "paused" if paused else "cancelled"
             if task["status"] == "paused":
                 task["phase"] = self.paused_label(task)
+                # The worker retires its stage before emitting cancelled. The
+                # resumable prefix lives beside it, not inside that directory.
+                # Never forget an inaccessible folder or a pending product.
+                binding = task.get("stage")
+                folder = queue_publish.save_directory(task)
+                if (folder is not None and queue_publish.valid_binding(binding)
+                        and not task.get("stageHold") and not task.get("pendingPublish")):
+                    try:
+                        (folder / binding["name"]).lstat()
+                    except FileNotFoundError:
+                        task.pop("stage", None)
+                    except OSError:
+                        pass
             else:
                 task.pop("dashReady", None)
                 task["checkpointCleanup"] = True
