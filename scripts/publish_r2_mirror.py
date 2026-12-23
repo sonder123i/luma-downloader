@@ -248,6 +248,8 @@ def _validate_config(config: R2Config) -> None:
         raise MirrorSkip(f"仅授权镜像到 {ALLOWED_BUCKET} 桶，已跳过 R2 镜像。")
     if not _PREFIX_RE.match(config.prefix):
         raise MirrorSkip("R2 专用前缀无效（只允许单段安全名称），已跳过 R2 镜像。")
+    if config.prefix == "smoke":
+        raise MirrorSkip("smoke 前缀保留给烟雾测试，发布镜像禁止使用，已跳过 R2 镜像。")
     try:
         base = urllib.parse.urlsplit(config.public_base_url)
         base_port = base.port
@@ -575,11 +577,17 @@ def _retry(
     raise last
 
 
+def _is_smoke_key(key: str) -> bool:
+    return key.startswith("smoke/")
+
+
 def _successful_versions(objects: Sequence[ObjectInfo], prefix: str) -> set[str]:
     keys = {obj.key for obj in objects}
     versions: set[str] = set()
     marker = prefix + "/"
     for obj in objects:
+        if _is_smoke_key(obj.key):
+            continue
         if not obj.key.startswith(marker):
             continue
         rest = obj.key[len(marker):]
@@ -603,6 +611,8 @@ def _inspect_objects(objects: Any, prefix: str) -> tuple[dict[str, ObjectInfo], 
     for obj in objects:
         if not isinstance(obj, ObjectInfo) or not isinstance(obj.key, str):
             raise MirrorSkip("R2 用量列表包含无效条目，已跳过镜像。")
+        if _is_smoke_key(obj.key) and prefix != "smoke":
+            continue
         if not obj.key.startswith(marker) or "/../" in obj.key or obj.key.endswith("/.."):
             raise MirrorSkip("R2 用量列表包含专用前缀之外或越界的对象，已跳过镜像。")
         if not isinstance(obj.size, int) or isinstance(obj.size, bool) or obj.size < 0:
@@ -772,15 +782,27 @@ def publish_mirror(
         existing, total_usage = _inspect_objects(objects, prefix)
         marker = prefix + "/"
 
-        versions = _successful_versions(objects, prefix)
-        versions.add(tag)
-        ordered = sorted(versions, key=_tag_sort_key, reverse=True)
-        retained = ordered[: config.retain_versions]
-        stale = ordered[config.retain_versions:]
-        if tag not in retained:
+        existing_versions = _successful_versions(objects, prefix)
+        tag_is_existing = tag in existing_versions
+        existing_ordered = sorted(existing_versions, key=_tag_sort_key, reverse=True)
+        retained = existing_ordered[: config.retain_versions]
+        stale = existing_ordered[config.retain_versions:]
+        if not tag_is_existing and len(existing_versions) >= config.retain_versions:
+            stale_hint = f"（旧版本：{', '.join(stale)}）" if stale else ""
             raise MirrorSkip(
-                f"当前版本 {tag} 不在最近 {config.retain_versions} 个成功版本内，已跳过镜像。"
+                f"专用前缀已有 {len(existing_versions)} 个成功版本，达到上限 {config.retain_versions}；"
+                f"在写入前跳过新增版本 {tag}{stale_hint}，请人工清理旧版本后再发布，脚本不会自动删除。"
             )
+        if tag_is_existing:
+            if tag not in retained:
+                raise MirrorSkip(
+                    f"当前版本 {tag} 不在最近 {config.retain_versions} 个成功版本内，已跳过镜像。"
+                )
+        else:
+            versions = existing_versions | {tag}
+            ordered = sorted(versions, key=_tag_sort_key, reverse=True)
+            retained = ordered[: config.retain_versions]
+            stale = ordered[config.retain_versions:]
         if stale:
             warnings.append(
                 f"专用前缀存在超出最近 {config.retain_versions} 个成功版本的旧版本 {', '.join(stale)}；"

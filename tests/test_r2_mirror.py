@@ -322,61 +322,124 @@ class R2MirrorTest(unittest.TestCase):
         self.assertTrue(result.published)
         self.assertIn("用量预警", " ".join(result.warnings))
 
-    def test_retention_keeps_latest_three_and_never_deletes(self):
-        initial = {}
-        for tag in ("v0.1.0", "v0.2.0", "v0.3.0", "v0.4.0"):
-            initial[f"releases/{tag}/Luma-Setup.exe"] = b"old-installer-" + tag.encode("ascii")
-            initial[f"releases/{tag}/stable.json"] = b"{}"
-        transport = FakeTransport(initial)
-        result = self.publish(transport, tag="v0.2.0")  # overwrite current tag different content test below
-        # v0.2.0 already exists with different content: refuse overwrite, never delete.
-        self.assertFalse(result.published)
-        self.assertIn("拒绝覆盖或删除", " ".join(result.warnings))
-        self.assertFalse(any(method == "PUT" for method, _key in transport.methods))
-        self.assertIn("releases/v0.2.0/Luma-Setup.exe", transport.objects)
+    def _version_artifact(self, version: str, payload: bytes):
+        folder = self.base / f"v{version}"
+        folder.mkdir(exist_ok=True)
+        artifact = folder / "Luma-Setup.exe"
+        artifact.write_bytes(payload)
+        manifest = _signed_manifest(self.key, "test-key", artifact, version=version, tag=f"v{version}")
+        manifest_path = self.base / f"stable-{version}.json"
+        manifest_bytes = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
+        manifest_path.write_bytes(manifest_bytes)
+        return artifact, manifest_path, manifest_bytes
 
-        # A fresh version becomes the newest successful version; stale versions are planned only.
-        new_dir = self.base / "v0.5.0"
-        new_dir.mkdir()
-        artifact = new_dir / "Luma-Setup.exe"
-        artifact.write_bytes(b"new-installer-v0.5.0")
-        manifest_path = self.base / "stable-0.5.0.json"
-        manifest = _signed_manifest(self.key, "test-key", artifact, version="0.5.0", tag="v0.5.0")
-        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    def _existing_versions(self, versions: dict[str, bytes]) -> dict[str, bytes]:
+        initial = {}
+        for version, payload in versions.items():
+            initial[f"releases/v{version}/Luma-Setup.exe"] = payload
+            initial[f"releases/v{version}/stable.json"] = b"{}"
+        return initial
+
+    def test_new_version_skipped_when_three_successful_versions_exist(self):
+        transport = FakeTransport(self._existing_versions({"0.1.0": b"a", "0.2.0": b"b", "0.3.0": b"c"}))
+        artifact, manifest_path, _mb = self._version_artifact("0.4.0", b"new-installer-v0.4.0")
+        result = self.publish(transport, artifact=artifact, manifest_path=manifest_path, tag="v0.4.0")
+        self.assertFalse(result.published)
+        self.assertEqual(result.status, "skipped")
+        joined = " ".join(result.warnings)
+        self.assertIn("已有 3 个成功版本", joined)
+        self.assertIn("在写入前跳过新增版本 v0.4.0", joined)
+        self.assertIn("人工清理", joined)
+        self.assertEqual(result.retained_versions, ["v0.3.0", "v0.2.0", "v0.1.0"])
+        self.assertEqual(result.stale_versions, [])
+        self.assertFalse(any(method == "PUT" for method, _key in transport.methods))
+        self.assertFalse(any(method == "DELETE" for method, _key in transport.methods))
+        self.assertNotIn("releases/v0.4.0/Luma-Setup.exe", transport.objects)
+
+    def test_new_version_skipped_when_more_than_three_accumulated(self):
+        transport = FakeTransport(self._existing_versions({
+            "0.1.0": b"a", "0.2.0": b"b", "0.3.0": b"c", "0.4.0": b"d",
+        }))
+        artifact, manifest_path, _mb = self._version_artifact("0.5.0", b"new-installer-v0.5.0")
+        result = self.publish(transport, artifact=artifact, manifest_path=manifest_path, tag="v0.5.0")
+        self.assertFalse(result.published)
+        joined = " ".join(result.warnings)
+        self.assertIn("已有 4 个成功版本", joined)
+        self.assertIn("在写入前跳过新增版本 v0.5.0", joined)
+        self.assertIn("旧版本：v0.1.0", joined)
+        self.assertEqual(result.stale_versions, ["v0.1.0"])
+        self.assertFalse(any(method == "PUT" for method, _key in transport.methods))
+        for tag in ("v0.1.0", "v0.2.0", "v0.3.0", "v0.4.0"):
+            self.assertIn(f"releases/{tag}/Luma-Setup.exe", transport.objects)
+        self.assertFalse(any(method == "DELETE" for method, _key in transport.methods))
+
+    def test_third_successful_version_still_uploads_and_no_delete(self):
+        transport = FakeTransport(self._existing_versions({"0.1.0": b"a", "0.2.0": b"b"}))
+        artifact, manifest_path, _mb = self._version_artifact("0.3.0", b"new-installer-v0.3.0")
+        result = self.publish(transport, artifact=artifact, manifest_path=manifest_path, tag="v0.3.0")
+        self.assertTrue(result.published)
+        self.assertEqual(result.retained_versions, ["v0.3.0", "v0.2.0", "v0.1.0"])
+        self.assertEqual(result.stale_versions, [])
+        self.assertEqual(transport.methods.count(("PUT", "releases/v0.3.0/Luma-Setup.exe")), 1)
+        self.assertFalse(any(method == "DELETE" for method, _key in transport.methods))
+
+    def test_existing_version_retry_is_not_counted_as_fourth(self):
+        payload = b"retry-installer-v0.3.0"
+        artifact, manifest_path, manifest_bytes = self._version_artifact("0.3.0", payload)
+        initial = self._existing_versions({"0.1.0": b"a", "0.2.0": b"b"})
+        initial["releases/v0.3.0/Luma-Setup.exe"] = payload
+        initial["releases/v0.3.0/stable.json"] = manifest_bytes
+        transport = FakeTransport(initial)
+        result = self.publish(transport, artifact=artifact, manifest_path=manifest_path, tag="v0.3.0")
+        self.assertTrue(result.published)
+        self.assertEqual(result.retained_versions, ["v0.3.0", "v0.2.0", "v0.1.0"])
+        self.assertEqual(result.stale_versions, [])
+        self.assertNotIn("已有 3 个成功版本", " ".join(result.warnings))
+        put_keys = [key for method, key in transport.methods if method == "PUT"]
+        self.assertEqual(put_keys, ["releases/stable.json"])
+        self.assertEqual(
+            result.uploaded_keys,
+            ["releases/v0.3.0/Luma-Setup.exe", "releases/v0.3.0/stable.json", "releases/stable.json"],
+        )
+
+    def test_existing_version_retry_allowed_when_bucket_already_over_limit(self):
+        payload = b"retry-installer-v0.4.0"
+        artifact, manifest_path, manifest_bytes = self._version_artifact("0.4.0", payload)
+        initial = self._existing_versions({"0.1.0": b"a", "0.2.0": b"b", "0.3.0": b"c"})
+        initial["releases/v0.4.0/Luma-Setup.exe"] = payload
+        initial["releases/v0.4.0/stable.json"] = manifest_bytes
+        transport = FakeTransport(initial)
+        result = self.publish(transport, artifact=artifact, manifest_path=manifest_path, tag="v0.4.0")
+        self.assertTrue(result.published)
+        self.assertEqual(result.retained_versions, ["v0.4.0", "v0.3.0", "v0.2.0"])
+        self.assertEqual(result.stale_versions, ["v0.1.0"])
+        self.assertIn("不执行实际删除", " ".join(result.warnings))
+        self.assertNotIn("在写入前跳过新增版本", " ".join(result.warnings))
+        self.assertFalse(any(method == "DELETE" for method, _key in transport.methods))
+
+    def test_smoke_objects_excluded_from_retention_and_usage(self):
+        initial = self._existing_versions({"0.1.0": b"a", "0.2.0": b"b"})
+        initial["smoke/run-1-1/Luma-Setup.exe"] = b"s" * 500
+        initial["smoke/run-1-1/stable.json"] = b"{}"
+        transport = FakeTransport(initial)
+        transport.list_override = [
+            r2.ObjectInfo(key=key, size=len(data), storage_class="STANDARD")
+            for key, (data, _meta, _storage) in sorted(transport.objects.items())
+        ]
+        artifact, manifest_path, _mb = self._version_artifact("0.3.0", b"new-installer-v0.3.0")
         result = self.publish(
             transport,
             artifact=artifact,
             manifest_path=manifest_path,
-            tag="v0.5.0",
-            config=_config(max_total_bytes=512 * 1024),
+            tag="v0.3.0",
+            config=_config(max_total_bytes=1024 * 1024),
         )
         self.assertTrue(result.published)
-        self.assertEqual(result.retained_versions, ["v0.5.0", "v0.4.0", "v0.3.0"])
-        self.assertEqual(result.stale_versions, ["v0.2.0", "v0.1.0"])
-        self.assertIn("不执行实际删除", " ".join(result.warnings))
-        for tag in ("v0.1.0", "v0.2.0"):
-            self.assertIn(f"releases/{tag}/Luma-Setup.exe", transport.objects)
-        self.assertFalse(any(method == "DELETE" for method, _key in transport.methods))
-
-        # Publishing an old version outside the newest three is skipped.
-        old_dir = self.base / "v0.0.1"
-        old_dir.mkdir()
-        old_artifact = old_dir / "Luma-Setup.exe"
-        old_artifact.write_bytes(b"ancient")
-        old_manifest_path = self.base / "stable-0.0.1.json"
-        old_manifest = _signed_manifest(self.key, "test-key", old_artifact, version="0.0.1", tag="v0.0.1")
-        old_manifest_path.write_text(json.dumps(old_manifest, ensure_ascii=False), encoding="utf-8")
-        transport2 = FakeTransport(initial)
-        result = self.publish(
-            transport2,
-            artifact=old_artifact,
-            manifest_path=old_manifest_path,
-            tag="v0.0.1",
-            config=_config(),
-        )
-        self.assertFalse(result.published)
-        self.assertIn("不在最近 3 个成功版本内", " ".join(result.warnings))
-        self.assertFalse(any(method == "PUT" for method, _key in transport2.methods))
+        self.assertEqual(result.retained_versions, ["v0.3.0", "v0.2.0", "v0.1.0"])
+        self.assertEqual(result.stale_versions, [])
+        self.assertEqual(r2._successful_versions(transport.list_override, "releases"), {"v0.1.0", "v0.2.0"})
+        self.assertNotIn("smoke/run-1-1/Luma-Setup.exe", result.uploaded_keys)
+        self.assertIn("smoke/run-1-1/Luma-Setup.exe", transport.objects)
 
     def test_upload_retry_is_bounded_with_backoff(self):
         installer_key = "releases/v0.2.0/Luma-Setup.exe"
@@ -433,6 +496,7 @@ class R2MirrorTest(unittest.TestCase):
     def test_invalid_config_or_prefix_is_rejected_before_network(self):
         for overrides, expected in (
             ({"prefix": "../other"}, "专用前缀无效"),
+            ({"prefix": "smoke"}, "保留给烟雾测试"),
             ({"endpoint": "http://account.example.r2.cloudflarestorage.com"}, "HTTPS"),
             ({"endpoint": "https://evil.example"}, "R2 S3 端点"),
             ({"endpoint": "https://account.r2.cloudflarestorage.com.evil.example"}, "R2 S3 端点"),
