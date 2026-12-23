@@ -1,0 +1,58 @@
+name: R2 Smoke Test (64 KiB)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r2-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: 64 KiB R2 smoke (upload + public verify)
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      PYTHONNOUSERSITE: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+
+    steps:
+      - name: Checkout (no persisted credentials)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install minimal smoke dependency
+        run: python -m pip install --disable-pip-version-check --no-input "pycryptodomex==3.24.2"
+
+      - name: Upload one 64 KiB synthetic smoke object under smoke/ only
+        env:
+          LUMA_MIRROR_BASE_URL: ${{ vars.LUMA_MIRROR_BASE_URL }}
+          LUMA_R2_ENDPOINT: ${{ vars.LUMA_R2_ENDPOINT }}
+          LUMA_R2_BUCKET: ${{ vars.LUMA_R2_BUCKET }}
+          LUMA_R2_ACCESS_KEY_ID: ${{ secrets.LUMA_R2_ACCESS_KEY_ID }}
+          LUMA_R2_SECRET_ACCESS_KEY: ${{ secrets.LUMA_R2_SECRET_ACCESS_KEY }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python scripts/r2_smoke_test.py upload --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --base-url "$LUMA_MIRROR_BASE_URL"
+
+      - name: Verify public r2.dev (full GET, Range 206 Content-Range, segmented SHA-256)
+        env:
+          LUMA_MIRROR_BASE_URL: ${{ vars.LUMA_MIRROR_BASE_URL }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python scripts/r2_smoke_test.py verify --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" --base-url "$LUMA_MIRROR_BASE_URL"
