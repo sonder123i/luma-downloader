@@ -2,6 +2,7 @@
 
 import json
 import re
+import stat
 from pathlib import Path
 from . import product_check, danmaku_ass, source_choice, bili_batch
 from uuid import uuid4
@@ -126,6 +127,33 @@ class VideoQueue(QObject):
         return ()
 
     @staticmethod
+    def _checkpoint_stamp(path):
+        # Checkpoint metadata can legitimately be 0 bytes after a crash, unlike
+        # published products, so match size >= 0 for task-owned checkpoints.
+        try:
+            if queue_publish._is_link(path):
+                return None
+            info = path.lstat()
+        except OSError:
+            return None
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        return {"dev": info.st_dev, "ino": info.st_ino,
+                "size": info.st_size, "mtimeNs": info.st_mtime_ns}
+
+    @staticmethod
+    def _same_checkpoint(path, stamp):
+        if not isinstance(stamp, dict):
+            return False
+        current = VideoQueue._checkpoint_stamp(path)
+        if current is None:
+            return False
+        try:
+            return all(int(str(stamp[key])) == current[key] for key in current)
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    @staticmethod
     def _old_checkpoints(task):
         # Only derive exact private names from the task ID. Never trust a
         # filename stored in JSON or remove a replacement with a new identity.
@@ -141,9 +169,7 @@ class VideoQueue(QObject):
             remaining = {}
             for path in VideoQueue._checkpoint_paths(task, folder):
                 stamp = files.get(path.name)
-                if not isinstance(stamp, dict) or not stamp.get("ino"):
-                    continue
-                if not queue_publish.matches_identity(path, stamp):
+                if not VideoQueue._same_checkpoint(path, stamp):
                     continue
                 try:
                     path.unlink(missing_ok=True)
@@ -153,8 +179,8 @@ class VideoQueue(QObject):
                 pending.append(dict(dir=str(folder), files=remaining))
         if pending:
             task["oldCheckpoints"] = pending
-            task["checkpointCleanup"] = True
-            task["error"] = "未能清理下载断点，请检查保存目录。"
+        else:
+            task.pop("oldCheckpoints", None)
 
     @staticmethod
     def clear_checkpoint(task):
@@ -344,7 +370,7 @@ class VideoQueue(QObject):
                     cancelled.pop("cancelRequested", None)
                     cancelled.pop("dashReady", None)
                     self.commit_task(cancelled)
-                if self.tasks[tid].get("checkpointCleanup") is True:
+                if self.tasks[tid].get("checkpointCleanup") is True or self.tasks[tid].get("oldCheckpoints"):
                     self._retry_cleanup(tid)
 
     def _retry_cleanup(self, tid, retries=2):
@@ -356,17 +382,22 @@ class VideoQueue(QObject):
         if task.get("cleanup"):
             self.recover_cleanup(tid)
             task = self.tasks.get(tid, {})
-        if task.get("status") not in ("completed", "skipped", "cancelled"):
-            return
-        if task.get("checkpointCleanup") is True:
+        # checkpointCleanup is only set when checkpoints must be discarded;
+        # never gate it on status, or a failed/paused task could never be removed.
+        # Old-directory checkpoints are retried alone so they never clear the
+        # current saveDir checkpoints of a paused/failed task.
+        if task.get("checkpointCleanup") is True or task.get("oldCheckpoints"):
             updated = dict(task)
             if updated.get("error") in ("未能清理视频分片断点，请检查保存目录。", "未能清理下载断点，请检查保存目录。"):
                 updated["error"] = ""
-            self.clear_checkpoint(updated)
+            if updated.get("checkpointCleanup") is True:
+                self.clear_checkpoint(updated)
+            else:
+                self._old_checkpoints(updated)
             if updated != task:
                 self.commit_task(updated)
             task = self.tasks.get(tid, {})
-        if retries and (task.get("checkpointCleanup") or task.get("cleanup")):
+        if retries and (task.get("checkpointCleanup") or task.get("oldCheckpoints") or task.get("cleanup")):
             QTimer.singleShot(1500, self, lambda: self._retry_cleanup(tid, retries - 1))
 
     def _cleanup_before_forget(self, keys):
@@ -1360,7 +1391,7 @@ class VideoQueue(QObject):
         elif not self.commit_task(task):
             self.tasks[task["id"]] = task
             self.changed.emit(self._signal_task(task))
-        if task.get("checkpointCleanup") or task.get("cleanup"):
+        if task.get("checkpointCleanup") or task.get("oldCheckpoints") or task.get("cleanup"):
             self._retry_cleanup(task_id)
         if not self.active:
             if self.closing:
@@ -1458,6 +1489,11 @@ class VideoQueue(QObject):
         if not self._cleanup_before_forget(keys):
             return False
         previous = self.tasks.copy()
+        previous_meta = self._meta_keys.copy()
+        records = [r for key in keys if (r := self._removal_record(previous[key]))]
+        if records:
+            old = self._meta_keys.get("removedPartials")
+            self._meta_keys["removedPartials"] = (old if isinstance(old, list) else []) + records
         for key in keys:
             del self.tasks[key]
         try:
@@ -1465,8 +1501,10 @@ class VideoQueue(QObject):
         except OSError as error:
             self.tasks.clear()
             self.tasks.update(previous)
+            self._meta_keys = previous_meta
             self.report_error(str(error))
             return False
+        self._drain_removals()
         if self.error:
             self.report_error("")
         for key in keys:
@@ -1480,7 +1518,7 @@ class VideoQueue(QObject):
 
     def _removal_record(self, task):
         """Snapshot only owned partials before the queue transaction."""
-        if task.get("status") not in {"paused", "failed", "cancelled"}:
+        if task.get("status") not in self.REMOVABLE_STATUSES:
             return None
         folder = Path(task.get("saveDir") or "")
         if not folder.is_absolute():
@@ -1488,7 +1526,7 @@ class VideoQueue(QObject):
         old = task.get("oldCheckpoints")
         records = list(old) if isinstance(old, list) else []
         stamps = {p.name: stamp for p in self._checkpoint_paths(task, folder)
-                  if (stamp := queue_publish.file_identity(p)) is not None}
+                  if (stamp := self._checkpoint_stamp(p)) is not None}
         if stamps:
             records.append(dict(dir=str(folder), files=stamps))
         entry = dict(id=task["id"], operation=task.get("operation", "download"))
@@ -1621,7 +1659,7 @@ class VideoQueue(QObject):
         previous = Path(task["saveDir"])
         if previous.is_absolute() and previous != folder:
             stamps = {p.name: stamp for p in self._checkpoint_paths(task, previous)
-                      if (stamp := queue_publish.file_identity(p)) is not None}
+                      if (stamp := self._checkpoint_stamp(p)) is not None}
             if stamps:
                 old = task.get("oldCheckpoints")
                 updated["oldCheckpoints"] = [*(old if isinstance(old, list) else []),

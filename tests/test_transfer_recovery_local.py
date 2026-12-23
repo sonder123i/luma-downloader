@@ -153,6 +153,63 @@ class TransferRecovery(unittest.TestCase):
             finally:
                 queue.shutdown()
 
+    def test_removal_cleans_completed_skipped_and_zero_byte_checkpoints(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            queue = VideoQueue(root)
+            tids = ["c" * 32, "d" * 32]
+            product = root / "finished.mp4"
+            product.write_bytes(b"keep product")
+            parts = []
+            for i, (tid, status) in enumerate(zip(tids, ("completed", "skipped"))):
+                lane = "video" if i == 0 else "audio"
+                part, meta, _ = dash_resume._paths(root, tid, lane)
+                part.write_bytes(b"leftover prefix")
+                meta.write_bytes(b"")  # 0-byte metadata written before a crash
+                parts.extend([part, meta])
+                queue.tasks[tid] = dict(id=tid, provider="video", url="https://example.org/x",
+                                        name="x", status=status, saveDir=str(root),
+                                        operation="download", filePath=str(product))
+            queue.save()
+            try:
+                self.assertTrue(queue.remove_completed(tids[0]))
+                self.assertTrue(queue.remove_tasks([tids[1]]))
+                self.assertFalse(any(p.exists() for p in parts))
+                self.assertEqual(product.read_bytes(), b"keep product")
+            finally:
+                queue.shutdown()
+
+    def test_failed_task_checkpoint_cleanup_flag_does_not_block_removal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            queue = VideoQueue(root)
+            tid = "e" * 32
+            queue.tasks[tid] = dict(id=tid, provider="video", url="https://example.org/x",
+                                    name="x", status="failed", saveDir=str(root),
+                                    operation="download_web_media", checkpointCleanup=True)
+            part = root / f".link-resume-{tid}.part"
+            part.write_bytes(b"prefix")
+            queue.save()
+            unlink = Path.unlink
+            locked_once = []
+
+            def locked(path, **kwargs):
+                if path == part and not locked_once:
+                    locked_once.append(True)
+                    raise PermissionError
+                return unlink(path, **kwargs)
+
+            try:
+                with patch.object(Path, "unlink", locked):
+                    self.assertFalse(queue.remove_tasks([tid]))
+                    self.assertIn(tid, queue.tasks)
+                # File is no longer locked: removal must retry cleanup despite failed status.
+                self.assertTrue(queue.remove_tasks([tid]))
+                self.assertNotIn(tid, queue.tasks)
+                self.assertFalse(part.exists())
+            finally:
+                queue.shutdown()
+
     def test_incompatible_trial_is_never_written(self):
         from types import SimpleNamespace
         from link_downloader import native_ranges, http_resume, media_resume

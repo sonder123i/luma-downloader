@@ -516,16 +516,17 @@ class QueueTestCase(unittest.TestCase):
         path.write_text(json.dumps(fixture, ensure_ascii=False), encoding="utf-8")
 
         video = self.make_video_queue()
-        for task_id in ("queued-1", "running-1", "cancelling-1"):
+        for task_id in ("queued-1", "running-1"):
             self.assertEqual(video.tasks[task_id]["status"], "paused")
             self.assertEqual(video.tasks[task_id]["percent"], 0)
             self.assertEqual(video.tasks[task_id]["phase"], "已暂停，可重新下载")
+        self.assertEqual(video.tasks["cancelling-1"]["status"], "cancelled")
         self.assertEqual(video.tasks["done-1"]["status"], "completed")
         persisted = json.loads(path.read_text(encoding="utf-8"))["tasks"]
         self.assertEqual(
             {task["id"]: task["status"] for task in persisted},
             {"queued-1": "paused", "running-1": "paused",
-             "cancelling-1": "paused", "done-1": "completed"},
+             "cancelling-1": "cancelled", "done-1": "completed"},
         )
 
         engine = self.make_pan_engine()
