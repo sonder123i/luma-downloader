@@ -1641,6 +1641,72 @@ class DesktopController(QObject):
     def aboutNotice(self) -> str:
         return str(ABOUT_NOTICE)
 
+    # ------------------------------------------------- unified extended prefs
+    @Property("QVariantMap", notify=stateChanged)
+    def prefs(self) -> dict[str, Any]:
+        return dict(self._store._values)
+
+    @Slot(str, result="QVariant")
+    def getPref(self, key: str) -> Any:
+        return self._store.get(str(key or ""))
+
+    @Slot(str, "QVariant", result=bool)
+    def setPref(self, key: str, value: Any) -> bool:
+        k = str(key or "").strip()
+        if not k:
+            return False
+        ok = self._persist(k, value)
+        self.stateChanged.emit()
+        return ok
+
+    @Property(str, notify=stateChanged)
+    def denoStatusText(self) -> str:
+        import shutil
+        if shutil.which("deno"):
+            return "已检测到系统 Deno 运行时，YouTube 解析可直接调用。"
+        if shutil.which("node"):
+            return "已检测到电脑上的 Node.js，无需另外下载 Deno。"
+        bundled = Path(__file__).resolve().parents[2] / ".tools" / "bin" / "deno.exe"
+        if bundled.is_file():
+            return "已检测到随包内置的 Deno 组件，YouTube 解析可直接使用。"
+        return "未检测到 Deno 或 Node.js；首次解析 YouTube 高清视频时可能需要此组件。"
+
+    @Slot(result=str)
+    def resetCoreToBuiltin(self) -> str:
+        try:
+            from .. import core_update
+            base = Path(str(getattr(self._ctrl, "_data_dir", "") or self._store.path.parent))
+            update_dir = base / "core_update"
+            if hasattr(core_update, "reset_update"):
+                core_update.reset_update(update_dir)
+            elif hasattr(core_update, "reset"):
+                core_update.reset(update_dir)
+            elif update_dir.exists():
+                import shutil
+                shutil.rmtree(update_dir, ignore_errors=True)
+            if hasattr(self._ctrl, "refreshRuntimeDiagnostics"):
+                self._ctrl.refreshRuntimeDiagnostics()
+            self.stateChanged.emit()
+            return "已恢复为内置解析内核，重启软件后生效。"
+        except Exception as exc:
+            return f"恢复内置内核失败：{type(exc).__name__}"
+
+    @Slot()
+    def openDataFolder(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        target = Path(str(getattr(self._ctrl, "_data_dir", "") or self._store.path.parent))
+        if target.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+
+    @Slot()
+    def reopenOnboarding(self) -> None:
+        self._onboarding_visible = True
+        try:
+            self.onboardingChanged.emit()
+        except Exception:
+            pass
+
 
 class RewardImageProvider(QQuickImageProvider):
     """Serves the locally bundled reward image to QML (empty when none)."""

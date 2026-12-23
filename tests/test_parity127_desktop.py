@@ -1022,24 +1022,38 @@ class TestClassicSettings(DesktopTestCase):
             QTest.mouseClick(h.win, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pt.toPoint())
             pump(0.1)
 
-        # Tray + notification toggles.
+        def select_tab(key: str):
+            name = f"settingsTab_{key}"
+            items = [i for i in walk(h.win.contentItem()) if i.objectName() == name and i.isVisible()]
+            self.assertTrue(items, f"tab not visible: {name}")
+            item = items[0]
+            pt = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+            self.assertTrue(0 < pt.x() < h.win.width() and 0 < pt.y() < h.win.height(),
+                            f"tab off-window: {name} {pt.x()} {pt.y()}")
+            QTest.mouseClick(h.win, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pt.toPoint())
+            pump(0.08)
+
+        # Tray + notification toggles live on general / notify tabs.
         self.assertEqual(h.store.get("minimize_to_tray"), True)
         click("desktopMinimizeToTray")
         self.assertEqual(h.store.get("minimize_to_tray"), False)
         click("desktopMinimizeToTray")
         self.assertEqual(h.store.get("minimize_to_tray"), True)
+        select_tab("notify")
         self.assertEqual(h.store.get("notify_on_complete"), True)
         click("desktopNotifyOnComplete")
         self.assertEqual(h.store.get("notify_on_complete"), False)
         click("desktopNotifyOnComplete")
-        # Single-video default output.
+        # Single-video default output lives on the download tab.
+        select_tab("download")
         click("desktopOutput_audio")
         self.assertEqual(h.store.get("video_default_output"), "audio")
         click("desktopOutput_cover")
         self.assertEqual(h.store.get("video_default_output"), "cover")
         click("desktopOutput_video")
         self.assertEqual(h.store.get("video_default_output"), "video")
-        # Theme: follow system is available and writes "system".
+        # Theme + hotkey live on the general tab.
+        select_tab("general")
         click("desktopTheme_night")
         self.assertEqual(h.store.get("theme"), "dark")
         click("desktopTheme_system")
@@ -1063,7 +1077,8 @@ class TestClassicSettings(DesktopTestCase):
         self.assertEqual(h.store.get("hotkey"), "Ctrl+Alt+M")
         err = [i for i in walk(h.win.contentItem()) if i.objectName() == "desktopHotkeyError"][0]
         self.assertTrue(err.isVisible())
-        # About/version block is visible inside the scroll content.
+        # About/version block lives on the about tab.
+        select_tab("about")
         from link_downloader.brand import VERSION as APP_VERSION
         about = [i for i in walk(h.win.contentItem()) if i.objectName() == "desktopAboutVersion"][0]
         self.assertIn(APP_VERSION, about.property("text"))
@@ -1079,6 +1094,47 @@ class TestClassicSettings(DesktopTestCase):
         self.assertEqual(store2.get("hotkey_enabled"), True)
         self.assertEqual(store2.get("notify_on_complete"), True)
         self.assertEqual(h.warnings, [])
+
+    def test_settings_center_prefs_and_core_helpers(self):
+        run = make_run("settings_center_prefs")
+        h = DesktopHarness(run, tray_available=True, hotkey_supported=True, hotkey_factory=FakeHotkey())
+        self.addCleanup(h.close)
+        # Persist new Settings Center keys through the bridge.
+        h.desktop.setPref("oled_pure_black", True)
+        h.desktop.setPref("font_scale", 110)
+        h.desktop.setPref("ui_font_family", "Microsoft YaHei UI")
+        h.desktop.setPref("proxy_mode", "manual")
+        h.desktop.setPref("proxy_url", "http://127.0.0.1:7890")
+        h.desktop.setPref("core_update_channel", "nightly")
+        h.desktop.setPref("danmaku_fps", "60")
+        h.desktop.setPref("danmaku_area", 75)
+        h.desktop.setPref("subtitle_lang", "en")
+        h.desktop.setPref("gdrive_enabled", False)
+        self.assertEqual(h.desktop.getPref("oled_pure_black"), True)
+        self.assertEqual(h.desktop.getPref("font_scale"), 110)
+        self.assertEqual(h.desktop.getPref("proxy_mode"), "manual")
+        self.assertEqual(h.desktop.getPref("core_update_channel"), "nightly")
+        # Round-trip from disk and verify cleaning.
+        store2 = SettingsStore(run / "data" / "settings.json")
+        self.assertEqual(store2.get("oled_pure_black"), True)
+        self.assertEqual(store2.get("font_scale"), 110)
+        self.assertEqual(store2.get("ui_font_family"), "Microsoft YaHei UI")
+        self.assertEqual(store2.get("proxy_mode"), "manual")
+        self.assertEqual(store2.get("proxy_url"), "http://127.0.0.1:7890")
+        self.assertEqual(store2.get("core_update_channel"), "nightly")
+        self.assertEqual(store2.get("danmaku_fps"), "60")
+        self.assertEqual(store2.get("danmaku_area"), 75)
+        self.assertEqual(store2.get("subtitle_lang"), "en")
+        # Invalid enum values fall back safely.
+        h.desktop.setPref("proxy_mode", "bogus")
+        self.assertEqual(h.store.get("proxy_mode"), "system")
+        h.desktop.setPref("font_scale", 999)
+        self.assertEqual(h.store.get("font_scale"), 100)
+        h.desktop.setPref("danmaku_fps", "999")
+        self.assertEqual(h.store.get("danmaku_fps"), "source")
+        # Runtime helpers return safely without touching host data.
+        self.assertTrue(bool(h.desktop.denoStatusText))
+        self.assertTrue(isinstance(h.desktop.resetCoreToBuiltin(), (bool, str)))
 
 
 class TestTheme(DesktopTestCase):

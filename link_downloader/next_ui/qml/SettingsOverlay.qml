@@ -6,95 +6,146 @@ Item {
     required property var tokens
     required property var stage
     property Item backdropSource: null
-    // Desktop lifecycle bridge (null in isolated QML harnesses without `desktop` context).
     property var desktopBridge: null
+    property string activeTab: "general"
+    property string coreMessage: ""
+
+    readonly property var d: settingsRoot.desktopBridge
+    readonly property var pf: (d && d.prefs) ? d.prefs : ({})
+    readonly property var navItems: [
+        { key: "general",  label: "常规",       glyph: "settings" },
+        { key: "fonts",    label: "字体",       glyph: "document" },
+        { key: "download", label: "下载",       glyph: "arrow" },
+        { key: "danmaku",  label: "字幕与弹幕", glyph: "options" },
+        { key: "notify",   label: "通知",       glyph: "check" },
+        { key: "network",  label: "网络与登录", glyph: "chain" },
+        { key: "core",     label: "解析内核",   glyph: "retry" },
+        { key: "cloud",    label: "云盘备份",   glyph: "cloud" },
+        { key: "help",     label: "新手帮助",   glyph: "more" },
+        { key: "about",    label: "关于",       glyph: "account" }
+    ]
+
+    function prefBool(key, fallback) {
+        if (pf && pf[key] !== undefined) return Boolean(pf[key])
+        return Boolean(fallback)
+    }
+    function prefVal(key, fallback) {
+        if (pf && pf[key] !== undefined && pf[key] !== null) return pf[key]
+        return fallback
+    }
+    function setPref(key, val) {
+        if (d && typeof d.setPref === "function") d.setPref(key, val)
+    }
+    function tabTitle() {
+        for (let i = 0; i < navItems.length; i++) {
+            if (navItems[i].key === activeTab) return navItems[i].label
+        }
+        return "设置"
+    }
 
     visible: stage.settingsOpen
     onVisibleChanged: {
         if (visible) {
+            coreMessage = ""
             if (typeof stage.refreshRuntimeDiagnostics === "function")
                 stage.refreshRuntimeDiagnostics()
             closeSettingsButton.forceActiveFocus()
         }
     }
     Keys.onEscapePressed: stage.closeSettings()
-    Keys.onPressed: function(event) {
-        if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab) return
-        const current = Window.window.activeFocusItem
-        const forward = event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier)
-        const next = current.nextItemInFocusChain(forward)
-        let node = next
-        while (node && node !== settingsRoot) node = node.parent
-        const target = node ? next : closeSettingsButton
-        target.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
-        if (target !== closeSettingsButton) {
-            const y = target.mapToItem(setCol, 0, 0).y
-            const bottom = y + target.height + 6
-            if (bottom > settingsScroll.contentY + settingsScroll.height)
-                settingsScroll.contentY = bottom - settingsScroll.height
-            else if (y < settingsScroll.contentY) settingsScroll.contentY = Math.max(0, y - 6)
-        }
-        event.accepted = true
-    }
     anchors.fill: parent
 
-    component DesktopToggle: Rectangle {
-        id: row
-        activeFocusOnTab: true
-        Accessible.name: label
-        Keys.onReturnPressed: row.toggled()
-        Keys.onSpacePressed: row.toggled()
-        Rectangle { anchors.fill: parent; color: "transparent"; radius: parent.radius; border.width: parent.activeFocus ? 2 : 0; border.color: settingsRoot.tokens.progress }
-        property string label: ""
+    // --------------------------------------------------------- reusable parts
+    component Hairline: Rectangle {
+        width: parent ? parent.width : 0
+        height: 1
+        color: settingsRoot.tokens.borderHairline
+    }
+
+    component SectionHeading: Text {
+        color: settingsRoot.tokens.textPrimary
+        font.family: settingsRoot.tokens.fontFamily
+        font.pixelSize: settingsRoot.tokens.typeMeta
+        font.weight: Font.DemiBold
+        topPadding: 14
+        bottomPadding: 4
+    }
+
+    component ToggleSwitch: Rectangle {
+        id: sw
         property bool checked: false
         property string controlName: ""
+        property string accessibleLabel: ""
         signal toggled()
-        width: parent ? parent.width : 0
-        height: 46
-        radius: settingsRoot.tokens.radiusContent
-        color: settingsRoot.tokens.cardSurface
-        border.width: 1
-        border.color: settingsRoot.tokens.borderHairline
-        Row {
-            anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            spacing: 12
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 52
-                elide: Text.ElideRight
-                text: row.label
-                color: settingsRoot.tokens.textPrimary
-                font.family: settingsRoot.tokens.fontFamily
-                font.pixelSize: settingsRoot.tokens.typeMeta
-            }
-            // Modern sliding toggle switch
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 40
-                height: 22
-                radius: 11
-                color: row.checked ? settingsRoot.tokens.focusRing : settingsRoot.tokens.softFill
-                border.width: settingsRoot.tokens.isContrast ? 1 : (row.checked ? 0 : 1)
-                border.color: row.checked ? settingsRoot.tokens.focusRing : settingsRoot.tokens.borderHairline
-                Behavior on color { enabled: !settingsRoot.tokens.isSafe; ColorAnimation { duration: 140 } }
-                Rectangle {
-                    y: 2
-                    x: row.checked ? parent.width - width - 2 : 2
-                    width: 18
-                    height: 18
-                    radius: 9
-                    color: "#FFFFFF"
-                    Behavior on x { enabled: !settingsRoot.tokens.isSafe; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                }
-            }
+        activeFocusOnTab: true
+        Accessible.name: accessibleLabel
+        Keys.onReturnPressed: sw.toggled()
+        Keys.onSpacePressed: sw.toggled()
+        width: 42; height: 24; radius: 12
+        color: sw.checked ? settingsRoot.tokens.focusRing : settingsRoot.tokens.softFill
+        border.width: settingsRoot.tokens.isContrast ? 1 : (sw.checked ? 0 : 1)
+        border.color: sw.checked ? settingsRoot.tokens.focusRing : settingsRoot.tokens.borderHairline
+        Behavior on color { enabled: !settingsRoot.tokens.isSafe; ColorAnimation { duration: 140 } }
+        Rectangle {
+            y: 3
+            x: sw.checked ? parent.width - width - 3 : 3
+            width: 18; height: 18; radius: 9
+            color: "#FFFFFF"
+            Behavior on x { enabled: !settingsRoot.tokens.isSafe; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
         }
         MouseArea {
-            objectName: row.controlName
+            objectName: sw.controlName
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: row.toggled()
+            onClicked: sw.toggled()
+        }
+    }
+
+    component SettingRow: Item {
+        id: srow
+        property string title: ""
+        property string hint: ""
+        property bool divider: true
+        default property alias control: ctrlSlot.data
+        width: parent ? parent.width : 0
+        height: Math.max(58, txtCol.implicitHeight + 22, ctrlSlot.implicitHeight + 22)
+
+        Column {
+            id: txtCol
+            anchors.left: parent.left
+            anchors.right: ctrlSlot.left
+            anchors.rightMargin: 18
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 3
+            Text {
+                width: parent.width
+                text: srow.title
+                color: settingsRoot.tokens.textPrimary
+                font.family: settingsRoot.tokens.fontFamily
+                font.pixelSize: settingsRoot.tokens.typeBody
+                font.weight: Font.DemiBold
+                wrapMode: Text.Wrap
+            }
+            Text {
+                visible: srow.hint.length > 0 && settingsRoot.prefBool("show_hints", true)
+                width: parent.width
+                text: srow.hint
+                color: settingsRoot.tokens.textMuted
+                font.family: settingsRoot.tokens.fontFamily
+                font.pixelSize: settingsRoot.tokens.typeMicro
+                wrapMode: Text.Wrap
+                lineHeight: 1.32
+            }
+        }
+        Row {
+            id: ctrlSlot
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+        }
+        Hairline {
+            visible: srow.divider
+            anchors.bottom: parent.bottom
         }
     }
 
@@ -104,26 +155,27 @@ Item {
         Accessible.name: label
         Keys.onReturnPressed: chip.clicked()
         Keys.onSpacePressed: chip.clicked()
-        Rectangle { anchors.fill: parent; color: "transparent"; radius: parent.radius; border.width: parent.activeFocus ? 2 : 0; border.color: settingsRoot.tokens.progress }
         property string label: ""
         property string controlName: ""
         property bool selected: false
+        property bool primaryStyle: false
         property bool fixedWidth: false
         signal clicked()
-        width: fixedWidth ? 64 : chipTxt.implicitWidth + 26
+        width: fixedWidth ? 76 : Math.max(62, chipTxt.implicitWidth + 24)
         height: 32
-        radius: 16
-        color: selected ? settingsRoot.tokens.focusRing : settingsRoot.tokens.cardSurface
-        border.width: 1
-        border.color: selected ? settingsRoot.tokens.focusRing : settingsRoot.tokens.borderHairline
+        radius: settingsRoot.tokens.radiusControl
+        color: (selected || primaryStyle) ? settingsRoot.tokens.focusRing : settingsRoot.tokens.softFill
+        border.width: activeFocus ? 2 : (settingsRoot.tokens.isContrast || !(selected || primaryStyle) ? 1 : 0)
+        border.color: activeFocus ? settingsRoot.tokens.progress : (selected || primaryStyle) ? settingsRoot.tokens.focusRing : settingsRoot.tokens.borderHairline
+        Behavior on color { enabled: !settingsRoot.tokens.isSafe; ColorAnimation { duration: 120 } }
         Text {
             id: chipTxt
             anchors.centerIn: parent
             text: chip.label
-            color: chip.selected ? settingsRoot.tokens.actionText : settingsRoot.tokens.textPrimary
+            color: (chip.selected || chip.primaryStyle) ? settingsRoot.tokens.actionText : settingsRoot.tokens.textPrimary
             font.family: settingsRoot.tokens.fontFamily
             font.pixelSize: settingsRoot.tokens.typeMicro
-            font.weight: Font.DemiBold
+            font.weight: (chip.selected || chip.primaryStyle) ? Font.DemiBold : Font.Normal
         }
         MouseArea {
             objectName: chip.controlName
@@ -133,6 +185,53 @@ Item {
         }
     }
 
+    component SegGroup: Rectangle {
+        id: seg
+        property var items: []
+        property var currentValue: ""
+        signal picked(var value)
+        height: 36
+        width: segRow.implicitWidth + 6
+        radius: settingsRoot.tokens.radiusControl + 1
+        color: settingsRoot.tokens.field
+        border.width: 1
+        border.color: settingsRoot.tokens.borderHairline
+        Row {
+            id: segRow
+            anchors.centerIn: parent
+            spacing: 2
+            Repeater {
+                model: seg.items
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property bool sel: String(seg.currentValue) === String(modelData.value)
+                    width: Math.max(52, sTxt.implicitWidth + 20)
+                    height: 30
+                    radius: settingsRoot.tokens.radiusControl - 2
+                    color: sel ? (settingsRoot.tokens.isContrast ? settingsRoot.tokens.focusRing : settingsRoot.tokens.cardSurface) : "transparent"
+                    border.width: sel && !settingsRoot.tokens.isContrast ? 1 : 0
+                    border.color: settingsRoot.tokens.borderHairline
+                    Text {
+                        id: sTxt
+                        anchors.centerIn: parent
+                        text: modelData.label
+                        color: sel ? (settingsRoot.tokens.isContrast ? settingsRoot.tokens.actionText : settingsRoot.tokens.textPrimary) : settingsRoot.tokens.textMuted
+                        font.family: settingsRoot.tokens.fontFamily
+                        font.pixelSize: settingsRoot.tokens.typeMicro
+                        font.weight: sel ? Font.DemiBold : Font.Normal
+                    }
+                    MouseArea {
+                        objectName: modelData.objectName || ""
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: seg.picked(modelData.value)
+                    }
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- backdrop
     Rectangle {
         anchors.fill: parent
         color: tokens.scrim
@@ -144,8 +243,8 @@ Item {
 
     GlassSurface {
         anchors.centerIn: parent
-        width: Math.min(680, parent.width - 40)
-        height: Math.min(540, parent.height - 40)
+        width: Math.min(860, parent.width - 40)
+        height: Math.min(612, parent.height - 40)
         tokens: settingsRoot.tokens
         backdropSource: settingsRoot.backdropSource
         panelRadius: tokens.radiusGlass
@@ -154,341 +253,905 @@ Item {
 
         MouseArea { anchors.fill: parent } // Prevent click-through close
 
-        Column {
-            anchors.fill: parent; anchors.margins: 22; spacing: 16
+        Row {
+            anchors.fill: parent
 
-            Row {
-                width: parent.width; height: 42
-                Text {
-                    width: parent.width - 70; anchors.verticalCenter: parent.verticalCenter
-                    text: "设置"
-                    color: tokens.textPrimary; font.family: tokens.fontFamily
-                    font.pixelSize: tokens.typeTitle + 1; font.weight: Font.Bold
-                }
-                LinkButton {
-                    id: closeSettingsButton
-                    objectName: "closeSettingsButton"
-                    anchors.verticalCenter: parent.verticalCenter
-                    paletteTokens: settingsRoot.tokens
-                    width: 68; height: 34; soft: true; size: 13; inset: 12
-                    text: "关闭"
-                    onClicked: stage.closeSettings()
-                }
-            }
-            Rectangle { width: parent.width; height: 1; color: tokens.borderHairline }
+            // ----------------------------------------------- Left nav sidebar
+            Rectangle {
+                width: 184
+                height: parent.height
+                color: tokens.isContrast ? tokens.stageBg1 : tokens.field
+                radius: tokens.radiusGlass
 
-            Flickable {
-                id: settingsScroll
-                objectName: "settingsScroll"
-                width: parent.width
-                height: parent.height - 76
-                contentWidth: width
-                contentHeight: setCol.implicitHeight + 10
-                clip: true
+                // Square off right corners to meet divider seamlessly
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: tokens.radiusGlass
+                    color: parent.color
+                }
 
                 Column {
-                    id: setCol
-                    width: parent.width
-                    spacing: 16
+                    anchors.fill: parent
+                    anchors.topMargin: 22
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    spacing: 3
 
-                    SubscriptionPanel {
-                        width: parent.width
-                        tokens: settingsRoot.tokens
-                        service: settingsRoot.stage.subscriptions || null
+                    Text {
+                        text: "设置"
+                        color: tokens.textPrimary
+                        font.family: tokens.fontFamily
+                        font.pixelSize: tokens.typeTitle + 2
+                        font.weight: Font.Bold
+                        leftPadding: 10
+                        bottomPadding: 12
                     }
 
-                    // 1. Theme Tier Switcher (calm segmented control)
-                    Column {
-                        width: parent.width; spacing: 8
-                        Text {
-                            text: "外观"
-                            color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
-                        }
-                        Rectangle {
-                            width: parent.width; height: 42; radius: tokens.radiusControl + 2
-                            color: tokens.field; border.width: 1; border.color: tokens.borderHairline
+                    Repeater {
+                        model: settingsRoot.navItems
+                        delegate: Rectangle {
+                            required property var modelData
+                            readonly property bool active: settingsRoot.activeTab === modelData.key
+                            width: parent.width
+                            height: 38
+                            radius: tokens.radiusControl
+                            color: active ? tokens.softFill : navHit.containsMouse ? tokens.hoverFill : "transparent"
+                            Behavior on color { enabled: !tokens.isSafe; ColorAnimation { duration: 110 } }
                             Row {
-                                id: themeRow
-                                anchors.fill: parent; anchors.margins: 3; spacing: 3
-                                Repeater {
-                                    id: themeRepeater
-                                    model: settingsRoot.desktopBridge
+                                anchors.fill: parent
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 10
+                                spacing: 10
+                                LinkGlyph {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 16
+                                    name: modelData.glyph
+                                    ink: active ? tokens.textPrimary : tokens.textMuted
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: modelData.label
+                                    color: active ? tokens.textPrimary : tokens.textSecondary
+                                    font.family: tokens.fontFamily
+                                    font.pixelSize: tokens.typeMeta
+                                    font.weight: active ? Font.DemiBold : Font.Normal
+                                }
+                            }
+                            MouseArea {
+                                id: navHit
+                                objectName: "settingsTab_" + modelData.key
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    settingsRoot.activeTab = modelData.key
+                                    settingsScroll.contentY = 0
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Vertical divider
+            Rectangle {
+                width: 1
+                height: parent.height
+                color: tokens.borderHairline
+            }
+
+            // --------------------------------------------- Right content pane
+            Rectangle {
+                width: parent.width - 185
+                height: parent.height
+                color: tokens.cardSurface
+                radius: tokens.radiusGlass
+                // Square off left corners to meet vertical divider cleanly
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: tokens.radiusGlass
+                    color: parent.color
+                }
+
+                // Sticky pane header
+                Item {
+                    id: paneHeader
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 60
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 28
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: settingsRoot.tabTitle()
+                        color: tokens.textPrimary
+                        font.family: tokens.fontFamily
+                        font.pixelSize: tokens.typeTitle
+                        font.weight: Font.Bold
+                    }
+                    LinkButton {
+                        id: closeSettingsButton
+                        objectName: "closeSettingsButton"
+                        anchors.right: parent.right
+                        anchors.rightMargin: 18
+                        anchors.verticalCenter: parent.verticalCenter
+                        paletteTokens: settingsRoot.tokens
+                        width: 68; height: 34; soft: true; size: 13; inset: 12
+                        text: "关闭"
+                        onClicked: stage.closeSettings()
+                    }
+                    Hairline {
+                        anchors.bottom: parent.bottom
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                    }
+                }
+
+                Flickable {
+                    id: settingsScroll
+                    objectName: "settingsScroll"
+                    anchors.top: paneHeader.bottom
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    contentWidth: width
+                    contentHeight: Math.max(height, activeCol.implicitHeight + 48)
+                    clip: true
+
+                    Column {
+                        id: activeCol
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: 28
+                        anchors.rightMargin: 28
+                        anchors.top: parent.top
+                        anchors.topMargin: 10
+                        spacing: 0
+
+                        // ==================================== 1. 常规
+                        Column {
+                            visible: settingsRoot.activeTab === "general"
+                            width: parent.width
+
+                            SettingRow {
+                                title: "外观"
+                                hint: "跟随 Windows 系统深浅色，或手动固定主题。"
+                                SegGroup {
+                                    currentValue: {
+                                        const sysPref = settingsRoot.d ? settingsRoot.d.themePreference === "system" : false
+                                        if (stage.themeTier === "contrast") return "contrast"
+                                        if (sysPref) return "system"
+                                        return stage.themeTier
+                                    }
+                                    items: settingsRoot.d
                                         ? [
-                                            { key: "system", label: "跟随系统" },
-                                            { key: "night", label: "深色" },
-                                            { key: "day", label: "浅色" },
-                                            { key: "contrast", label: "高对比" }
+                                            { value: "system", label: "跟随系统", objectName: "desktopTheme_system" },
+                                            { value: "night", label: "深色", objectName: "desktopTheme_night" },
+                                            { value: "day", label: "浅色", objectName: "desktopTheme_day" },
+                                            { value: "contrast", label: "高对比", objectName: "desktopTheme_contrast" }
                                           ]
                                         : [
-                                            { key: "night", label: "深色" },
-                                            { key: "day", label: "浅色" },
-                                            { key: "contrast", label: "高对比" }
+                                            { value: "night", label: "深色", objectName: "desktopTheme_night" },
+                                            { value: "day", label: "浅色", objectName: "desktopTheme_day" },
+                                            { value: "contrast", label: "高对比", objectName: "desktopTheme_contrast" }
                                           ]
-                                    delegate: Rectangle {
-                                        required property var modelData
-                                        readonly property bool systemPref: settingsRoot.desktopBridge
-                                            ? settingsRoot.desktopBridge.themePreference === "system" : false
-                                        readonly property bool sel: modelData.key === "system"
-                                            ? (systemPref && stage.themeTier !== "contrast")
-                                            : (stage.themeTier === modelData.key
-                                               && !(systemPref && modelData.key !== "contrast"))
-                                        width: (parent.width - 3 * (themeRepeater.count - 1)) / themeRepeater.count
-                                        height: parent.height; radius: tokens.radiusControl - 1
-                                        color: sel ? (tokens.isContrast ? tokens.focusRing : tokens.cardSurface) : "transparent"
-                                        activeFocusOnTab: true
-                                        Accessible.name: modelData.label + (sel ? "，当前" : "")
-                                        Accessible.role: Accessible.Button
-                                        Keys.onReturnPressed: themeHit.choose()
-                                        Keys.onSpacePressed: themeHit.choose()
-                                        border.width: activeFocus ? 2 : (sel && !tokens.isContrast ? 1 : 0)
-                                        border.color: activeFocus ? tokens.focusRing : tokens.borderHairline
-                                        Behavior on color { enabled: !tokens.isSafe; ColorAnimation { duration: 120 } }
-                                        Text {
-                                            anchors.centerIn: parent; text: modelData.label
-                                            color: sel ? (tokens.isContrast ? tokens.actionText : tokens.textPrimary) : tokens.textMuted
-                                            font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
-                                            font.weight: sel ? Font.DemiBold : Font.Normal
-                                        }
-                                        MouseArea {
-                                            id: themeHit
-                                            objectName: "desktopTheme_" + modelData.key
-                                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                            onClicked: choose()
-                                            function choose() {
-                                                if (modelData.key === "system") {
-                                                    if (settingsRoot.desktopBridge) settingsRoot.desktopBridge.setThemePreference("system")
-                                                } else {
-                                                    stage.setThemeTier(modelData.key)
-                                                }
-                                            }
+                                    onPicked: function(val) {
+                                        if (val === "system") {
+                                            if (settingsRoot.d) settingsRoot.d.setThemePreference("system")
+                                        } else {
+                                            stage.setThemeTier(val)
                                         }
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    // 2. Render Tier Switcher (calm segmented control + plain description)
-                    Column {
-                        width: parent.width; spacing: 8
-                        Row {
-                            width: parent.width; spacing: 8
-                            Text {
-                                text: "界面动效"
-                                color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
+                            SettingRow {
+                                visible: !!settingsRoot.d
+                                title: "深色时使用纯黑背景"
+                                hint: "适合 OLED 屏幕，降低夜晚视觉亮度。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("oled_pure_black", false)
+                                    accessibleLabel: "深色时使用纯黑背景"
+                                    onToggled: settingsRoot.setPref("oled_pure_black", !settingsRoot.prefBool("oled_pure_black", false))
+                                }
                             }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: stage.renderTier === "full" ? "过渡流畅" : stage.renderTier === "balanced" ? "兼顾流畅与省电" : "关闭复杂动画"
-                                color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                            }
-                        }
-                        Rectangle {
-                            width: parent.width; height: 42; radius: tokens.radiusControl + 2
-                            color: tokens.field; border.width: 1; border.color: tokens.borderHairline
-                            Row {
-                                anchors.fill: parent; anchors.margins: 3; spacing: 3
-                                Repeater {
-                                    model: [
-                                        { key: "full", label: "流畅" },
-                                        { key: "balanced", label: "均衡" },
-                                        { key: "safe", label: "精简" }
+
+                            SettingRow {
+                                title: "界面动效"
+                                hint: stage.renderTier === "full" ? "启用完整过渡动画。" : stage.renderTier === "balanced" ? "兼顾流畅感与省电。" : "关闭复杂动画，响应最干脆。"
+                                SegGroup {
+                                    currentValue: stage.renderTier
+                                    items: [
+                                        { value: "full", label: "流畅" },
+                                        { value: "balanced", label: "均衡" },
+                                        { value: "safe", label: "精简" }
                                     ]
-                                    delegate: Rectangle {
-                                        required property var modelData
-                                        readonly property bool sel: stage.renderTier === modelData.key
-                                        width: (parent.width - 6) / 3; height: parent.height; radius: tokens.radiusControl - 1
-                                        color: sel ? (tokens.isContrast ? tokens.focusRing : tokens.cardSurface) : "transparent"
-                                        activeFocusOnTab: true
-                                        Accessible.name: modelData.label + (sel ? "，当前" : "")
-                                        Accessible.role: Accessible.Button
-                                        Keys.onReturnPressed: stage.setRenderTier(modelData.key)
-                                        Keys.onSpacePressed: stage.setRenderTier(modelData.key)
-                                        border.width: activeFocus ? 2 : (sel && !tokens.isContrast ? 1 : 0)
-                                        border.color: activeFocus ? tokens.focusRing : tokens.borderHairline
-                                        Behavior on color { enabled: !tokens.isSafe; ColorAnimation { duration: 120 } }
-                                        Text {
-                                            anchors.centerIn: parent; text: modelData.label
-                                            color: sel ? (tokens.isContrast ? tokens.actionText : tokens.textPrimary) : tokens.textMuted
-                                            font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
-                                            font.weight: sel ? Font.DemiBold : Font.Normal
-                                        }
-                                        MouseArea {
-                                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                            onClicked: stage.setRenderTier(modelData.key)
-                                        }
-                                    }
+                                    onPicked: function(val) { stage.setRenderTier(val) }
                                 }
                             }
-                        }
-                    }
 
-                    // 3. Real Runtime Status & Engine Control
-                    Column {
-                        width: parent.width; spacing: 8
-                        Text {
-                            text: "服务与状态"
-                            color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
-                        }
-                        Rectangle {
-                            width: parent.width; height: engRow.implicitHeight + 24
-                            radius: tokens.radiusContent; color: tokens.cardSurface; border.width: 1; border.color: tokens.borderHairline
+                            SettingRow {
+                                visible: !!settingsRoot.d
+                                title: "显示功能说明"
+                                hint: "在每个设置项下方显示简短中文说明，帮助快速理解用途。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("show_hints", true)
+                                    accessibleLabel: "显示功能说明"
+                                    onToggled: settingsRoot.setPref("show_hints", !settingsRoot.prefBool("show_hints", true))
+                                }
+                            }
+
+                            SettingRow {
+                                title: "自动识别剪贴板链接"
+                                hint: "复制视频或网盘链接后温和提示导入。"
+                                ToggleSwitch {
+                                    checked: stage.clipboardWatch
+                                    accessibleLabel: "自动识别剪贴板链接"
+                                    onToggled: stage.setClipboardWatch(!stage.clipboardWatch)
+                                }
+                            }
+
+                            SettingRow {
+                                visible: !!settingsRoot.d
+                                title: "关闭窗口时最小化到系统托盘"
+                                hint: !settingsRoot.d ? "" : (settingsRoot.d.trayAvailable
+                                    ? "关闭窗口后继续在后台完成下载，点击托盘图标可随时唤回。"
+                                    : "当前系统托盘不可用；关闭窗口时若有任务运行会先确认。")
+                                ToggleSwitch {
+                                    controlName: "desktopMinimizeToTray"
+                                    checked: !!settingsRoot.d && settingsRoot.d.minimizeToTray
+                                    accessibleLabel: "关闭窗口时最小化到系统托盘"
+                                    onToggled: if (settingsRoot.d) settingsRoot.d.setMinimizeToTray(!settingsRoot.d.minimizeToTray)
+                                }
+                            }
+
+                            SettingRow {
+                                visible: !!settingsRoot.d
+                                title: "全局快捷键唤出窗口"
+                                hint: "任意软件下快速唤出 Luma 主窗口。"
+                                divider: false
+                                ToggleSwitch {
+                                    controlName: "desktopHotkeyEnabled"
+                                    checked: !!settingsRoot.d && settingsRoot.d.hotkeyEnabled
+                                    accessibleLabel: "全局快捷键唤出窗口"
+                                    onToggled: if (settingsRoot.d) settingsRoot.d.setHotkeyEnabled(!settingsRoot.d.hotkeyEnabled)
+                                }
+                            }
                             Row {
-                                id: engRow
-                                anchors.fill: parent; anchors.margins: 12; spacing: 12
+                                visible: !!settingsRoot.d
+                                width: parent.width; spacing: 8; bottomPadding: 14
+                                Rectangle {
+                                    width: Math.min(280, parent.width - 88); height: 34; radius: tokens.radiusControl
+                                    color: tokens.field; border.width: 1
+                                    border.color: hkInput.activeFocus ? tokens.focusRing : tokens.borderHairline
+                                    TextInput {
+                                        id: hkInput
+                                        objectName: "desktopHotkeyInput"
+                                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        color: tokens.textPrimary
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
+                                        selectByMouse: true; maximumLength: 64
+                                        text: settingsRoot.d ? settingsRoot.d.hotkey : ""
+                                        onAccepted: {
+                                            if (!settingsRoot.d) return
+                                            settingsRoot.d.setHotkey(hkInput.text)
+                                            hkInput.text = Qt.binding(function() { return settingsRoot.d ? settingsRoot.d.hotkey : "" })
+                                        }
+                                    }
+                                }
+                                DesktopChip {
+                                    label: "应用"; controlName: "desktopHotkeyApply"; fixedWidth: true
+                                    onClicked: {
+                                        if (!settingsRoot.d) return
+                                        settingsRoot.d.setHotkey(hkInput.text)
+                                        hkInput.text = Qt.binding(function() { return settingsRoot.d ? settingsRoot.d.hotkey : "" })
+                                    }
+                                }
+                            }
+                            Text {
+                                objectName: "desktopHotkeyError"
+                                visible: !!settingsRoot.d && settingsRoot.d.hotkeyError.length > 0
+                                width: parent.width; wrapMode: Text.Wrap; bottomPadding: 8
+                                text: settingsRoot.d ? settingsRoot.d.hotkeyError : ""
+                                color: tokens.stateWarning; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                            }
+                            Hairline { visible: !!settingsRoot.d }
+
+                            SubscriptionPanel {
+                                width: parent.width
+                                tokens: settingsRoot.tokens
+                                service: settingsRoot.stage.subscriptions || null
+                            }
+                        }
+
+                        // ==================================== 2. 字体
+                        Column {
+                            visible: settingsRoot.activeTab === "fonts"
+                            width: parent.width
+
+                            SettingRow {
+                                title: "界面字号"
+                                hint: "调整文字大小以适配不同屏幕距离与分辨率。"
+                                SegGroup {
+                                    currentValue: String(settingsRoot.prefVal("font_scale", 100))
+                                    items: [
+                                        { value: "90", label: "小" },
+                                        { value: "100", label: "标准" },
+                                        { value: "110", label: "大" },
+                                        { value: "120", label: "特大" }
+                                    ]
+                                    onPicked: function(val) { settingsRoot.setPref("font_scale", Number(val)) }
+                                }
+                            }
+
+                            SettingRow {
+                                title: "界面字体"
+                                hint: "默认使用 Windows 内置微软雅黑 UI，切换后即时生效。"
+                                SegGroup {
+                                    currentValue: String(settingsRoot.prefVal("ui_font_family", "Microsoft YaHei UI"))
+                                    items: [
+                                        { value: "Microsoft YaHei UI", label: "微软雅黑" },
+                                        { value: "Segoe UI", label: "Segoe UI" },
+                                        { value: "SimSun", label: "宋体" }
+                                    ]
+                                    onPicked: function(val) { settingsRoot.setPref("ui_font_family", String(val)) }
+                                }
+                            }
+
+                            SectionHeading { text: "效果预览" }
+                            Rectangle {
+                                width: parent.width; height: prevCol.implicitHeight + 28
+                                radius: tokens.radiusContent; color: tokens.cardSurface
+                                border.width: 1; border.color: tokens.borderHairline
                                 Column {
-                                    width: parent.width - 120; spacing: 4
-                                    Row {
-                                        spacing: 7
-                                        Rectangle {
+                                    id: prevCol
+                                    anchors.fill: parent; anchors.margins: 14; spacing: 6
+                                    Text {
+                                        text: "轻触微光，收藏所爱。"
+                                        color: tokens.textPrimary
+                                        font.family: tokens.fontFamily
+                                        font.pixelSize: tokens.typeTitle
+                                        font.weight: Font.Bold
+                                    }
+                                    Text {
+                                        text: "极简桌面设计拆解 · 1080P 60fps · 预计剩余 12 秒 · 4.2 MiB/s"
+                                        color: tokens.textSecondary
+                                        font.family: tokens.fontFamily
+                                        font.pixelSize: tokens.typeMeta
+                                        wrapMode: Text.Wrap
+                                    }
+                                }
+                            }
+                        }
+
+                        // ==================================== 3. 下载
+                        Column {
+                            visible: settingsRoot.activeTab === "download"
+                            width: parent.width
+
+                            SectionHeading { text: "保存与命名" }
+                            SettingRow {
+                                visible: !!settingsRoot.d
+                                title: "默认保存目录"
+                                hint: settingsRoot.d ? settingsRoot.d.defaultDownloadDir : ""
+                                DesktopChip {
+                                    label: "更改"; controlName: "desktopChooseDefaultDir"; fixedWidth: true
+                                    onClicked: if (settingsRoot.d) settingsRoot.d.chooseDirectory("default")
+                                }
+                                DesktopChip {
+                                    label: "恢复默认"; controlName: "desktopResetDefaultDir"
+                                    onClicked: if (settingsRoot.d) settingsRoot.d.resetDirectory("default")
+                                }
+                            }
+                            SettingRow {
+                                visible: !!settingsRoot.d
+                                title: "视频独立目录（可选）"
+                                hint: settingsRoot.d ? settingsRoot.d.videoDownloadDirDisplay : ""
+                                DesktopChip {
+                                    label: "更改"; controlName: "desktopChooseVideoDir"; fixedWidth: true
+                                    onClicked: if (settingsRoot.d) settingsRoot.d.chooseDirectory("video")
+                                }
+                                DesktopChip {
+                                    label: "跟随默认"; controlName: "desktopResetVideoDir"
+                                    onClicked: if (settingsRoot.d) settingsRoot.d.resetDirectory("video")
+                                }
+                            }
+                            Text {
+                                objectName: "desktopDirectoryError"
+                                visible: !!settingsRoot.d && settingsRoot.d.directoryError.length > 0
+                                width: parent.width; wrapMode: Text.Wrap; topPadding: 4
+                                text: settingsRoot.d ? settingsRoot.d.directoryError : ""
+                                color: tokens.stateWarning; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                            }
+                            SettingRow {
+                                visible: !!settingsRoot.d
+                                title: "单视频默认输出"
+                                hint: "仅影响单条视频解析时的默认选择，批量任务仍按视频处理。"
+                                SegGroup {
+                                    currentValue: settingsRoot.d ? settingsRoot.d.videoDefaultOutput : "video"
+                                    items: [
+                                        { value: "video", label: "视频成品", objectName: "desktopOutput_video" },
+                                        { value: "audio", label: "仅音频", objectName: "desktopOutput_audio" },
+                                        { value: "cover", label: "仅封面", objectName: "desktopOutput_cover" }
+                                    ]
+                                    onPicked: function(val) { if (settingsRoot.d) settingsRoot.d.setVideoDefaultOutput(val) }
+                                }
+                            }
+                            SettingRow {
+                                title: "自动按平台分文件夹"
+                                hint: "下载时按来源站点或合集自动建子目录，保持下载文件夹整洁。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("auto_subfolder", false)
+                                    accessibleLabel: "自动按平台分文件夹"
+                                    onToggled: settingsRoot.setPref("auto_subfolder", !settingsRoot.prefBool("auto_subfolder", false))
+                                }
+                            }
+
+                            SectionHeading { text: "画质与封面" }
+                            SettingRow {
+                                title: "显示 HDR / 杜比视界版本"
+                                hint: "解析时展示高动态范围画质选项（需播放器支持）。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("show_hdr", false)
+                                    accessibleLabel: "显示 HDR 与杜比视界版本"
+                                    onToggled: settingsRoot.setPref("show_hdr", !settingsRoot.prefBool("show_hdr", false))
+                                }
+                            }
+                            SettingRow {
+                                title: "保存抖音/小红书实况图"
+                                hint: "遇到实况作品时一并保留对应动态视频。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("douyin_live_photo", true)
+                                    accessibleLabel: "保存实况图"
+                                    onToggled: settingsRoot.setPref("douyin_live_photo", !settingsRoot.prefBool("douyin_live_photo", true))
+                                }
+                            }
+                            SettingRow {
+                                title: "同时保存封面图片"
+                                hint: "下载视频时顺便保存原图封面。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("save_cover", false)
+                                    accessibleLabel: "同时保存封面图片"
+                                    onToggled: settingsRoot.setPref("save_cover", !settingsRoot.prefBool("save_cover", false))
+                                }
+                            }
+                            SettingRow {
+                                title: "把封面写入视频文件"
+                                hint: "在资源管理器与播放器中直接显示缩略图封面。"
+                                divider: false
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("embed_cover", false)
+                                    accessibleLabel: "把封面写入视频文件"
+                                    onToggled: settingsRoot.setPref("embed_cover", !settingsRoot.prefBool("embed_cover", false))
+                                }
+                            }
+                        }
+
+                        // ==================================== 4. 字幕与弹幕
+                        Column {
+                            visible: settingsRoot.activeTab === "danmaku"
+                            width: parent.width
+
+                            SectionHeading { text: "B站弹幕" }
+                            SettingRow {
+                                title: "下载弹幕文件（ASS）"
+                                hint: "支持配合常见播放器加载观看。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("download_danmaku", false)
+                                    accessibleLabel: "下载弹幕文件"
+                                    onToggled: settingsRoot.setPref("download_danmaku", !settingsRoot.prefBool("download_danmaku", false))
+                                }
+                            }
+                            SettingRow {
+                                title: "生成「弹幕版」视频"
+                                hint: "将弹幕直接烧录到画面中，任意设备打开都能看。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("burn_danmaku", false)
+                                    accessibleLabel: "生成弹幕版视频"
+                                    onToggled: settingsRoot.setPref("burn_danmaku", !settingsRoot.prefBool("burn_danmaku", false))
+                                }
+                            }
+                            SettingRow {
+                                title: "弹幕显示范围"
+                                hint: "觉得弹幕挡画面时可调小，仅对后续下载生效。"
+                                SegGroup {
+                                    currentValue: String(settingsRoot.prefVal("danmaku_area", 50))
+                                    items: [
+                                        { value: "10", label: "10%" },
+                                        { value: "25", label: "25%" },
+                                        { value: "50", label: "50%" },
+                                        { value: "75", label: "75%" },
+                                        { value: "100", label: "100%" }
+                                    ]
+                                    onPicked: function(val) { settingsRoot.setPref("danmaku_area", Number(val)) }
+                                }
+                            }
+                            SettingRow {
+                                title: "弹幕版帧率"
+                                hint: "4K 视频生成弹幕版时最高限制 60 帧以兼顾体积与耗时。"
+                                SegGroup {
+                                    currentValue: String(settingsRoot.prefVal("danmaku_fps", "source"))
+                                    items: [
+                                        { value: "source", label: "跟随原片" },
+                                        { value: "30", label: "30 帧" },
+                                        { value: "60", label: "60 帧" }
+                                    ]
+                                    onPicked: function(val) { settingsRoot.setPref("danmaku_fps", String(val)) }
+                                }
+                            }
+                            SettingRow {
+                                title: "生成弹幕版后保留原视频"
+                                hint: "保留一份无弹幕纯净版，方便存档或二次剪辑。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("keep_original_after_danmaku", true)
+                                    accessibleLabel: "生成弹幕版后保留原视频"
+                                    onToggled: settingsRoot.setPref("keep_original_after_danmaku", !settingsRoot.prefBool("keep_original_after_danmaku", true))
+                                }
+                            }
+
+                            SectionHeading { text: "字幕" }
+                            SettingRow {
+                                title: "下载字幕"
+                                hint: "作品包含字幕轨时一并保存。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("download_subtitle", false)
+                                    accessibleLabel: "下载字幕"
+                                    onToggled: settingsRoot.setPref("download_subtitle", !settingsRoot.prefBool("download_subtitle", false))
+                                }
+                            }
+                            SettingRow {
+                                title: "字幕语言偏好"
+                                hint: "自动优先挑选最符合你阅读习惯的字幕轨。"
+                                SegGroup {
+                                    currentValue: String(settingsRoot.prefVal("subtitle_lang", "zh-Hans"))
+                                    items: [
+                                        { value: "zh-Hans", label: "简中" },
+                                        { value: "zh-Hant", label: "繁中" },
+                                        { value: "en", label: "英文" },
+                                        { value: "orig", label: "原声" }
+                                    ]
+                                    onPicked: function(val) { settingsRoot.setPref("subtitle_lang", String(val)) }
+                                }
+                            }
+                            SettingRow {
+                                title: "把字幕嵌入视频"
+                                hint: "合并成单个视频文件，播放器内可自由开关字幕。"
+                                divider: false
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("embed_subtitle", false)
+                                    accessibleLabel: "把字幕嵌入视频"
+                                    onToggled: settingsRoot.setPref("embed_subtitle", !settingsRoot.prefBool("embed_subtitle", false))
+                                }
+                            }
+                        }
+
+                        // ==================================== 5. 通知
+                        Column {
+                            visible: settingsRoot.activeTab === "notify"
+                            width: parent.width
+
+                            SettingRow {
+                                visible: !!settingsRoot.d
+                                title: "下载完成后发送系统通知"
+                                hint: "批量任务会智能合并提醒，避免连续弹窗刷屏。"
+                                ToggleSwitch {
+                                    controlName: "desktopNotifyOnComplete"
+                                    checked: !!settingsRoot.d && settingsRoot.d.notifyOnComplete
+                                    accessibleLabel: "下载完成后发送系统通知"
+                                    onToggled: if (settingsRoot.d) settingsRoot.d.setNotifyOnComplete(!settingsRoot.d.notifyOnComplete)
+                                }
+                            }
+                            SettingRow {
+                                title: "完成提示音"
+                                hint: "下载全部完成时播放轻柔提示音。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("notify_sound", true)
+                                    accessibleLabel: "完成提示音"
+                                    onToggled: settingsRoot.setPref("notify_sound", !settingsRoot.prefBool("notify_sound", true))
+                                }
+                            }
+                            SettingRow {
+                                title: "下载完成后自动打开保存文件夹"
+                                hint: "适合单条临时下载；批量任务开启时建议关闭。"
+                                divider: false
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("open_folder_on_complete", false)
+                                    accessibleLabel: "下载完成后自动打开保存文件夹"
+                                    onToggled: settingsRoot.setPref("open_folder_on_complete", !settingsRoot.prefBool("open_folder_on_complete", false))
+                                }
+                            }
+                        }
+
+                        // ==================================== 6. 网络与登录
+                        Column {
+                            visible: settingsRoot.activeTab === "network"
+                            width: parent.width
+
+                            SectionHeading { text: "网络代理" }
+                            SettingRow {
+                                title: "代理方式"
+                                hint: "访问海外站点时建议跟随系统代理或手动填写本地端口。"
+                                SegGroup {
+                                    currentValue: String(settingsRoot.prefVal("proxy_mode", "system"))
+                                    items: [
+                                        { value: "system", label: "跟随系统" },
+                                        { value: "direct", label: "直连" },
+                                        { value: "manual", label: "手动" }
+                                    ]
+                                    onPicked: function(val) { settingsRoot.setPref("proxy_mode", String(val)) }
+                                }
+                            }
+                            Row {
+                                visible: String(settingsRoot.prefVal("proxy_mode", "system")) === "manual"
+                                width: parent.width; spacing: 8; bottomPadding: 14
+                                Rectangle {
+                                    width: parent.width - 88; height: 34; radius: tokens.radiusControl
+                                    color: tokens.field; border.width: 1
+                                    border.color: proxyInput.activeFocus ? tokens.focusRing : tokens.borderHairline
+                                    TextInput {
+                                        id: proxyInput
+                                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        color: tokens.textPrimary
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
+                                        selectByMouse: true
+                                        text: String(settingsRoot.prefVal("proxy_url", ""))
+                                        onEditingFinished: settingsRoot.setPref("proxy_url", proxyInput.text)
+                                        Text {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: 8; height: 8; radius: 4
-                                            color: stage.engineOnline ? tokens.stateVerified : tokens.stateWarning
+                                            visible: !proxyInput.text && !proxyInput.activeFocus
+                                            text: "例如 http://127.0.0.1:7890"
+                                            color: tokens.textMuted; font: proxyInput.font
                                         }
-                                        Text {
-                                            text: "网盘服务" + (stage.engineOnline ? "正常" : (" · " + (({"stopped":"未启动", "starting":"正在启动", "connecting":"正在连接", "offline":"未连接", "failed":"启动失败", "error":"连接失败"})[stage.engineState] || "未连接")))
-                                            color: tokens.textPrimary
-                                            font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
-                                        }
-                                    }
-                                    Text {
-                                        width: parent.width; elide: Text.ElideMiddle
-                                        text: "数据位置：" + stage.dataDirText
-                                        color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
                                     }
                                 }
-                                Rectangle {
+                                DesktopChip {
+                                    label: "保存"; fixedWidth: true
+                                    onClicked: settingsRoot.setPref("proxy_url", proxyInput.text)
+                                }
+                            }
+
+                            SectionHeading { text: "账号与会话健康" }
+                            SettingRow {
+                                title: "账号中心"
+                                hint: "集中管理 B站、YouTube、抖音、小红书、快手、网盘与 Telegram 登录状态。"
+                                DesktopChip {
+                                    label: "打开账号中心"; primaryStyle: true
+                                    onClicked: {
+                                        stage.closeSettings()
+                                        if (stage.accounts && typeof stage.accounts.open === "function")
+                                            stage.accounts.open()
+                                    }
+                                }
+                            }
+                            SettingRow {
+                                title: "网盘服务"
+                                hint: "数据位置：" + stage.dataDirText
+                                DesktopChip {
                                     visible: !stage.engineOnline
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 96; height: 34; radius: tokens.radiusControl
-                                    color: tokens.focusRing
-                                    Text {
-                                        anchors.centerIn: parent; text: "重连引擎"
-                                        color: tokens.actionText; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro; font.weight: Font.Bold
-                                    }
-                                    MouseArea {
-                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                        activeFocusOnTab: true
-                                Accessible.name: "重连引擎"
-                                Keys.onReturnPressed: stage.panReconnect()
-                                Keys.onSpacePressed: stage.panReconnect()
-                                Rectangle {
-                                    anchors.fill: parent; radius: settingsRoot.tokens.radiusControl
-                                    color: "transparent"; border.width: parent.activeFocus ? 2 : 0
-                                    border.color: settingsRoot.tokens.progress
+                                    label: "重新连接"; primaryStyle: true
+                                    onClicked: stage.panReconnect()
                                 }
-                                onClicked: stage.panReconnect()
-                                    }
+                                Text {
+                                    visible: stage.engineOnline
+                                    text: "已连接"
+                                    color: tokens.stateVerified
+                                    font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
+                                }
+                            }
+                            SettingRow {
+                                title: "登录状态与会话检查"
+                                hint: "长效登录：" + (stage.biliTvStatusText || "未检查") + "  ·  会话健康：" + (stage.loginHealthStatusText || "未检查")
+                                divider: false
+                                DesktopChip {
+                                    controlName: "refreshRuntimeDiagnosticsBtn"
+                                    label: "检查状态"
+                                    onClicked: if (typeof stage.refreshRuntimeDiagnostics === "function") stage.refreshRuntimeDiagnostics()
                                 }
                             }
                         }
-                        // Local runtime & session health status (read-only, no secrets)
-                        Rectangle {
-                            objectName: "runtimeDiagnosticsCard"
-                            width: parent.width; height: diagRow.implicitHeight + 24
-                            radius: tokens.radiusContent; color: tokens.cardSurface; border.width: 1; border.color: tokens.borderHairline
-                            Row {
-                                id: diagRow
-                                anchors.fill: parent; anchors.margins: 10; spacing: 12
+
+                        // ==================================== 7. 解析内核
+                        Column {
+                            visible: settingsRoot.activeTab === "core"
+                            width: parent.width
+
+                            Rectangle {
+                                objectName: "runtimeDiagnosticsCard"
+                                width: parent.width; height: coreCardCol.implicitHeight + 2
+                                color: "transparent"
                                 Column {
-                                    width: parent.width - 110; spacing: 3
-                                    Text {
-                                        width: parent.width; elide: Text.ElideRight
-                                        text: "解析内核：" + (stage.coreUpdateStatusText || "当前使用内置解析内核")
-                                        color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro; font.weight: Font.DemiBold
-                                    }
-                                    Text {
-                                        width: parent.width; elide: Text.ElideRight
-                                        text: "长效登录：" + (stage.biliTvStatusText || "未检查")
-                                        color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                                    }
-                                    Text {
-                                        width: parent.width; elide: Text.ElideRight
-                                        text: "会话健康：" + (stage.loginHealthStatusText || "未检查")
-                                        color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                                    }
-                                }
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 86; height: 32; radius: tokens.radiusControl
-                                    color: tokens.cardSurface
-                                    border.width: 1; border.color: tokens.borderHairline
-                                    Text {
-                                        anchors.centerIn: parent; text: "检查状态"
-                                        color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro; font.weight: Font.DemiBold
-                                    }
-                                    MouseArea {
-                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                        activeFocusOnTab: true
-                                        objectName: "refreshRuntimeDiagnosticsBtn"
-                                        Accessible.name: "检查内核与登录状态"
-                                        Keys.onReturnPressed: if (typeof stage.refreshRuntimeDiagnostics === "function") stage.refreshRuntimeDiagnostics()
-                                        Keys.onSpacePressed: if (typeof stage.refreshRuntimeDiagnostics === "function") stage.refreshRuntimeDiagnostics()
-                                        Rectangle {
-                                            anchors.fill: parent; radius: settingsRoot.tokens.radiusControl
-                                            color: "transparent"; border.width: parent.activeFocus ? 2 : 0
-                                            border.color: settingsRoot.tokens.progress
+                                    id: coreCardCol
+                                    width: parent.width
+                                    SectionHeading { text: "解析内核（yt-dlp）" }
+                                    SettingRow {
+                                        title: stage.coreUpdateStatusText || "当前使用内置解析内核"
+                                        hint: settingsRoot.coreMessage.length > 0 ? settingsRoot.coreMessage : "仅在点击检查时核对本地与更新状态，不泄露账号信息。"
+                                        DesktopChip {
+                                            label: "检查状态"; primaryStyle: true
+                                            onClicked: {
+                                                if (typeof stage.refreshRuntimeDiagnostics === "function")
+                                                    stage.refreshRuntimeDiagnostics()
+                                                settingsRoot.coreMessage = "已刷新本地解析内核状态。"
+                                            }
                                         }
-                                        onClicked: if (typeof stage.refreshRuntimeDiagnostics === "function") stage.refreshRuntimeDiagnostics()
+                                    }
+                                    SettingRow {
+                                        title: "更新通道"
+                                        hint: "预览版跟进网站改版最快，偶尔有新问题；一般用稳定版就够了。"
+                                        SegGroup {
+                                            currentValue: String(settingsRoot.prefVal("core_update_channel", "stable"))
+                                            items: [
+                                                { value: "stable", label: "稳定版" },
+                                                { value: "nightly", label: "预览版" }
+                                            ]
+                                            onPicked: function(val) { settingsRoot.setPref("core_update_channel", String(val)) }
+                                        }
+                                    }
+                                    SettingRow {
+                                        title: "启动时检查新版本"
+                                        hint: "解析失败、看起来像是内核过期时也会提示检查。"
+                                        ToggleSwitch {
+                                            checked: settingsRoot.prefBool("core_check_on_start", true)
+                                            accessibleLabel: "启动时检查新版本"
+                                            onToggled: settingsRoot.setPref("core_check_on_start", !settingsRoot.prefBool("core_check_on_start", true))
+                                        }
+                                    }
+                                    SettingRow {
+                                        title: "自动下载新内核"
+                                        hint: "校验通过后准备就绪，重启后生效；关闭则仅提示有新版本。"
+                                        ToggleSwitch {
+                                            checked: settingsRoot.prefBool("core_auto_download", false)
+                                            accessibleLabel: "自动下载新内核"
+                                            onToggled: settingsRoot.setPref("core_auto_download", !settingsRoot.prefBool("core_auto_download", false))
+                                        }
+                                    }
+                                    SettingRow {
+                                        title: "恢复为内置版本"
+                                        hint: "在线更新后反而出问题时使用，重启后生效。"
+                                        DesktopChip {
+                                            label: "恢复"
+                                            onClicked: {
+                                                if (settingsRoot.d && typeof settingsRoot.d.resetCoreToBuiltin === "function")
+                                                    settingsRoot.coreMessage = settingsRoot.d.resetCoreToBuiltin()
+                                            }
+                                        }
+                                    }
+
+                                    SectionHeading { text: "YouTube 组件（Deno）" }
+                                    SettingRow {
+                                        title: "运行环境状态"
+                                        hint: settingsRoot.d ? settingsRoot.d.denoStatusText : "随包已包含运行组件检测能力。"
+                                        divider: false
+                                        DesktopChip {
+                                            label: "重新检测"
+                                            onClicked: settingsRoot.coreMessage = settingsRoot.d ? settingsRoot.d.denoStatusText : ""
+                                        }
                                     }
                                 }
                             }
                         }
-                        // Signed app update card (ECDSA P-256, opt-in check, multi-mirror)
-                        Rectangle {
-                            id: appUpdateCard
-                            objectName: "appUpdateCard"
-                            readonly property var upd: stage.updater || null
-                            width: parent.width; height: updCol.implicitHeight + 24
-                            radius: tokens.radiusContent; color: tokens.cardSurface; border.width: 1
-                            border.color: (upd && upd.available) ? tokens.accentBlue : tokens.borderHairline
-                            Column {
-                                id: updCol
-                                anchors.fill: parent; anchors.margins: 10; spacing: 8
-                                Row {
-                                    width: parent.width; spacing: 10
-                                    Column {
-                                        width: Math.max(80, parent.width - updActions.implicitWidth - 10); spacing: 2
-                                        Text {
-                                            width: parent.width; elide: Text.ElideRight
-                                            text: {
-                                                const u = appUpdateCard.upd
-                                                if (!u) return "软件更新"
-                                                if (u.available) {
-                                                    const sz = u.sizeLabel ? (" · " + u.sizeLabel) : ""
-                                                    return "发现新版本 v" + u.version + sz
-                                                }
-                                                return "当前版本 v" + u.currentVersion
-                                            }
-                                            color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro; font.weight: Font.DemiBold
-                                        }
-                                        Text {
-                                            width: parent.width; wrapMode: Text.Wrap
-                                            text: (appUpdateCard.upd && appUpdateCard.upd.message)
-                                                ? appUpdateCard.upd.message
-                                                : "使用 ECDSA 签名清单与 SHA-256 校验，仅在点击时联网检查。"
-                                            color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                                        }
+
+                        // ==================================== 8. 云盘备份
+                        Column {
+                            visible: settingsRoot.activeTab === "cloud"
+                            width: parent.width
+
+                            SectionHeading { text: "谷歌云盘自动备份（自备密钥）" }
+                            SettingRow {
+                                title: "启用下载后自动上传备份"
+                                hint: "需自备 Google API 密钥并在后续版本完成网页授权；当前仅保存偏好配置，不发起后台上传。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("gdrive_enabled", false)
+                                    accessibleLabel: "启用云盘自动备份"
+                                    onToggled: settingsRoot.setPref("gdrive_enabled", !settingsRoot.prefBool("gdrive_enabled", false))
+                                }
+                            }
+                            SettingRow {
+                                title: "上传后保留本地文件"
+                                hint: "建议保持开启，避免误删本地成品。"
+                                ToggleSwitch {
+                                    checked: settingsRoot.prefBool("gdrive_keep_local", true)
+                                    accessibleLabel: "上传后保留本地文件"
+                                    onToggled: settingsRoot.setPref("gdrive_keep_local", !settingsRoot.prefBool("gdrive_keep_local", true))
+                                }
+                            }
+                            SettingRow {
+                                title: "云盘目标文件夹"
+                                hint: "当前：" + String(settingsRoot.prefVal("gdrive_folder", "LumaDownloads"))
+                                divider: false
+                                Rectangle {
+                                    width: 180; height: 34; radius: tokens.radiusControl
+                                    color: tokens.field; border.width: 1
+                                    border.color: gdInput.activeFocus ? tokens.focusRing : tokens.borderHairline
+                                    TextInput {
+                                        id: gdInput
+                                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        color: tokens.textPrimary
+                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
+                                        text: String(settingsRoot.prefVal("gdrive_folder", "LumaDownloads"))
+                                        onEditingFinished: settingsRoot.setPref("gdrive_folder", gdInput.text)
                                     }
-                                    Row {
-                                        id: updActions
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        spacing: 6
-                                        LinkButton {
-                                            objectName: "openReleasesBtn"
-                                            paletteTokens: tokens
+                                }
+                            }
+                        }
+
+                        // ==================================== 9. 新手帮助
+                        Column {
+                            visible: settingsRoot.activeTab === "help"
+                            width: parent.width
+                            spacing: 0
+
+                            SettingRow {
+                                title: "快速上手引导"
+                                hint: "重新查看首次打开时的三步使用提示。"
+                                DesktopChip {
+                                    label: "重新查看"
+                                    onClicked: {
+                                        stage.closeSettings()
+                                        if (settingsRoot.d && typeof settingsRoot.d.reopenOnboarding === "function")
+                                            settingsRoot.d.reopenOnboarding()
+                                    }
+                                }
+                            }
+                            SettingRow {
+                                title: "常用快捷键"
+                                hint: "Ctrl+1~4 切换页面 · Ctrl+L 输入链接 · Ctrl+I 导入文件 · Ctrl+Enter 批量解析 · Esc 收起面板"
+                                divider: true
+                            }
+                            SettingRow {
+                                title: "遇到安全软件拦截或下载失败？"
+                                hint: "安装提示占用时请点「重试」勿点「跳过」；海外站点连不上请确认系统代理；B站/网盘提示失效请到账号中心重新登录。"
+                                divider: false
+                            }
+                        }
+
+                        // ==================================== 10. 关于
+                        Column {
+                            visible: settingsRoot.activeTab === "about"
+                            width: parent.width
+
+                            Rectangle {
+                                id: appUpdateCard
+                                objectName: "appUpdateCard"
+                                readonly property var upd: stage.updater || null
+                                width: parent.width; height: updCol.implicitHeight + 2
+                                color: "transparent"
+                                Column {
+                                    id: updCol
+                                    width: parent.width
+                                    SectionHeading { text: "软件更新" }
+                                    SettingRow {
+                                        title: {
+                                            const u = appUpdateCard.upd
+                                            if (!u) return settingsRoot.d ? settingsRoot.d.versionText : "Luma Downloader"
+                                            if (u.available) {
+                                                const sz = u.sizeLabel ? (" · " + u.sizeLabel) : ""
+                                                return "发现新版本 v" + u.version + sz
+                                            }
+                                            return "当前版本 v" + u.currentVersion
+                                        }
+                                        hint: (appUpdateCard.upd && appUpdateCard.upd.message)
+                                            ? appUpdateCard.upd.message
+                                            : "使用 ECDSA 签名清单与 SHA-256 校验，仅在点击时联网检查。"
+                                        DesktopChip {
+                                            controlName: "openReleasesBtn"
                                             visible: Boolean(appUpdateCard.upd && (appUpdateCard.upd.status === "error" || (appUpdateCard.upd.message && appUpdateCard.upd.message.indexOf("尚未配置") >= 0)))
-                                            soft: true
-                                            size: 12; inset: 8
-                                            text: "发布页"
+                                            label: "发布页"
                                             onClicked: if (appUpdateCard.upd) appUpdateCard.upd.openReleasesPage()
                                         }
-                                        LinkButton {
-                                            objectName: "checkAppUpdateBtn"
-                                            paletteTokens: tokens
-                                            soft: true
-                                            size: 12; inset: 10
-                                            text: {
+                                        DesktopChip {
+                                            controlName: "checkAppUpdateBtn"
+                                            primaryStyle: true
+                                            label: {
                                                 const u = appUpdateCard.upd
                                                 if (!u) return "检查更新"
                                                 if (u.status === "checking") return "检查中…"
@@ -497,10 +1160,6 @@ Item {
                                                 if (u.status === "error" && u.available) return "重试下载"
                                                 if (u.available) return "下载更新"
                                                 return "检查更新"
-                                            }
-                                            enabled: {
-                                                const u = appUpdateCard.upd
-                                                return Boolean(u && u.status !== "checking" && u.status !== "downloading")
                                             }
                                             onClicked: {
                                                 const u = appUpdateCard.upd
@@ -511,334 +1170,59 @@ Item {
                                             }
                                         }
                                     }
-                                }
-                                Rectangle {
-                                    objectName: "appUpdateProgressBar"
-                                    visible: Boolean(appUpdateCard.upd && appUpdateCard.upd.status === "downloading")
-                                    width: parent.width; height: 4; radius: 2
-                                    color: tokens.borderHairline
                                     Rectangle {
-                                        height: parent.height; radius: 2
-                                        width: parent.width * Math.max(0, Math.min(100, appUpdateCard.upd ? appUpdateCard.upd.progress : 0)) / 100
-                                        color: tokens.accentBlue
-                                        Behavior on width { NumberAnimation { duration: 120 } }
-                                    }
-                                }
-                                Row {
-                                    visible: Boolean(appUpdateCard.upd && appUpdateCard.upd.available && appUpdateCard.upd.mirrors && appUpdateCard.upd.mirrors.length > 1)
-                                    spacing: 6
-                                    Repeater {
-                                        model: (appUpdateCard.upd && appUpdateCard.upd.mirrors) ? appUpdateCard.upd.mirrors : []
-                                        delegate: LinkButton {
-                                            required property var modelData
-                                            required property int index
-                                            paletteTokens: tokens
-                                            size: 12; inset: 9
-                                            soft: true
-                                            selected: Boolean(appUpdateCard.upd && appUpdateCard.upd.selectedMirrorIndex === index)
-                                            text: String(modelData.name || modelData.id || ("线路 " + (index + 1)))
-                                            onClicked: if (appUpdateCard.upd) appUpdateCard.upd.selectMirror(index)
+                                        objectName: "appUpdateProgressBar"
+                                        visible: Boolean(appUpdateCard.upd && appUpdateCard.upd.status === "downloading")
+                                        width: parent.width; height: 4; radius: 2
+                                        color: tokens.borderHairline
+                                        Rectangle {
+                                            height: parent.height; radius: 2
+                                            width: parent.width * Math.max(0, Math.min(100, appUpdateCard.upd ? appUpdateCard.upd.progress : 0)) / 100
+                                            color: tokens.accentBlue
                                         }
                                     }
                                 }
-                                Text {
-                                    visible: Boolean(appUpdateCard.upd && appUpdateCard.upd.available && appUpdateCard.upd.releaseNotes)
-                                    width: parent.width; wrapMode: Text.Wrap
-                                    text: appUpdateCard.upd ? String(appUpdateCard.upd.releaseNotes || "") : ""
-                                    color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                                }
                             }
-                        }
-                        // Clipboard Watch Switch (modern sliding toggle)
-                        Rectangle {
-                            width: parent.width; height: 46; radius: tokens.radiusContent
-                            color: tokens.cardSurface; border.width: 1; border.color: tokens.borderHairline
-                            Row {
-                                anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 12
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52
-                                    elide: Text.ElideRight
-                                    text: "自动识别剪贴板链接"
-                                    color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
-                                }
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter; width: 40; height: 22; radius: 11
-                                    color: stage.clipboardWatch ? tokens.focusRing : tokens.softFill
-                                    border.width: tokens.isContrast ? 1 : (stage.clipboardWatch ? 0 : 1)
-                                    border.color: stage.clipboardWatch ? tokens.focusRing : tokens.borderHairline
-                                    Behavior on color { enabled: !tokens.isSafe; ColorAnimation { duration: 140 } }
-                                    Rectangle {
-                                        y: 2
-                                        x: stage.clipboardWatch ? parent.width - width - 2 : 2
-                                        width: 18; height: 18; radius: 9
-                                        color: "#FFFFFF"
-                                        Behavior on x { enabled: !tokens.isSafe; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                    }
-                                }
-                            }
-                            MouseArea {
-                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                activeFocusOnTab: true
-                                Accessible.name: "检测剪贴板中的链接"
-                                Keys.onReturnPressed: stage.setClipboardWatch(!stage.clipboardWatch)
-                                Keys.onSpacePressed: stage.setClipboardWatch(!stage.clipboardWatch)
-                                Rectangle {
-                                    anchors.fill: parent; radius: settingsRoot.tokens.radiusControl
-                                    color: "transparent"; border.width: parent.activeFocus ? 2 : 0
-                                    border.color: settingsRoot.tokens.progress
-                                }
-                                onClicked: stage.setClipboardWatch(!stage.clipboardWatch)
-                            }
-                        }
-                    }
 
-                    // 4. Hotkey Reference
-                    Rectangle {
-                        width: parent.width; height: hkCol.implicitHeight + 20
-                        radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
-                        Column {
-                            id: hkCol; anchors.fill: parent; anchors.margins: 10; spacing: 4
-                            Text {
-                                text: "快捷键"
-                                color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.Bold
-                            }
-                            Text {
-                                width: parent.width; wrapMode: Text.Wrap
-                                text: "Ctrl+1 至 4 切换页面 · Ctrl+L 输入链接 · Ctrl+I 导入文件 · Ctrl+Enter 解析多行链接 · Esc 收起"
-                                color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                            }
-                        }
-                    }
-
-                    // 5. Desktop lifecycle, directories, notifications, hotkey & about (classic desktop settings)
-                    Column {
-                        id: desktopCol
-                        visible: !!settingsRoot.desktopBridge
-                        width: parent.width; spacing: 8
-                        readonly property var d: settingsRoot.desktopBridge
-
-                        Text {
-                            text: "桌面与通知"
-                            color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.DemiBold
-                        }
-
-                        DesktopToggle {
-                            label: "关闭窗口时最小化到系统托盘"
-                            checked: !!desktopCol.d && desktopCol.d.minimizeToTray
-                            controlName: "desktopMinimizeToTray"
-                            onToggled: if (desktopCol.d) desktopCol.d.setMinimizeToTray(!desktopCol.d.minimizeToTray)
-                        }
-                        DesktopToggle {
-                            label: "下载完成后发送桌面通知"
-                            checked: !!desktopCol.d && desktopCol.d.notifyOnComplete
-                            controlName: "desktopNotifyOnComplete"
-                            onToggled: if (desktopCol.d) desktopCol.d.setNotifyOnComplete(!desktopCol.d.notifyOnComplete)
-                        }
-                        Text {
-                            objectName: "desktopTrayStatus"
-                            width: parent.width; wrapMode: Text.Wrap
-                            text: !desktopCol.d ? "" : (desktopCol.d.trayAvailable
-                                ? "系统托盘：可用。关闭窗口会收进托盘并继续下载。"
-                                : "系统托盘：不可用。关闭窗口时如有任务运行会先提示，不会留下无入口的后台进程。")
-                            color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                        }
-
-                        // Download directories
-                        Rectangle {
-                            width: parent.width; height: dirCol.implicitHeight + 20
-                            radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
-                            Column {
-                                id: dirCol
-                                anchors.fill: parent; anchors.margins: 10; spacing: 6
-                                Text {
-                                    text: "默认保存目录"
-                                    color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                                }
-                                Row {
-                                    width: parent.width; spacing: 8
-                                    Text {
-                                        width: parent.width - 144; anchors.verticalCenter: parent.verticalCenter
-                                        elide: Text.ElideMiddle
-                                        text: desktopCol.d ? desktopCol.d.defaultDownloadDir : ""
-                                        color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
-                                    }
-                                    DesktopChip {
-                                        label: "更改"; controlName: "desktopChooseDefaultDir"; fixedWidth: true
-                                        onClicked: if (desktopCol.d) desktopCol.d.chooseDirectory("default")
-                                    }
-                                    DesktopChip {
-                                        label: "恢复默认"; controlName: "desktopResetDefaultDir"; fixedWidth: true
-                                        onClicked: if (desktopCol.d) desktopCol.d.resetDirectory("default")
-                                    }
-                                }
-                                Text {
-                                    text: "视频独立默认目录（可选）"
-                                    color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                                }
-                                Row {
-                                    width: parent.width; spacing: 8
-                                    Text {
-                                        width: parent.width - 144; anchors.verticalCenter: parent.verticalCenter
-                                        elide: Text.ElideMiddle
-                                        text: desktopCol.d ? desktopCol.d.videoDownloadDirDisplay : ""
-                                        color: desktopCol.d && desktopCol.d.videoDownloadDir.length > 0 ? tokens.textPrimary : tokens.textMuted
-                                        font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
-                                    }
-                                    DesktopChip {
-                                        label: "更改"; controlName: "desktopChooseVideoDir"; fixedWidth: true
-                                        onClicked: if (desktopCol.d) desktopCol.d.chooseDirectory("video")
-                                    }
-                                    DesktopChip {
-                                        label: "恢复跟随"; controlName: "desktopResetVideoDir"; fixedWidth: true
-                                        onClicked: if (desktopCol.d) desktopCol.d.resetDirectory("video")
-                                    }
-                                }
-                                Text {
-                                    objectName: "desktopDirectoryError"
-                                    visible: !!desktopCol.d && desktopCol.d.directoryError.length > 0
-                                    width: parent.width; wrapMode: Text.Wrap
-                                    text: desktopCol.d ? desktopCol.d.directoryError : ""
-                                    color: tokens.stateWarning; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                                }
-                            }
-                        }
-
-                        // Single-video default output
-                        Column {
-                            width: parent.width; spacing: 6
-                            Text {
-                                text: "单视频默认输出（批量下载仍按视频处理）"
-                                color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                            }
-                            Row {
-                                width: parent.width; spacing: 8
-                                DesktopChip {
-                                    label: "视频成品"; controlName: "desktopOutput_video"
-                                    selected: !!desktopCol.d && desktopCol.d.videoDefaultOutput === "video"
-                                    onClicked: if (desktopCol.d) desktopCol.d.setVideoDefaultOutput("video")
-                                }
-                                DesktopChip {
-                                    label: "仅音频"; controlName: "desktopOutput_audio"
-                                    selected: !!desktopCol.d && desktopCol.d.videoDefaultOutput === "audio"
-                                    onClicked: if (desktopCol.d) desktopCol.d.setVideoDefaultOutput("audio")
-                                }
-                                DesktopChip {
-                                    label: "仅封面"; controlName: "desktopOutput_cover"
-                                    selected: !!desktopCol.d && desktopCol.d.videoDefaultOutput === "cover"
-                                    onClicked: if (desktopCol.d) desktopCol.d.setVideoDefaultOutput("cover")
-                                }
-                            }
-                        }
-
-                        // Global hotkey
-                        Rectangle {
-                            width: parent.width; height: hotkeyCol.implicitHeight + 20
-                            radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
-                            Column {
-                                id: hotkeyCol
-                                anchors.fill: parent; anchors.margins: 10; spacing: 8
-                                DesktopToggle {
-                                    label: "全局快捷键唤出窗口"
-                                    checked: !!desktopCol.d && desktopCol.d.hotkeyEnabled
-                                    controlName: "desktopHotkeyEnabled"
-                                    onToggled: if (desktopCol.d) desktopCol.d.setHotkeyEnabled(!desktopCol.d.hotkeyEnabled)
-                                }
-                                Row {
-                                    width: parent.width; spacing: 8
-                                    Rectangle {
-                                        width: parent.width - 76; height: 34; radius: 10
-                                        color: tokens.cardSurface
-                                        border.width: 1; border.color: hkInput.activeFocus ? tokens.focusRing : tokens.borderHairline
-                                        TextInput {
-                                            id: hkInput
-                                            objectName: "desktopHotkeyInput"
-                                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                                            verticalAlignment: TextInput.AlignVCenter
-                                            color: tokens.textPrimary
-                                            font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta
-                                            selectByMouse: true; maximumLength: 64
-                                            text: desktopCol.d ? desktopCol.d.hotkey : ""
-                                            onAccepted: {
-                                                if (!desktopCol.d) return
-                                                desktopCol.d.setHotkey(hkInput.text)
-                                                hkInput.text = Qt.binding(function() { return desktopCol.d ? desktopCol.d.hotkey : "" })
-                                            }
-                                        }
-                                    }
-                                    DesktopChip {
-                                        id: hotkeyApply
-                                        label: "应用"; controlName: "desktopHotkeyApply"; fixedWidth: true
-                                        onClicked: {
-                                            if (!desktopCol.d) return
-                                            desktopCol.d.setHotkey(hkInput.text)
-                                            hkInput.text = Qt.binding(function() { return desktopCol.d ? desktopCol.d.hotkey : "" })
-                                        }
-                                    }
-                                }
-                                Text {
-                                    objectName: "desktopHotkeyError"
-                                    visible: !!desktopCol.d && desktopCol.d.hotkeyError.length > 0
-                                    width: parent.width; wrapMode: Text.Wrap
-                                    text: desktopCol.d ? desktopCol.d.hotkeyError : ""
-                                    color: tokens.stateWarning; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                                }
-                                Text {
-                                    objectName: "desktopHotkeyUnsupported"
-                                    visible: !!desktopCol.d && !desktopCol.d.hotkeySupported
-                                    width: parent.width; wrapMode: Text.Wrap
-                                    text: "当前系统不支持全局快捷键。"
-                                    color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                                }
-                            }
-                        }
-
-                        Text {
-                            objectName: "desktopSettingsError"
-                            visible: !!desktopCol.d && desktopCol.d.settingsError.length > 0
-                            width: parent.width; wrapMode: Text.Wrap
-                            text: desktopCol.d ? desktopCol.d.settingsError : ""
-                            color: tokens.stateWarning; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                        }
-
-                        Row {
-                            width: parent.width; spacing: 10
-                            DesktopChip {
-                                label: "退出应用…"; controlName: "desktopQuitButton"
-                                onClicked: if (desktopCol.d) desktopCol.d.requestQuit()
-                            }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "有任务运行时先确认，再暂停并保存队列"
-                                color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                            }
-                        }
-
-                        // About & third-party notice (classic settings entry)
-                        Rectangle {
-                            width: parent.width; height: aboutCol.implicitHeight + 20
-                            radius: tokens.radiusContent; color: tokens.stageBg2; border.width: 1; border.color: tokens.borderHairline
-                            Column {
-                                id: aboutCol
-                                anchors.fill: parent; anchors.margins: 10; spacing: 6
+                            SectionHeading { text: "数据与许可" }
+                            SettingRow {
+                                visible: !!settingsRoot.d
+                                title: settingsRoot.d ? settingsRoot.d.versionText : "Luma Downloader"
+                                hint: settingsRoot.d ? (settingsRoot.d.tagline + "  ·  " + settingsRoot.d.aboutNotice) : ""
                                 Text {
                                     objectName: "desktopAboutVersion"
-                                    text: desktopCol.d ? desktopCol.d.versionText : ""
-                                    color: tokens.textPrimary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMeta; font.weight: Font.Bold
-                                }
-                                Text {
-                                    width: parent.width; wrapMode: Text.Wrap
-                                    text: desktopCol.d ? desktopCol.d.tagline : ""
-                                    color: tokens.textSecondary; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
-                                }
-                                DesktopChip {
-                                    label: "关于与第三方声明"; controlName: "desktopOpenAbout"
-                                    onClicked: if (desktopCol.d) desktopCol.d.showAbout()
+                                    visible: false
+                                    text: settingsRoot.d ? settingsRoot.d.versionText : ""
                                 }
                                 Text {
                                     objectName: "desktopAboutNotice"
-                                    width: parent.width; wrapMode: Text.Wrap
-                                    text: desktopCol.d ? desktopCol.d.aboutNotice : ""
-                                    color: tokens.textMuted; font.family: tokens.fontFamily; font.pixelSize: tokens.typeMicro
+                                    visible: false
+                                    text: settingsRoot.d ? settingsRoot.d.aboutNotice : ""
+                                }
+                                DesktopChip {
+                                    controlName: "desktopOpenAbout"
+                                    label: "第三方声明"
+                                    onClicked: if (settingsRoot.d) settingsRoot.d.showAbout()
+                                }
+                            }
+                            SettingRow {
+                                visible: !!settingsRoot.d
+                                title: "打开数据文件夹"
+                                hint: stage.dataDirText
+                                DesktopChip {
+                                    label: "打开"
+                                    onClicked: if (settingsRoot.d) settingsRoot.d.openDataFolder()
+                                }
+                            }
+                            SettingRow {
+                                visible: !!settingsRoot.d
+                                title: "退出应用"
+                                hint: "有任务运行时会先确认，再安全暂停并保存队列。"
+                                divider: false
+                                DesktopChip {
+                                    controlName: "desktopQuitButton"
+                                    label: "退出应用…"
+                                    onClicked: if (settingsRoot.d) settingsRoot.d.requestQuit()
                                 }
                             }
                         }

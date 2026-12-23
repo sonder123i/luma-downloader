@@ -19,6 +19,9 @@ Window {
     StageTokens {
         id: tokens
         themeTier: ctrl.themeTier
+        oledPureBlack: (typeof desktop !== "undefined" && desktop && desktop.prefs) ? Boolean(desktop.prefs.oled_pure_black) : false
+        fontScale: (typeof desktop !== "undefined" && desktop && desktop.prefs && desktop.prefs.font_scale) ? Number(desktop.prefs.font_scale) : 100
+        uiFontFamily: (typeof desktop !== "undefined" && desktop && desktop.prefs && desktop.prefs.ui_font_family) ? String(desktop.prefs.ui_font_family) : "Microsoft YaHei UI"
         renderTier: ctrl.renderTier
         graphicsApiName: ctrl.graphicsApiName
         windowWidth: appWindow.width

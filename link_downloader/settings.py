@@ -23,21 +23,67 @@ APP_FOLDER = "LinkDownloadDesktop"
 
 DEFAULTS = {
     "theme": "system",
+    "oled_pure_black": False,
+    "show_hints": True,
+    "font_scale": 100,
+    "ui_font_family": "Microsoft YaHei UI",
     "clipboard_watch": False,
     "minimize_to_tray": True,
     "notify_on_complete": True,
+    "notify_sound": True,
+    "open_folder_on_complete": False,
     "default_download_dir": "",
     "video_download_dir": "",
     "video_default_output": "video",
+    "auto_subfolder": False,
+    "show_hdr": False,
+    "douyin_live_photo": True,
+    "save_cover": False,
+    "embed_cover": False,
+    "download_danmaku": False,
+    "burn_danmaku": False,
+    "danmaku_area": 50,
+    "danmaku_fps": "source",
+    "keep_original_after_danmaku": True,
+    "download_subtitle": False,
+    "subtitle_lang": "zh-Hans",
+    "embed_subtitle": False,
+    "proxy_mode": "system",
+    "proxy_url": "",
+    "core_update_channel": "stable",
+    "core_check_on_start": True,
+    "core_auto_download": False,
+    "gdrive_enabled": False,
+    "gdrive_keep_local": True,
+    "gdrive_folder": "LumaDownloads",
+    "gdrive_client_secret_path": "",
     "hotkey_enabled": False,
     "hotkey": "Ctrl+Alt+D",
     "first_run_done": False,
 }
 
 BOOL_KEYS = {
+    "oled_pure_black",
+    "show_hints",
     "clipboard_watch",
     "minimize_to_tray",
     "notify_on_complete",
+    "notify_sound",
+    "open_folder_on_complete",
+    "auto_subfolder",
+    "show_hdr",
+    "douyin_live_photo",
+    "save_cover",
+    "embed_cover",
+    "download_danmaku",
+    "burn_danmaku",
+    "keep_original_after_danmaku",
+    "download_subtitle",
+    "embed_subtitle",
+    "core_check_on_start",
+    "core_auto_download",
+    "gdrive_enabled",
+    "gdrive_keep_local",
     "hotkey_enabled",
     "first_run_done",
 }
@@ -82,6 +128,35 @@ def _clean(key: str, value):
         return value.strip() if isinstance(value, str) and Path(value.strip()).is_absolute() else ""
     if key == "default_download_dir":
         return value if isinstance(value, str) else ""
+    if key == "font_scale":
+        try:
+            n = int(value)
+            return n if n in (90, 100, 110, 120) else 100
+        except (TypeError, ValueError):
+            return 100
+    if key == "ui_font_family":
+        text = str(value or "").strip()
+        return text if text else DEFAULTS["ui_font_family"]
+    if key == "danmaku_area":
+        try:
+            n = int(value)
+            return n if n in (10, 25, 50, 75, 100) else 50
+        except (TypeError, ValueError):
+            return 50
+    if key == "danmaku_fps":
+        return value if value in ("source", "30", "60") else "source"
+    if key == "subtitle_lang":
+        return value if value in ("zh-Hans", "zh-Hant", "en", "orig") else "zh-Hans"
+    if key == "proxy_mode":
+        return value if value in ("system", "direct", "manual") else "system"
+    if key == "proxy_url":
+        return str(value or "").strip()[:240]
+    if key == "core_update_channel":
+        return value if value in ("stable", "nightly") else "stable"
+    if key == "gdrive_folder":
+        return str(value or "").strip()[:120] or "LumaDownloads"
+    if key == "gdrive_client_secret_path":
+        return str(value or "").strip()[:300]
     return value
 
 

@@ -4,6 +4,9 @@ QtObject {
     id: tokens
 
     property string themeTier: "night"
+    property bool oledPureBlack: false
+    property int fontScale: 100
+    property string uiFontFamily: "Microsoft YaHei UI"
     property string renderTier: "full"
     property string graphicsApiName: "Direct3D11"
     property real windowWidth: 1200
@@ -16,7 +19,7 @@ QtObject {
 
     // Media and task colors never tint the workspace.
     // Restrained elevated obsidian neutrals in dark mode; crisp cool-neutral light mode.
-    readonly property color stageBg0: isContrast ? "#000000" : (isDay ? "#F6F7FA" : "#0E1117")
+    readonly property color stageBg0: isContrast ? "#000000" : (isDay ? "#F6F7FA" : (oledPureBlack ? "#000000" : "#0E1117"))
     readonly property color stageBg1: isContrast ? "#0A0A0A" : (isDay ? "#FFFFFF" : "#141820")
     readonly property color stageBg2: isContrast ? "#141414" : (isDay ? "#EEF1F6" : "#1A1F29")
     readonly property color textPrimary: isContrast ? "#FFFFFF" : (isDay ? "#111827" : "#F3F5F8")
@@ -48,14 +51,15 @@ QtObject {
     readonly property color controlFace: isDay ? "#FFFFFF" : "#12161E"
     readonly property color scrim: isDay ? "#400F172A" : "#9907090D"
 
-    // Typography (DESIGN_SYSTEM 2.2 aligned)
-    readonly property string fontFamily: "Microsoft YaHei UI"
-    readonly property int typePoster: windowWidth < 1080 ? 28 : 34
-    readonly property int typeDisplay: 24
-    readonly property int typeTitle: 18
-    readonly property int typeBody: 14
-    readonly property int typeMeta: 13
-    readonly property int typeMicro: 12
+    // Typography (DESIGN_SYSTEM 2.2 aligned + user font scale)
+    readonly property string fontFamily: uiFontFamily || "Microsoft YaHei UI"
+    readonly property real _fs: Math.max(0.9, Math.min(1.2, fontScale / 100.0))
+    readonly property int typePoster: Math.round((windowWidth < 1080 ? 28 : 34) * _fs)
+    readonly property int typeDisplay: Math.round(24 * _fs)
+    readonly property int typeTitle: Math.round(18 * _fs)
+    readonly property int typeBody: Math.round(14 * _fs)
+    readonly property int typeMeta: Math.round(13 * _fs)
+    readonly property int typeMicro: Math.round(12 * _fs)
 
     // Radii & Spacing (unified geometry across buttons, inputs, cards and panels)
     readonly property int radiusContent: 12
