@@ -21,6 +21,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ISS_PATH = ROOT / "scripts" / "luma_installer.iss"
+BUILDER_PATH = ROOT / "scripts" / "build_inno_setup.py"
+sys.path.insert(0, str(ROOT / "scripts"))
+import build_modern_ui  # noqa: E402
 SAFE_COMPRESSIONS = ("lzma2/normal", "lzma2/max", "lzma2/fast")
 
 
@@ -104,9 +107,10 @@ def build_inno_command(
     output_name: str,
     use_chinese_isl: bool,
     iss_path: Path = ISS_PATH,
+    ui_build_dir: Path | None = None,
 ) -> list[str]:
     safe_comp = validate_compression(compression)
-    return [
+    cmd = [
         str(iscc),
         f"/DSourceDir={source_dir.resolve()}",
         f"/DAppVersion={version}",
@@ -114,8 +118,11 @@ def build_inno_command(
         f"/DOutputDir={out_dir.resolve()}",
         f"/DOutputBaseFilename={output_name}",
         f"/DUseChineseIsl={'1' if use_chinese_isl else '0'}",
-        str(iss_path.resolve()),
     ]
+    if ui_build_dir is not None:
+        cmd.append(f"/DUiBuildDir={ui_build_dir.resolve()}")
+    cmd.append(str(iss_path.resolve()))
+    return cmd
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -132,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
         help=f"Safe compression mode ({', '.join(SAFE_COMPRESSIONS)}; default lzma2/max).",
     )
     parser.add_argument("--iscc", default=None, help="Explicit path to ISCC.exe.")
+    parser.add_argument("--ui-build-dir", type=Path, default=None,
+                        help="Directory for compiled modern WPF shells (defaults to a temporary dir).")
     parser.add_argument("--skip-layout-check", action="store_true", help="Only for synthetic CI smoke tests.")
     args = parser.parse_args(argv)
 
@@ -145,11 +154,18 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = args.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     use_zh = detect_chinese_isl(iscc)
+    ui_ctx = tempfile.TemporaryDirectory(prefix="luma-ui-shell-") if args.ui_build_dir is None else None
+    ui_dir = args.ui_build_dir.resolve() if args.ui_build_dir else Path(ui_ctx.name)
+    ui_dir.mkdir(parents=True, exist_ok=True)
 
     input_size = args.zip.stat().st_size if args.zip else None
 
     tmp_ctx = tempfile.TemporaryDirectory(prefix="luma-inno-stage-") if args.zip else None
     try:
+        print("Building modern WPF uninstaller shell ...", flush=True)
+        ui_rc = build_modern_ui.main(["--out-dir", str(ui_dir), "--version", version, "--uninstaller-only"])
+        if ui_rc != 0:
+            return ui_rc
         if args.zip:
             zip_path = args.zip.resolve()
             if not zip_path.is_file():
@@ -160,23 +176,41 @@ def main(argv: list[str] | None = None) -> int:
         if not args.skip_layout_check:
             _verify_source_layout(source_dir)
 
+        kernel_name = args.output_name + "-kernel"
         cmd = build_inno_command(
             iscc,
             source_dir,
             out_dir,
             version=version,
             compression=compression,
-            output_name=args.output_name,
+            output_name=kernel_name,
             use_chinese_isl=use_zh,
+            ui_build_dir=ui_dir,
         )
         print(f"ISCC: {iscc} (ChineseSimplified.isl={'yes' if use_zh else 'no'})", flush=True)
         print(f"Compression: {compression} (solid)", flush=True)
         proc = subprocess.run(cmd, check=False)
         if proc.returncode != 0:
             return proc.returncode
+
+        kernel_exe = out_dir / f"{kernel_name}.exe"
+        if not kernel_exe.is_file():
+            print(f"ERROR: Silent kernel not produced: {kernel_exe}", file=sys.stderr)
+            return 1
+        final_exe = out_dir / f"{args.output_name}.exe"
+        print("Embedding silent kernel into modern WPF installer ...", flush=True)
+        shell_cmd = build_modern_ui.compile_shell(
+            final_exe, version=version, uninstaller=False, kernel=kernel_exe, gen_dir=ui_dir
+        )
+        shell_proc = subprocess.run(shell_cmd, check=False)
+        if shell_proc.returncode != 0:
+            return shell_proc.returncode
+        kernel_exe.unlink(missing_ok=True)
     finally:
         if tmp_ctx is not None:
             tmp_ctx.cleanup()
+        if ui_ctx is not None:
+            ui_ctx.cleanup()
 
     exe_path = out_dir / f"{args.output_name}.exe"
     if not exe_path.is_file():
