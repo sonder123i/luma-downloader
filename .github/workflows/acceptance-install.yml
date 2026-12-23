@@ -24,6 +24,10 @@ jobs:
       PYTHONDONTWRITEBYTECODE: "1"
 
     steps:
+      - name: Preserve LF line endings for pinned SHA-256 inputs
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
       - name: Checkout (no persisted credentials)
         uses: actions/checkout@v4
         with:
@@ -65,6 +69,7 @@ jobs:
           $out = Join-Path (Get-Location) 'build\acceptance'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           .\.venv\Scripts\python.exe scripts\build_portable.py --include-next-ui --out $out
+          if ($LASTEXITCODE -ne 0) { throw "build_portable failed" }
           $zip = Get-ChildItem -LiteralPath $out -Filter 'LumaDownloader-*-win64-portable.zip' | Select-Object -First 1
           if (-not $zip) { throw "Portable ZIP missing" }
           # The portable ZIP carries licenses/LICENSE; the .iss LicenseFile and
