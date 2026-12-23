@@ -179,9 +179,11 @@ class SingleVideoDL(YoutubeDL):
                                 timeout=2.0,
                                 probe_bytes=256 * 1024,
                             )
-                        if cands and cands[0] != fmt["url"]:
-                            fmt["url"] = cands[0]
-                            fmt["url_candidates"] = cands
+                        if cands:
+                            if cands[0] != fmt["url"]:
+                                fmt["url"] = cands[0]
+                            if len(cands) > 1:
+                                fmt["url_candidates"] = cands
             except Exception:  # noqa: BLE001 - keep original formats if mirror sorting fails
                 pass
             return formats
@@ -284,6 +286,10 @@ class SingleVideoDL(YoutubeDL):
         for attempt in range(2):
             state = http_resume.FileState(self.dash_task[0], name, info)
             state.fallback = bool(attempt)
+            raw_cands = [u for u in (info.get("url_candidates") or ()) if isinstance(u, str) and u.startswith("https://")]
+            if not raw_cands and isinstance(info.get("url"), str) and info["url"].startswith("https://"):
+                raw_cands = _bili_url_candidates(info["url"], []) if str(info.get("extractor_key") or "").lower() == "bilibili" else [info["url"]]
+            state.candidates = tuple(dict.fromkeys([info.get("url"), *raw_cands])) if raw_cands else ()
             state.restore()
             if state.point.offset:
                 send("progress", text="本地断点已校验，正在核对远端文件…", dash_ready=True)

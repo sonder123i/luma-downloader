@@ -392,7 +392,7 @@ def _default_param_options(engine_online: bool = False) -> dict[str, Any]:
 
 
 _TRANSFER_BOUNDS = {
-    "localConcurrency": (1, 4), "videoConnections": (1, 4), "webConnections": (1, 4),
+    "localConcurrency": (1, 4), "videoConnections": (1, 8), "webConnections": (1, 4),
     "localSpeedLimitKiB": (0, 1048576), "webSpeedLimitKiB": (0, 1048576),
 }
 
@@ -5186,7 +5186,7 @@ class RealStageController(QObject):
             ("withDanmaku", type(cand["withDanmaku"]) is bool, "附带弹幕开关无效"),
             ("embedSubtitle", type(cand["embedSubtitle"]) is bool, "内嵌字幕开关无效"),
             ("localConcurrency", type(cand["localConcurrency"]) is int and 1 <= cand["localConcurrency"] <= 4, "本地并发必须在 1..4"),
-            ("videoConnections", type(cand["videoConnections"]) is int and 1 <= cand["videoConnections"] <= 4, "视频连接数必须在 1..4"),
+            ("videoConnections", type(cand["videoConnections"]) is int and 1 <= cand["videoConnections"] <= 8, "视频连接数必须在 1..8"),
             ("localSpeedLimitKiB", type(cand["localSpeedLimitKiB"]) is int and 0 <= cand["localSpeedLimitKiB"] <= 1048576, "本地限速范围 0..1048576"),
             ("engineMaxConcurrent", isinstance(cand["engineMaxConcurrent"], int) and not isinstance(cand["engineMaxConcurrent"], bool) and 1 <= cand["engineMaxConcurrent"] <= 20, "引擎并发必须在 1..20"),
             ("engineSpeedLimitKB", isinstance(cand["engineSpeedLimitKB"], int) and not isinstance(cand["engineSpeedLimitKB"], bool) and 0 <= cand["engineSpeedLimitKB"] <= 1048576, "引擎限速范围 0..1048576"),

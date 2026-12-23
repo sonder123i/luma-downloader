@@ -139,16 +139,33 @@ class RangeReader:
         self.current = memoryview(b"")
         point = state.point
         response.close()
+        raw_cands = [request.url, *(getattr(state, "candidates", ()) or ())]
+        same_res = [
+            u for u in dict.fromkeys(raw_cands)
+            if isinstance(u, str) and u.startswith("https://")
+            and fingerprint(http_resume.resource(u, self.state.extractor)) == point.target
+        ]
+        if len(same_res) > 1 and not getattr(state, "_candidates_ranked", False):
+            try:
+                same_res = rank_candidate_urls(same_res, request, opener, probe_bytes=512 * 1024, timeout=2.5)[:4]
+            except Exception:
+                same_res = same_res[:4]
+            state.candidates = tuple(same_res)
+            state._candidates_ranked = True
+        self.candidates = tuple(same_res) if same_res else (request.url,)
         self.blocks = media_ranges.ordered_blocks(
             start, point.size, point.tag, connections, self.fetch,
             lambda n: notify(n, "调整并行连接"))
-        notify(min(4, connections), "已验证分片条件")
+        notify(min(4, connections), f"已验证分片条件（{len(self.candidates)} 条线路）" if len(self.candidates) > 1 else "已验证分片条件")
 
     def fetch(self, span):
         from yt_dlp.networking.exceptions import HTTPError, TransportError
         point = self.state.point
+        block_index = span.offset // media_ranges.BLOCK
+        cands = self.candidates
         for attempt in range(len(_RANGE_RETRY_DELAYS) + 1):
             req = self.request.copy()
+            req.url = cands[(block_index + attempt) % len(cands)]
             req.headers["Range"] = f"bytes={span.offset}-{span.end}"
             req.headers["If-Range"] = span.tag
             req.headers["Accept-Encoding"] = "identity"

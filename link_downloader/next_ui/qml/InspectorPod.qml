@@ -545,7 +545,8 @@ Item {
                             Flow {
                                 width: parent.width; spacing: 6
                                 Repeater {
-                                    model: choices.rate ? [0, 512, 1024, 2048, 4096, 8192, 16384] : [1, 2, 3, 4]
+                                    model: choices.rate ? [0, 512, 1024, 2048, 4096, 8192, 16384]
+                                         : (choices.param === "videoConnections" ? [1, 2, 4, 6, 8] : [1, 2, 3, 4])
                                     LinkButton {
                                         required property int modelData
                                         objectName: "transport-" + choices.param + "-" + modelData
