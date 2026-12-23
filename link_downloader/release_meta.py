@@ -220,6 +220,8 @@ def preflight(root: Path) -> dict:
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     result = preflight(Path(__file__).resolve().parents[1])
     print(json.dumps(result, ensure_ascii=False, indent=2))
     raise SystemExit(int(bool(result["errors"])))
