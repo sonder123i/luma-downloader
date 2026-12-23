@@ -138,7 +138,7 @@ def main(argv: list[str]) -> int:
              "from link_downloader.brand import VERSION, CHANNEL, RELEASE_LABEL, configure_brand; "
              "a=QApplication([]); configure_brand(a); "
              "print(json.dumps({'version':VERSION,'qt_version':a.applicationVersion(),"
-             "'channel':CHANNEL,'label':RELEASE_LABEL},ensure_ascii=False))"],
+             "'channel':CHANNEL,'label':RELEASE_LABEL},ensure_ascii=True))"],
             cwd=str(install_dir), timeout=120,
         )
         version_info = {}
