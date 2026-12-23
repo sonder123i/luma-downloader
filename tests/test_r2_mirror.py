@@ -645,6 +645,51 @@ class R2MirrorTest(unittest.TestCase):
                 self.assertNotIn("LUMA_R2_SECRET_ACCESS_KEY", line)
                 self.assertNotIn("LUMA_R2_ACCESS_KEY_ID", line)
 
+    def test_preflight_workflow_is_manual_read_only_main_only_and_isolated(self):
+        path = ROOT / ".github" / "workflows" / "r2-preflight.yml"
+        self.assertTrue(path.is_file())
+        workflow = path.read_text(encoding="utf-8")
+        self.assertIn("on:\n  workflow_dispatch:", workflow)
+        for forbidden in (
+            "push:",
+            "pull_request:",
+            "schedule:",
+            "contents: write",
+            "GH_TOKEN",
+            "github.token",
+            "LUMA_UPDATE_SIGNING_KEY_PEM",
+            "continue-on-error",
+            "gh release",
+            "git push",
+            "upload-artifact",
+            "put_object",
+            "aws s3",
+            "setup.ps1",
+            "build_portable",
+        ):
+            self.assertNotIn(forbidden, workflow, msg=forbidden)
+        self.assertIn("permissions:\n  contents: read", workflow)
+        self.assertIn("persist-credentials: false", workflow)
+        self.assertIn("github.ref == 'refs/heads/main'", workflow)
+        self.assertIn("github.ref_type == 'branch'", workflow)
+        self.assertIn("scripts/publish_r2_mirror.py --preflight", workflow)
+        self.assertIn("pycryptodomex==3.24.2", workflow)
+        self.assertIn("Missing required R2 preflight configuration", workflow)
+        self.assertIn("R2 preflight completed \\(read-only\\)", workflow)
+        self.assertGreaterEqual(workflow.count("exit 1"), 3)
+
+        marker = "R2 read-only preflight (ListObjectsV2 only)"
+        self.assertEqual(workflow.count(marker), 1)
+        before, after = workflow.split(marker, 1)
+        self.assertNotIn("secrets.", before)
+        for secret in ("LUMA_R2_ACCESS_KEY_ID", "LUMA_R2_SECRET_ACCESS_KEY"):
+            self.assertNotIn(secret, before)
+            self.assertEqual(after.count(f"secrets.{secret}"), 1)
+        for line in workflow.splitlines():
+            if "Write-Output" in line:
+                self.assertNotIn("$env:LUMA_R2_SECRET_ACCESS_KEY", line)
+                self.assertNotIn("$env:LUMA_R2_ACCESS_KEY_ID", line)
+
 
 if __name__ == "__main__":
     unittest.main()

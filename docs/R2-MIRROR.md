@@ -43,7 +43,7 @@
 
 - Secrets 只在对应步骤的 `env` 注入：`LUMA_UPDATE_SIGNING_KEY_PEM` 仅进入清单签名步骤并在 `finally` 删除临时密钥文件；`LUMA_R2_ACCESS_KEY_ID` / `LUMA_R2_SECRET_ACCESS_KEY` 仅进入 R2 发布步骤；GitHub Release 步骤仅拿到 `github.token` 与 `published` 输出。Checkout 已设 `persist-credentials: false`，避免把 GitHub 凭据持久化给后续步骤。
 - 脚本不打印环境变量、凭据或请求头；`R2Config` 的 `repr` 隐藏 Access Key ID 与 Secret Access Key，告警/原因输出前脱敏；网络请求拒绝重定向并禁用代理，且端点主机必须为 `*.r2.cloudflarestorage.com`，避免 SigV4 头被发往其它主机。Workflow 只向 R2 步骤传入凭据，不向构建、签名清单或 GitHub Release 步骤传递。
-- 无发布联调方式：1) 运行离线测试与假传输/假 HTTP 用例；2) 不触发 `release.yml`、tag、push 或任何 GitHub Release；3) 如主对话要用真实凭据做只读联调，可单独运行下列只读预检（仅 `ListObjectsV2`，绝不 PUT/HEAD/DELETE，`published=false`；由主对话设置环境变量，禁止把值写入命令历史或日志）：
+- 无发布联调方式：1) 运行离线测试与假传输/假 HTTP 用例；2) 不触发 `release.yml`、tag、push 或任何 GitHub Release；3) 如主对话要用真实凭据做只读联调，可手动触发独立只读预检工作流 [r2-preflight.yml](../.github/workflows/r2-preflight.yml)（Actions → R2 Mirror Read-Only Preflight → Run workflow，必须选 `main` 分支）；该工作流仅 `workflow_dispatch`、`contents: read`、checkout 不持久化凭据，只安装锁定版本 `pycryptodomex==3.24.2` 而不执行构建/打包，仅预检步骤注入 R2 Variables/Secrets，不含签名或发布密钥、不含 GitHub 写权限；缺 `LUMA_MIRROR_BASE_URL` / `LUMA_R2_ENDPOINT` / `LUMA_R2_ACCESS_KEY_ID` / `LUMA_R2_SECRET_ACCESS_KEY` 时明确 `Write-Error` 并 `exit 1`，脚本返回跳过（配置/凭据/用量核验失败）时也 `exit 1`，不输出秘密；它复用 `scripts/publish_r2_mirror.py --preflight`，只做 `ListObjectsV2` 只读核对，不 PUT/HEAD/DELETE、不修改任何对象。也可在本地以同样命令只读预检（由主对话设置环境变量，禁止把值写入命令历史或日志）：
   `.\\.venv\\Scripts\\python.exe scripts\\publish_r2_mirror.py --preflight --base-url "$env:LUMA_MIRROR_BASE_URL" --github-output .tmp\\r2-preflight.txt`
 - 核对 GitHub 配置时只看名称与更新时间（例如 `gh secret list` / `gh variable list` 或网页 UI），不读取、回显或导出 Secret 值；本轮未运行任何真实 R2/ GitHub 请求。
 
@@ -63,12 +63,12 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/workspace_audit.ps1
 ```
 
-本轮记录：上述 4 个测试模块共 50 项通过（R2 21 项、更新器 20 项、签名清单 6 项、Inno 相关 3 项）；`compileall` 通过；`workspace_audit.ps1` 已执行，新增/修改文档链接无问题，但审计仍报告 6 条既有缺失（`LINK-HANDOFF.md` 引用的 `archives/source` 归档与 `WINDOWS-QUEUE-V2.md` 引用的设计 mp4，与本次改动无关）。R2 用例覆盖成功发布、缺凭据跳过、验签失败中止、安装包损坏拒绝、清单缺 R2 地址跳过、用量不可核实/异常、单对象与总量停传、预警告警、最近 3 个成功版本保留且不删除、拒绝覆盖不同内容、有限退避重试、非瞬态错误不重试、上传后核验失败跳过、SigV4 离线签名与无密钥泄漏、端点/桶/公开根地址限制、重定向与代理禁用、凭据 repr/告警脱敏、只读预检、工作流接线与凭据步骤隔离。更新器用例覆盖中断续传、206、200 忽略 Range、416、资源变化、损坏拒绝安装、有限退避、网络错误回退 GitHub 与校验失败不回退。
+本轮记录：上述 4 个测试模块共 51 项通过（R2 22 项、更新器 20 项、签名清单 6 项、Inno 相关 3 项）；`compileall` 通过；`workspace_audit.ps1` 已执行，新增/修改文档链接无问题，但审计仍报告 6 条既有缺失（`LINK-HANDOFF.md` 引用的 `archives/source` 归档与 `WINDOWS-QUEUE-V2.md` 引用的设计 mp4，与本次改动无关）。R2 用例覆盖成功发布、缺凭据跳过、验签失败中止、安装包损坏拒绝、清单缺 R2 地址跳过、用量不可核实/异常、单对象与总量停传、预警告警、最近 3 个成功版本保留且不删除、拒绝覆盖不同内容、有限退避重试、非瞬态错误不重试、上传后核验失败跳过、SigV4 离线签名与无密钥泄漏、端点/桶/公开根地址限制、重定向与代理禁用、凭据 repr/告警脱敏、只读预检、工作流接线与凭据步骤隔离，以及独立预检工作流仅手动触发/仅 main/只读权限/仅预检步骤注入 R2 密钥/缺凭据失败/无上传路径的静态检查。更新器用例覆盖中断续传、206、200 忽略 Range、416、资源变化、损坏拒绝安装、有限退避、网络错误回退 GitHub 与校验失败不回退。
 
 ## 剩余阻塞与未验范围
 
 - 真实 R2 端点、桶、凭据、公开 `r2.dev` 访问与 SigV4 兼容性未实测；需要负责人在获授权的测试发布中做小对象 canary 验证。
 - 用量只按专用前缀对象列表估算，不含请求次数、公网读取/出口流量或 Cloudflare 账单口径；真实 R2 列表分页与权限行为未验证。
 - 上传闸门无法限制已公开对象的公网读取；自动删除旧版本被禁止且未实现，超过 3 个版本需人工清理或另行批准生命周期策略。
-- `release.yml` 未在 GitHub Actions runner 实际执行；候选/基线清单切换、PowerShell 步骤与 GitHub Release 附件选择仅做静态接线断言。
+- `release.yml` 与独立 `r2-preflight.yml` 均未在 GitHub Actions runner 实际执行；候选/基线清单切换、PowerShell 步骤、GitHub Release 附件选择与手动预检触发仅做静态接线断言；真实 R2 只读预检需主对话在配置 Secrets/Variables 后手动触发。
 - 客户端真实 GitHub/R2 网络下的 Range、限速、416 与回退未实测；本轮仅为离线模拟。未推送、未发版、未开 PR、未读取真实密钥、未启用付费服务。

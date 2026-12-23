@@ -1,0 +1,82 @@
+name: R2 Mirror Read-Only Preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r2-mirror-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Read-only R2 mirror preflight
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      PYTHONNOUSERSITE: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+
+    steps:
+      - name: Checkout (no persisted credentials)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install minimal preflight dependency
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --no-input "pycryptodomex==3.24.2"
+
+      - name: R2 read-only preflight (ListObjectsV2 only)
+        shell: pwsh
+        env:
+          LUMA_MIRROR_BASE_URL: ${{ vars.LUMA_MIRROR_BASE_URL }}
+          LUMA_R2_ENDPOINT: ${{ vars.LUMA_R2_ENDPOINT }}
+          LUMA_R2_BUCKET: ${{ vars.LUMA_R2_BUCKET }}
+          LUMA_R2_PREFIX: ${{ vars.LUMA_R2_PREFIX }}
+          LUMA_R2_ACCESS_KEY_ID: ${{ secrets.LUMA_R2_ACCESS_KEY_ID }}
+          LUMA_R2_SECRET_ACCESS_KEY: ${{ secrets.LUMA_R2_SECRET_ACCESS_KEY }}
+          LUMA_R2_MAX_OBJECT_BYTES: ${{ vars.LUMA_R2_MAX_OBJECT_BYTES }}
+          LUMA_R2_MAX_TOTAL_BYTES: ${{ vars.LUMA_R2_MAX_TOTAL_BYTES }}
+          LUMA_R2_WARN_TOTAL_BYTES: ${{ vars.LUMA_R2_WARN_TOTAL_BYTES }}
+          LUMA_R2_WARN_RATIO: ${{ vars.LUMA_R2_WARN_RATIO }}
+          LUMA_R2_RETAIN_VERSIONS: ${{ vars.LUMA_R2_RETAIN_VERSIONS }}
+          LUMA_R2_UPLOAD_ATTEMPTS: ${{ vars.LUMA_R2_UPLOAD_ATTEMPTS }}
+          LUMA_R2_RETRY_BASE_SECONDS: ${{ vars.LUMA_R2_RETRY_BASE_SECONDS }}
+          LUMA_R2_RETRY_MAX_SECONDS: ${{ vars.LUMA_R2_RETRY_MAX_SECONDS }}
+          LUMA_R2_TIMEOUT_SECONDS: ${{ vars.LUMA_R2_TIMEOUT_SECONDS }}
+        run: |
+          $missing = @()
+          if (-not $env:LUMA_MIRROR_BASE_URL) { $missing += "LUMA_MIRROR_BASE_URL (repository variable)" }
+          if (-not $env:LUMA_R2_ENDPOINT) { $missing += "LUMA_R2_ENDPOINT (repository variable)" }
+          if (-not $env:LUMA_R2_ACCESS_KEY_ID) { $missing += "LUMA_R2_ACCESS_KEY_ID (repository secret)" }
+          if (-not $env:LUMA_R2_SECRET_ACCESS_KEY) { $missing += "LUMA_R2_SECRET_ACCESS_KEY (repository secret)" }
+          if ($missing.Count -gt 0) {
+            Write-Error ("Missing required R2 preflight configuration: " + ($missing -join ", ") + ". Configure repository variables/secrets before running this read-only preflight.")
+            exit 1
+          }
+          $output = & python scripts/publish_r2_mirror.py --preflight --base-url $env:LUMA_MIRROR_BASE_URL 2>&1
+          $exitCode = $LASTEXITCODE
+          $text = ($output | Out-String)
+          $output | ForEach-Object { Write-Output $_ }
+          if ($exitCode -ne 0) {
+            Write-Error "R2 read-only preflight process failed with exit code $exitCode."
+            exit 1
+          }
+          if ($text -notmatch "R2 preflight completed \(read-only\)") {
+            Write-Error "R2 read-only preflight did not complete; configuration, credentials, or usage verification failed. See warnings above."
+            exit 1
+          }
+          Write-Output "R2 read-only preflight completed successfully; no objects were uploaded or changed."
