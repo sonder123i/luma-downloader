@@ -269,6 +269,8 @@ def _run_workbench(app, args, root, guard: SingleInstanceGuard | None = None):
 
     if args.quit_after_ms > 0:
         QTimer.singleShot(args.quit_after_ms, app.quit)
+    elif desktop is not None and not tool_mode and not args.no_engine:
+        QTimer.singleShot(4000, desktop, desktop.maybeAutoCheckCoreUpdate)
 
     return app.exec()
 

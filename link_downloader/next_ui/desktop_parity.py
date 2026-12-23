@@ -204,6 +204,9 @@ class DesktopController(QObject):
         super().__init__(parent)
         self._ctrl = ctrl
         self._store = ctrl._settings
+        self._core_update_busy = False
+        self._core_update_message = ""
+        self._core_auto_checked = False
         self._queue = getattr(ctrl, "_video_queue", None)
         self._app = app or QGuiApplication.instance()
         self._window = None
@@ -1671,23 +1674,110 @@ class DesktopController(QObject):
             return "已检测到随包内置的 Deno 组件，YouTube 解析可直接使用。"
         return "未检测到 Deno 或 Node.js；首次解析 YouTube 高清视频时可能需要此组件。"
 
+    @Property(bool, notify=stateChanged)
+    def coreUpdateBusy(self) -> bool:
+        return bool(self._core_update_busy)
+
+    @Property(str, notify=stateChanged)
+    def coreUpdateMessage(self) -> str:
+        return self._core_update_message
+
+    def _current_core_version(self) -> str:
+        from .. import core_update
+        base = Path(str(getattr(self._ctrl, "_data_dir", "") or self._store.path.parent))
+        active = base / "core_update"
+        if active.is_dir():
+            ver = core_update.dir_version(active)
+            if ver:
+                return ver
+        try:
+            import yt_dlp
+            return str(getattr(yt_dlp.version, "__version__", "") or "")
+        except Exception:
+            return ""
+
+    @Slot(result=bool)
+    def checkCoreUpdate(self) -> bool:
+        return self.startCoreUpdateCheck(auto_download=None)
+
+    def startCoreUpdateCheck(
+        self,
+        *,
+        auto_download: bool | None = None,
+        fetch_json=None,
+        fetch_bytes=None,
+        background: bool = True,
+    ) -> bool:
+        if self._core_update_busy:
+            return False
+        channel = str(self._store.get("core_update_channel") or "stable")
+        do_download = bool(self._store.get("core_auto_download")) if auto_download is None else bool(auto_download)
+        base = Path(str(getattr(self._ctrl, "_data_dir", "") or self._store.path.parent))
+        current = self._current_core_version()
+        self._core_update_busy = True
+        self._core_update_message = "正在检查解析内核更新…"
+        self.stateChanged.emit()
+
+        def _finish(msg: str) -> None:
+            self._core_update_busy = False
+            self._core_update_message = msg
+            try:
+                if hasattr(self._ctrl, "refreshRuntimeDiagnostics"):
+                    self._ctrl.refreshRuntimeDiagnostics()
+            except Exception:
+                pass
+            self.stateChanged.emit()
+
+        def _worker() -> None:
+            from .. import core_update
+            try:
+                res = core_update.check_remote_update(current, channel=channel, fetch_json=fetch_json)
+                msg = str(res.get("message") or "")
+                wheels = res.get("wheels") or []
+                if res.get("ok") and res.get("available") and do_download and wheels:
+                    manifest = core_update.download_and_stage(base, wheels, fetch_bytes=fetch_bytes)
+                    staged_ver = str(manifest.get("version") or res.get("latest") or "")
+                    msg = f"已下载校验新内核 {staged_ver}，重启软件后生效。"
+            except Exception as exc:
+                msg = f"解析内核更新失败：{type(exc).__name__}"
+            if background:
+                QTimer.singleShot(0, self, lambda m=msg: _finish(m))
+            else:
+                _finish(msg)
+
+        if background:
+            import threading
+            t = threading.Thread(target=_worker, name="luma-core-update", daemon=True)
+            t.start()
+        else:
+            _worker()
+        return True
+
+    def maybeAutoCheckCoreUpdate(self, *, fetch_json=None, fetch_bytes=None, background: bool = True) -> bool:
+        """Run one startup core check only when ``core_check_on_start`` is enabled."""
+        if self._core_auto_checked:
+            return False
+        if not bool(self._store.get("core_check_on_start")):
+            return False
+        self._core_auto_checked = True
+        return self.startCoreUpdateCheck(
+            auto_download=None,
+            fetch_json=fetch_json,
+            fetch_bytes=fetch_bytes,
+            background=background,
+        )
+
     @Slot(result=str)
     def resetCoreToBuiltin(self) -> str:
         try:
             from .. import core_update
             base = Path(str(getattr(self._ctrl, "_data_dir", "") or self._store.path.parent))
-            update_dir = base / "core_update"
-            if hasattr(core_update, "reset_update"):
-                core_update.reset_update(update_dir)
-            elif hasattr(core_update, "reset"):
-                core_update.reset(update_dir)
-            elif update_dir.exists():
-                import shutil
-                shutil.rmtree(update_dir, ignore_errors=True)
+            core_update.request_reset(base)
+            self._core_update_message = "已标记恢复内置解析内核，重启软件后生效。"
             if hasattr(self._ctrl, "refreshRuntimeDiagnostics"):
                 self._ctrl.refreshRuntimeDiagnostics()
             self.stateChanged.emit()
-            return "已恢复为内置解析内核，重启软件后生效。"
+            return self._core_update_message
         except Exception as exc:
             return f"恢复内置内核失败：{type(exc).__name__}"
 

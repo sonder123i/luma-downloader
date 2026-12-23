@@ -361,3 +361,175 @@ def install_override(
         remove_finder()
         sys.meta_path.insert(0, _OverrideFinder(active))
     return True
+
+
+_ALLOWED_PYPI_HOSTS = frozenset({"pypi.org", "files.pythonhosted.org"})
+_MAX_WHEEL_DOWNLOAD_BYTES = 25 * 1024 * 1024
+_DEFAULT_TIMEOUT = 12
+
+
+def normalize_channel(channel: str | None) -> str:
+    return "nightly" if str(channel or "").strip().lower() == "nightly" else "stable"
+
+
+def _is_prerelease(version: str) -> bool:
+    return bool(re.search(r"(?:a|b|rc|dev)\d*$", str(version or "").strip(), re.I))
+
+
+def _validate_pypi_url(url: str) -> str:
+    from urllib.parse import urlsplit
+    parsed = urlsplit(str(url or "").strip())
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _ALLOWED_PYPI_HOSTS:
+        raise UpdateError("更新源地址不在允许的 HTTPS 白名单内。")
+    return parsed.geturl()
+
+
+def _default_fetch_json(url: str, timeout: int = _DEFAULT_TIMEOUT) -> dict[str, object]:
+    import urllib.request
+    safe_url = _validate_pypi_url(url)
+    req = urllib.request.Request(safe_url, headers={"User-Agent": "LumaDownloader-CoreUpdater/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read(8 * 1024 * 1024)
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict):
+        raise UpdateError("更新元数据格式无效。")
+    return data
+
+
+def _default_fetch_bytes(url: str, timeout: int = _DEFAULT_TIMEOUT) -> bytes:
+    import urllib.request
+    safe_url = _validate_pypi_url(url)
+    req = urllib.request.Request(safe_url, headers={"User-Agent": "LumaDownloader-CoreUpdater/1.0"})
+    buf = bytearray()
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        while True:
+            chunk = resp.read(65536)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if len(buf) > _MAX_WHEEL_DOWNLOAD_BYTES:
+                raise UpdateError("更新包下载体积超出安全上限。")
+    return bytes(buf)
+
+
+def select_wheel_from_payload(
+    payload: dict[str, object],
+    *,
+    channel: str = "stable",
+) -> tuple[str, str, str, str] | None:
+    """Return ``(version, filename, url, sha256)`` for the newest matching wheel."""
+    ch = normalize_channel(channel)
+    releases = payload.get("releases")
+    if not isinstance(releases, dict):
+        return None
+    best: tuple[tuple[tuple[int, int, int, int], int, int], str, str, str, str] | None = None
+    for ver, files in releases.items():
+        if not isinstance(ver, str) or not isinstance(files, list):
+            continue
+        if ch == "stable" and _is_prerelease(ver):
+            continue
+        key = parse_version_key(ver)
+        if key[0] == (0, 0, 0, 0):
+            continue
+        for entry in files:
+            if not isinstance(entry, dict):
+                continue
+            if entry.get("yanked"):
+                continue
+            if entry.get("packagetype") != "bdist_wheel":
+                continue
+            filename = str(entry.get("filename") or "")
+            if not filename.endswith(".whl"):
+                continue
+            url = str(entry.get("url") or "")
+            digests = entry.get("digests")
+            sha = str(digests.get("sha256") if isinstance(digests, dict) else "").strip().lower()
+            if not _HEX64.fullmatch(sha):
+                continue
+            try:
+                safe_url = _validate_pypi_url(url)
+            except UpdateError:
+                continue
+            if best is None or key > best[0]:
+                best = (key, ver, filename, safe_url, sha)
+    if best is None:
+        return None
+    return best[1], best[2], best[3], best[4]
+
+
+def check_remote_update(
+    current_version: str | None,
+    *,
+    channel: str = "stable",
+    fetch_json=None,
+) -> dict[str, object]:
+    """Check PyPI for a newer yt-dlp (+ optional yt-dlp-ejs) wheel on ``channel``."""
+    ch = normalize_channel(channel)
+    loader = fetch_json or _default_fetch_json
+    try:
+        main_payload = loader("https://pypi.org/pypi/yt-dlp/json")
+        picked = select_wheel_from_payload(main_payload, channel=ch)
+        if picked is None:
+            return {
+                "ok": False,
+                "channel": ch,
+                "current": str(current_version or ""),
+                "latest": "",
+                "available": False,
+                "wheels": [],
+                "message": "未找到匹配的解析内核更新包。",
+            }
+        latest_ver, fname, url, sha = picked
+        wheels: list[tuple[str, str, str]] = [(fname, url, sha)]
+        available = parse_version_key(latest_ver) > parse_version_key(current_version)
+        if available:
+            try:
+                ejs_payload = loader("https://pypi.org/pypi/yt-dlp-ejs/json")
+                ejs_picked = select_wheel_from_payload(ejs_payload, channel=ch)
+                if ejs_picked is not None:
+                    _, e_fname, e_url, e_sha = ejs_picked
+                    wheels.append((e_fname, e_url, e_sha))
+            except Exception:
+                # yt-dlp-ejs is best-effort companion; yt-dlp wheel still updates safely.
+                pass
+        label = "预览版" if ch == "nightly" else "稳定版"
+        msg = (
+            f"发现新内核 {latest_ver}（{label}），可下载并重启后生效。"
+            if available
+            else f"当前已是{label}最新内核（{current_version or latest_ver}）。"
+        )
+        return {
+            "ok": True,
+            "channel": ch,
+            "current": str(current_version or ""),
+            "latest": latest_ver,
+            "available": available,
+            "wheels": wheels,
+            "message": msg,
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "channel": ch,
+            "current": str(current_version or ""),
+            "latest": "",
+            "available": False,
+            "wheels": [],
+            "message": f"检查解析内核更新失败：{type(exc).__name__}",
+        }
+
+
+def download_and_stage(
+    data_dir: Path | str,
+    wheels: Sequence[tuple[str, str, str]],
+    *,
+    fetch_bytes=None,
+) -> dict[str, object]:
+    """Download HTTPS wheels with SHA-256 verification and stage into ``core_update.next``."""
+    loader = fetch_bytes or _default_fetch_bytes
+    blobs: list[tuple[str, bytes, str]] = []
+    for filename, url, expected_sha256 in wheels:
+        safe_url = _validate_pypi_url(url)
+        data = loader(safe_url)
+        blobs.append((filename, data, expected_sha256))
+    return stage_from_wheels(data_dir, blobs)

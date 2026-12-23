@@ -973,13 +973,18 @@ Item {
                                     SectionHeading { text: "解析内核（yt-dlp）" }
                                     SettingRow {
                                         title: stage.coreUpdateStatusText || "当前使用内置解析内核"
-                                        hint: settingsRoot.coreMessage.length > 0 ? settingsRoot.coreMessage : "仅在点击检查时核对本地与更新状态，不泄露账号信息。"
+                                        hint: (settingsRoot.d && settingsRoot.d.coreUpdateMessage)
+                                            ? settingsRoot.d.coreUpdateMessage
+                                            : (settingsRoot.coreMessage.length > 0 ? settingsRoot.coreMessage : "仅在开启启动检查或点击按钮时访问 PyPI 官方 HTTPS 源，校验 SHA-256。")
                                         DesktopChip {
-                                            label: "检查状态"; primaryStyle: true
+                                            label: (settingsRoot.d && settingsRoot.d.coreUpdateBusy) ? "检查中…" : "检查更新"
+                                            primaryStyle: true
+                                            enabled: !(settingsRoot.d && settingsRoot.d.coreUpdateBusy)
                                             onClicked: {
                                                 if (typeof stage.refreshRuntimeDiagnostics === "function")
                                                     stage.refreshRuntimeDiagnostics()
-                                                settingsRoot.coreMessage = "已刷新本地解析内核状态。"
+                                                if (settingsRoot.d && typeof settingsRoot.d.checkCoreUpdate === "function")
+                                                    settingsRoot.d.checkCoreUpdate()
                                             }
                                         }
                                     }
