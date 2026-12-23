@@ -302,7 +302,7 @@ Item {
 
                                 Text {
                                     width: parent.width
-                                    text: cardItem.status === "ready" ? (cardItem.mode === "share" ? "可打开网盘" : "可加入队列") : cardItem.statusText
+                                    text: cardItem.status === "ready" ? (cardItem.mode === "share" ? "可打开网盘" : "可下载") : cardItem.statusText
                                     color: isIssue ? tokens.stateError : tokens.textSecondary
                                     font.family: tokens.fontFamily
                                     font.pixelSize: tokens.typeMicro
@@ -555,17 +555,17 @@ Item {
                             LinkButton {
                                 id: submit; anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                                 objectName: "enqueueEntry"
-                                width: subItems.length ? Math.max(156, implicitWidth) : implicitWidth
+                                width: Math.max(subItems.length ? 144 : 104, implicitWidth)
                                 paletteTokens: posterRoot.tokens
                                 visible: heroDetailItem.status === "ready" && (canEnqueue || subItems.length > 0)
                                 enabled: stage.canEnqueueSelected && !heroDetailItem.codecConflict && (heroDetailItem.output !== "clip" || Boolean(stage.clipFeedback && stage.clipFeedback.valid))
                                 primary: true
-                                text: subItems.length && !selectedCount ? "等待勾选" : "加入队列"
+                                text: subItems.length && !selectedCount ? "等待勾选" : "下载"
                                 Accessible.description: summary.text + "。Ctrl + Shift + Enter 核对输出"
                                 onClicked: {
                                     actionBar.failure = ""
                                     if (!stage.enqueueEntry(heroDetailItem.entryKey) && !stage.outputConfirmOpen)
-                                        actionBar.failure = stage.paramsError || "未加入队列，请核对下载选项后重试"
+                                        actionBar.failure = stage.paramsError || "未能开始下载，请核对下载选项后重试"
                                 }
                             }
                         }
@@ -586,6 +586,7 @@ Item {
 
                                 // Artwork and details
                                 Row {
+                                    id: overview
                                     width: parent.width
                                     spacing: 28
 
@@ -734,7 +735,7 @@ Item {
                                     // Metadata and primary actions
                                     Column {
                                         width: parent.width - posterFrame.width - 28
-                                        spacing: 12
+                                        spacing: 10
                                         y: Math.max(0, (posterFrame.height - implicitHeight) / 2)
 
                                         Text {
@@ -768,7 +769,7 @@ Item {
                                             objectName: "entryFeedback"
                                             readonly property bool pending: heroDetailItem.status === "parsing"
                                             readonly property bool failed: (heroDetailItem.status === "failed" && !row.canAuthorize) || heroDetailItem.status === "issue"
-                                            height: Math.max(44, statusLbl.implicitHeight + 20)
+                                            height: pending || failed ? Math.max(44, statusLbl.implicitHeight + 20) : statusLbl.implicitHeight
                                             radius: Math.min(22, height / 2)
                                             color: failed ? Qt.rgba(tokens.stateError.r, tokens.stateError.g, tokens.stateError.b, 0.09)
                                                 : pending ? tokens.controlFace : "transparent"
@@ -829,7 +830,8 @@ Item {
                                         }
 
                                         // Quick reversible output mode bar (DEVELOPMENT-RULES §6)
-                                        Row {
+                                        Flow {
+                                            width: parent.width
                                             id: quickOutputModeRow
                                             objectName: "quickOutputModes"
                                             spacing: 6
@@ -924,92 +926,6 @@ Item {
                                                 height: 32; size: 12; inset: 10; soft: true
                                                 text: "恢复默认编码"
                                                 onClicked: stage.updateParams({"videoCodec":""})
-                                            }
-                                        }
-
-                                        // Full parameter line of the selected tier (clarity · codec · bitrate · size)
-                                        Text {
-                                            id: qualityDetail
-                                            objectName: "qualityDetail"
-                                            width: parent.width
-                                            readonly property string detailText: String(heroDetailItem.currentQuality.description || "")
-                                            visible: heroDetailItem.status === "ready" && heroDetailItem.output === "video" && detailText.length > 0
-                                            text: detailText
-                                            color: tokens.textMuted
-                                            font.family: tokens.fontFamily
-                                            font.pixelSize: tokens.typeMicro
-                                            wrapMode: Text.Wrap
-                                            maximumLineCount: 2
-                                            elide: Text.ElideRight
-                                        }
-
-                                        // Audio-only streams (AAC/M4A) and the MP3 conversion
-                                        Flow {
-                                            id: audioFlow
-                                            objectName: "audioOptions"
-                                            width: parent.width
-                                            spacing: 6
-                                            visible: heroDetailItem.status === "ready" && canEnqueue &&
-                                                     heroDetailItem.audioStreams && heroDetailItem.audioStreams.length > 0 &&
-                                                     ["video", "audio", "original_audio", "clip", "live"].includes(heroDetailItem.output)
-                                            Repeater {
-                                                model: heroDetailItem.audioStreams.filter(t => !quickOutputModeRow.visible || t.mode !== "audio")
-                                                delegate: LinkButton {
-                                                    required property var modelData
-                                                    objectName: "audio-" + (modelData.format_id || "mp3")
-                                                    paletteTokens: posterRoot.tokens
-                                                    height: 32; size: 12; inset: 10
-                                                    soft: true
-                                                    selected: heroDetailItem.output === modelData.mode &&
-                                                              String(stage.params.audioFormatId || "") === String(modelData.format_id || "")
-                                                    primary: selected && !tokens.isContrast
-                                                    text: modelData.label
-                                                    Accessible.name: text + (selected ? "，已选中" : "")
-                                                    onClicked: {
-                                                        if (modelData.mode === "audio")
-                                                            stage.updateParams({ "outputMode": "audio", "audioFormatId": "" });
-                                                        else
-                                                            stage.updateParams({ "outputMode": "original_audio", "audioFormatId": String(modelData.format_id || "") });
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        Text {
-                                            objectName: "audioOutputHint"
-                                            width: parent.width
-                                            visible: heroDetailItem.status === "ready" &&
-                                                     ["audio", "original_audio"].includes(heroDetailItem.output)
-                                            text: "当前为仅音频输出，点击「视频成品」或视频画质即可切回"
-                                            textFormat: Text.PlainText
-                                            color: tokens.textMuted
-                                            font.family: tokens.fontFamily
-                                            font.pixelSize: tokens.typeMicro
-                                            wrapMode: Text.Wrap
-                                        }
-
-                                        // Locked tiers (membership / login) shown as disabled grey rows
-                                        Column {
-                                            objectName: "lockedQualities"
-                                            width: parent.width
-                                            spacing: 4
-                                            visible: heroDetailItem.status === "ready" && heroDetailItem.lockedQualities &&
-                                                     heroDetailItem.lockedQualities.length > 0
-                                            Repeater {
-                                                model: heroDetailItem.lockedQualities
-                                                delegate: Text {
-                                                    required property var modelData
-                                                    width: parent.width
-                                                    text: "锁定 · " + modelData.label + " · " + modelData.reason
-                                                    textFormat: Text.PlainText
-                                                    color: tokens.textMuted
-                                                    font.family: tokens.fontFamily
-                                                    font.pixelSize: tokens.typeMicro
-                                                    opacity: 0.8
-                                                    wrapMode: Text.Wrap
-                                                    maximumLineCount: 2
-                                                    elide: Text.ElideRight
-                                                }
                                             }
                                         }
 
@@ -1164,16 +1080,118 @@ Item {
                                                 text: "网页辅助"
                                                 onClicked: stage.accounts.pickVideo(heroDetailItem.entryKey)
                                             }
-                                            LinkButton {
-                                                objectName: "entryAccount"
+                                        }
+                                    }
+                                }
+
+                                // Use the full content width for track choices and access notes.
+                                Column {
+                                    id: trackDetails
+                                    objectName: "trackDetails"
+                                    width: parent.width
+                                    spacing: 10
+                                    visible: implicitHeight > 0
+
+                                    // Full parameter line of the selected tier (clarity · codec · bitrate · size)
+                                    Text {
+                                        id: qualityDetail
+                                        objectName: "qualityDetail"
+                                        width: parent.width
+                                        readonly property string detailText: String(heroDetailItem.currentQuality.description || "")
+                                        visible: heroDetailItem.status === "ready" && heroDetailItem.output === "video" && detailText.length > 0
+                                        text: detailText
+                                        color: tokens.textMuted
+                                        font.family: tokens.fontFamily
+                                        font.pixelSize: tokens.typeMicro
+                                        wrapMode: Text.Wrap
+                                        maximumLineCount: 2
+                                        elide: Text.ElideRight
+                                    }
+
+                                    // Audio-only streams (AAC/M4A) and the MP3 conversion
+                                    Flow {
+                                        id: audioFlow
+                                        objectName: "audioOptions"
+                                        width: parent.width
+                                        spacing: 6
+                                        visible: heroDetailItem.status === "ready" && canEnqueue &&
+                                                 heroDetailItem.audioStreams && heroDetailItem.audioStreams.length > 0 &&
+                                                 ["video", "audio", "original_audio", "clip", "live"].includes(heroDetailItem.output)
+                                        Repeater {
+                                            model: heroDetailItem.audioStreams.filter(t => !quickOutputModeRow.visible || t.mode !== "audio")
+                                            delegate: LinkButton {
+                                                required property var modelData
+                                                objectName: "audio-" + (modelData.format_id || "mp3")
                                                 paletteTokens: posterRoot.tokens
-                                                readonly property string provider: (row.displayHost && heroDetailItem.entryKey) ?
-                                                    stage.accounts.entryPlatform(heroDetailItem.entryKey) : ""
-                                                visible: !!provider && ["failed", "ready"].includes(heroDetailItem.status)
-                                                glyph: "account"
-                                                text: provider === "bilibili" ? "B 站账号" : "YouTube 会话"
-                                                onClicked: stage.accounts.forEntry(heroDetailItem.entryKey)
+                                                height: 32; size: 12; inset: 10
+                                                soft: true
+                                                selected: heroDetailItem.output === modelData.mode &&
+                                                          String(stage.params.audioFormatId || "") === String(modelData.format_id || "")
+                                                primary: selected && !tokens.isContrast
+                                                text: modelData.label
+                                                Accessible.name: text + (selected ? "，已选中" : "")
+                                                onClicked: {
+                                                    if (modelData.mode === "audio")
+                                                        stage.updateParams({ "outputMode": "audio", "audioFormatId": "" });
+                                                    else
+                                                        stage.updateParams({ "outputMode": "original_audio", "audioFormatId": String(modelData.format_id || "") });
+                                                }
                                             }
+                                        }
+                                    }
+
+                                    Text {
+                                        objectName: "audioOutputHint"
+                                        width: parent.width
+                                        visible: heroDetailItem.status === "ready" &&
+                                                 ["audio", "original_audio"].includes(heroDetailItem.output)
+                                        text: "当前为仅音频输出，点击「视频成品」或视频画质即可切回"
+                                        textFormat: Text.PlainText
+                                        color: tokens.textMuted
+                                        font.family: tokens.fontFamily
+                                        font.pixelSize: tokens.typeMicro
+                                        wrapMode: Text.Wrap
+                                    }
+
+                                    Row {
+                                        width: parent.width
+                                        spacing: 12
+                                        Text {
+                                            id: lockedNotes
+                                            objectName: "lockedQualities"
+                                            visible: heroDetailItem.status === "ready" && heroDetailItem.lockedQualities.length > 0
+                                            width: parent.width - (accountLink.visible ? accountLink.width + parent.spacing : 0)
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: {
+                                                const groups = []
+                                                for (const tier of heroDetailItem.lockedQualities) {
+                                                    let group = groups.find(g => g.reason === tier.reason)
+                                                    if (!group) {
+                                                        group = { reason: tier.reason, qualities: [] }
+                                                        groups.push(group)
+                                                    }
+                                                    group.qualities.push(tier.label)
+                                                }
+                                                return groups.map(g => g.qualities.join("、") + "  ·  " + g.reason).join("    ")
+                                            }
+                                            textFormat: Text.PlainText
+                                            font.family: tokens.fontFamily
+                                            font.pixelSize: tokens.typeMicro
+                                            color: tokens.textMuted
+                                            wrapMode: Text.Wrap
+                                        }
+                                        LinkButton {
+                                            id: accountLink
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            objectName: "entryAccount"
+                                            paletteTokens: posterRoot.tokens
+                                            readonly property string provider: (row.displayHost && heroDetailItem.entryKey) ?
+                                                stage.accounts.entryPlatform(heroDetailItem.entryKey) : ""
+                                            visible: !!provider && ["failed", "ready"].includes(heroDetailItem.status)
+                                            glyph: "account"
+                                            size: 12; inset: 10; height: 30
+                                            text: provider === "bilibili" ? "B 站账号" : "YouTube 会话"
+                                            onClicked: stage.accounts.forEntry(heroDetailItem.entryKey)
                                         }
                                     }
                                 }
@@ -1203,7 +1221,8 @@ Item {
                                         tokens: posterRoot.tokens
                                         stage: posterRoot.stage
                                         entry: heroDetailItem.row
-                                        available: stageScroll.height - posterFrame.height - stageCol.spacing - 12
+                                        available: stageScroll.height - overview.height - stageCol.spacing - 12
+                                                   - (trackDetails.visible ? trackDetails.height + stageCol.spacing : 0)
                                     }
                                 }
 

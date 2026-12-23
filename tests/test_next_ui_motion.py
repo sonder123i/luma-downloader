@@ -807,6 +807,8 @@ class TestWorkbenchInteraction(unittest.TestCase):
                          "仅音频 · AAC · 56 kbps · M4A · 693 KB")
         self.assertEqual(find("audio-mp3").property("text"), "仅音频 · 转为 MP3")
         self.assertIsNotNone(find("lockedQualities"))
+        self.assertEqual(find("enqueueEntry").property("text"), "下载")
+        self.assertGreater(find("audioOptions").width(), self.win.width() * .67)
 
         # Clicking an AAC row switches the output mode and exact stream.
         target = find("audio-30216")

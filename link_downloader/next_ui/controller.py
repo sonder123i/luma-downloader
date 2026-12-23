@@ -1915,9 +1915,9 @@ class RealStageController(QObject):
                     "source": src,
                     "displayHost": host,
                     "title": "微信视频号" if web_media.channels_page(item.url) else f"{SOURCE_LABELS.get(src, src)} · {host}",
-                    "subtitle": "已识别提取码/密钥（仅驻留内存，不回显）" if item.password else ("打开网盘并选择文件" if is_pan else "可加入队列或调整下载选项"),
+                    "subtitle": "已识别提取码/密钥（仅驻留内存，不回显）" if item.password else ("打开网盘并选择文件" if is_pan else "可下载或调整下载选项"),
                     "status": "ready",
-                    "statusText": "已识别分享链接，请打开网盘选择文件。" if is_pan else "链接已识别，可直接加入队列。",
+                    "statusText": "已识别分享链接，请打开网盘选择文件。" if is_pan else "链接已识别，可直接下载。",
                     "statusLevel": "success",
                     "issueCode": "",
                     "mode": "share" if is_pan else "single",
@@ -2744,7 +2744,7 @@ class RealStageController(QObject):
                 "subItems": subs,
                 "status": "ready",
                 "statusText": (
-                    f"已加载图集 {len(subs)} 项，勾选后加入队列。"
+                    f"已加载图集 {len(subs)} 项，勾选后点击「下载」。"
                     if not invalid
                     else f"已加载图集 {len(subs)} 项，其中 {invalid} 项媒体选择无效，无法入队。"
                 ),
@@ -2857,7 +2857,7 @@ class RealStageController(QObject):
             "collectionCount": len(subs) if mode != "parts" else 0,
             "subItems": subs,
             "status": "ready",
-            "statusText": f"已加载 {len(subs)} 项，勾选后点击加入队列。",
+            "statusText": f"已加载 {len(subs)} 项，勾选后点击「下载」。",
             "statusLevel": "success",
             "canEnqueue": bool(subs),
         }
@@ -3106,7 +3106,7 @@ class RealStageController(QObject):
                     continue
                 self._parsed_model.update_entry(
                     str(e["entryKey"]),
-                    {"status": "ready", "statusText": "已取消读取，可直接加入队列。", "statusLevel": "info"},
+                    {"status": "ready", "statusText": "已取消读取，可直接下载。", "statusLevel": "info"},
                     ["status", "statusText", "statusLevel"],
                 )
         self.canEnqueueSelectedChanged.emit()
@@ -4771,7 +4771,7 @@ class RealStageController(QObject):
             return fail("当前焦点集的档位读取失败，请重新读取或取消勾选该集。")
         output_mode = str(self._params.get("outputMode") or "video")
         if output_mode in {"comments", "live"}:
-            return fail("当前模式暂不支持自定义输出预览，请直接点击「加入队列」。")
+            return fail("当前模式暂不支持自定义输出预览，请直接点击「下载」。")
         modes_by_key = {str(m.get("key")): m for m in (self._param_options.get("outputModes") or [])}
         active_mode = modes_by_key.get(output_mode)
         if active_mode is not None and not active_mode.get("enabled"):
@@ -4786,12 +4786,12 @@ class RealStageController(QObject):
                     else self._private_sub_urls.get(key) or {})
         if subs:
             if entry.get("mode") == "gallery":
-                return fail("图集请直接点击「加入队列」或使用图集选择面板。")
+                return fail("图集请直接点击「下载」或使用图集选择面板。")
             checked = [s for s in subs if s.get("checked") and s.get("selectable", True) and s.get("itemKey") in sub_urls]
             if not checked:
                 return fail("请先勾选 1 集后再自定义输出。")
             if len(checked) > 1:
-                return fail("当前已勾选多集，请直接点击「加入队列」走批量路径，或只勾选 1 集后自定义输出。")
+                return fail("当前已勾选多集，请直接点击「下载」批量下载，或只勾选 1 集后自定义输出。")
             target_item = checked[0]
             item_key = str(target_item.get("itemKey") or "")
             raw_url = str(sub_urls.get(item_key) or "")
