@@ -134,9 +134,9 @@ def main(argv: list[str]) -> int:
         app_py = install_dir / "runtime" / "python" / "python.exe"
         version_probe = run(
             [app_py, "-E", "-s", "-B", "-c",
-             "import sys,json; from PySide6.QtCore import QCoreApplication; "
+             "import sys,json; from PySide6.QtWidgets import QApplication; "
              "from link_downloader.brand import VERSION, CHANNEL, RELEASE_LABEL, configure_brand; "
-             "a=QCoreApplication([]); configure_brand(a); "
+             "a=QApplication([]); configure_brand(a); "
              "print(json.dumps({'version':VERSION,'qt_version':a.applicationVersion(),"
              "'channel':CHANNEL,'label':RELEASE_LABEL},ensure_ascii=False))"],
             cwd=str(install_dir), timeout=120,
@@ -240,9 +240,14 @@ def main(argv: list[str]) -> int:
             "uninstall_entry_after": entry_after,
             "data_hashes_after": data_after,
         }
+        # Inno Setup cannot delete its own running unins000.exe during uninstall;
+        # that single file may remain until the next reboot, while the registered
+        # uninstall entry and all application payload are removed.
         report["checks"]["uninstall_removed_app"] = (
             uninst.returncode == 0 and not (install_dir / "runtime" / "python" / "pythonw.exe").is_file()
-            and not (install_dir / "unins000.exe").is_file() and entry_after is None
+            and not (install_dir / "unins000.dat").is_file()
+            and set(leftovers) <= {"unins000.exe"}
+            and entry_after is None
         )
         report["checks"]["uninstall_preserved_data"] = (
             all(report["data_hashes"][k]["exists"] and report["data_hashes"][k]["sha256"] == data_after[k]
