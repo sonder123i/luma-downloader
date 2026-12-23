@@ -3,6 +3,7 @@ using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -31,6 +32,8 @@ class WindowsSetup {
     const string PreviousBackup = "previous.bak";
     const string BackupManifest = "manifest.txt";
     const string InstallManifest = "install-manifest.txt";
+    const string UpdateErrorLog = "update-error.txt";
+    const string DesktopLinkName = Name + ".lnk";
     const string UninstallRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LumaDownloader";
     const string AppVersion = "0.0.0-preview";
     static readonly string[] ManagedLinks = new string[] {
@@ -429,6 +432,11 @@ class WindowsSetup {
     }
 
     public static void Install(Stream zip, string hash, string root, string menu) {
+        Install(zip, hash, root, menu, false, null, null);
+    }
+
+    public static string Install(Stream zip, string hash, string root, string menu, bool createDesktopLink, string desktopDir, Action<int, string> progress) {
+        if (progress != null) progress(2, "正在校验安装包完整性…");
         if (Hash(zip) != hash) throw new InvalidDataException("安装包校验失败，请重新获取安装包。");
         zip.Position = 0;
         Directory.CreateDirectory(root);
@@ -443,6 +451,16 @@ class WindowsSetup {
             try {
                 Directory.CreateDirectory(stage);
                 using (var archive = new ZipArchive(zip, ZipArchiveMode.Read, true)) {
+                    long totalBytes = 0;
+                    int totalFiles = 0;
+                    foreach (var entry in archive.Entries) {
+                        bool isDir;
+                        EntryRelative(entry.FullName, out isDir);
+                        if (!isDir) { totalBytes += Math.Max(0, entry.Length); totalFiles++; }
+                    }
+                    long extractedBytes = 0;
+                    int extractedFiles = 0;
+                    int lastPercent = -1;
                     foreach (var item in archive.Entries) {
                         bool directory;
                         string relative = EntryRelative(item.FullName, out directory);
@@ -455,8 +473,24 @@ class WindowsSetup {
                         item.ExtractToFile(path);
                         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                             throw new InvalidDataException("安装包含重解析点。");
+                        extractedBytes += Math.Max(0, item.Length);
+                        extractedFiles++;
+                        if (progress != null) {
+                            int pct = totalBytes > 0
+                                ? Math.Min(88, 5 + (int)((extractedBytes * 83L) / totalBytes))
+                                : Math.Min(88, 5 + (extractedFiles * 83) / Math.Max(1, totalFiles));
+                            if (pct != lastPercent) {
+                                lastPercent = pct;
+                                double doneMb = extractedBytes / 1048576.0;
+                                double allMb = totalBytes / 1048576.0;
+                                progress(pct, String.Format(CultureInfo.InvariantCulture,
+                                    "正在解压：{0:F1} / {1:F1} MB（{2}/{3} 个文件）",
+                                    doneMb, allMb, extractedFiles, totalFiles));
+                            }
+                        }
                     }
                 }
+                if (progress != null) progress(90, "正在校验已解压文件 SHA-256…");
                 RejectReparsePoints(stage);
                 Verify(stage);
                 RejectReparsePoints(stage);
@@ -466,10 +500,32 @@ class WindowsSetup {
                 throw;
             }
         } else {
+            if (progress != null) progress(90, "正在复核已安装文件 SHA-256…");
             Verify(folder);
         }
+        if (progress != null) progress(96, "正在更新启动入口…");
         if (!IsCurrentLayout(root, menu, folder)) SwitchShortcuts(root, menu, folder);
+        if (createDesktopLink && !String.IsNullOrEmpty(desktopDir)) {
+            Directory.CreateDirectory(desktopDir);
+            RequireSafeDirectory(desktopDir);
+            string deskLink = Path.Combine(desktopDir, DesktopLinkName);
+            if (File.Exists(deskLink)) {
+                try { CheckedTarget(root, deskLink); } catch (IOException) { deskLink = null; }
+            }
+            if (deskLink != null) {
+                string tmpDesk = Path.Combine(desktopDir, "tmp-desk-" + Guid.NewGuid().ToString("N").Substring(0, 12) + ".lnk");
+                try {
+                    SaveShortcut(tmpDesk, folder, NextUiArgs, Product + " · 微光工作台");
+                    if (File.Exists(deskLink)) File.Replace(tmpDesk, deskLink, null);
+                    else File.Move(tmpDesk, deskLink);
+                } finally {
+                    try { if (File.Exists(tmpDesk)) File.Delete(tmpDesk); } catch { }
+                }
+            }
+        }
         WriteInstallManifest(root, folder, hash);
+        if (progress != null) progress(100, "安装完成");
+        return folder;
     }
 
     static bool IsHex16(string name) {
@@ -565,6 +621,10 @@ class WindowsSetup {
     // folders and the install manifest. User data (%LOCALAPPDATA%\LinkDownloadDesktop)
     // and downloaded files are never touched.
     public static void Uninstall(string root, string menu, bool removeRegistry) {
+        Uninstall(root, menu, removeRegistry, null);
+    }
+
+    public static void Uninstall(string root, string menu, bool removeRegistry, string desktopDir) {
         string fullRoot = Path.GetFullPath(root);
         string fullMenu = Path.GetFullPath(menu);
         string rootVol = Path.GetPathRoot(fullRoot);
@@ -633,6 +693,15 @@ class WindowsSetup {
                 Directory.Delete(fullRoot, false);
         }
 
+        if (!String.IsNullOrEmpty(desktopDir) && Directory.Exists(desktopDir) &&
+            (File.GetAttributes(desktopDir) & FileAttributes.ReparsePoint) == 0) {
+            string deskLink = Path.Combine(desktopDir, DesktopLinkName);
+            if (File.Exists(deskLink)) {
+                bool owned = false;
+                try { CheckedTarget(fullRoot, deskLink); owned = true; } catch (IOException) { }
+                if (owned) File.Delete(deskLink);
+            }
+        }
         if (removeRegistry) RemoveUninstallEntry();
     }
 
@@ -739,12 +808,39 @@ class WindowsSetup {
         }
     }
 
-    static void InstallEmbedded(string root, string menu, bool registerUninstall) {
+    static string DefaultInstallRoot() {
+        string programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
+        string legacyRoot = Path.Combine(programs, "LinkDesktop");
+        string legacyMenu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "LinkDesktop");
+        if (HasExistingInstall(legacyRoot, legacyMenu)) return legacyRoot;
+        return Path.Combine(programs, "LumaDownloader");
+    }
+
+    static string LaunchLuma(string folder) {
+        string exe = Path.Combine(folder, Entry);
+        if (!File.Exists(exe)) return "未找到启动文件：" + exe;
+        var psi = new ProcessStartInfo {
+            FileName = exe,
+            Arguments = NextUiArgs,
+            WorkingDirectory = folder,
+            UseShellExecute = false
+        };
+        psi.EnvironmentVariables.Remove("PYTHONHOME");
+        psi.EnvironmentVariables.Remove("PYTHONPATH");
+        psi.EnvironmentVariables["PYTHONNOUSERSITE"] = "1";
+        psi.EnvironmentVariables["PYTHONDONTWRITEBYTECODE"] = "1";
+        Process.Start(psi);
+        return null;
+    }
+
+    static string InstallEmbedded(string root, string menu, bool registerUninstall, bool createDesktopLink, string desktopDir, Action<int, string> progress) {
         var assembly = Assembly.GetExecutingAssembly();
+        string folder;
         using (var zip = assembly.GetManifestResourceStream("bundle"))
         using (var reader = new StreamReader(assembly.GetManifestResourceStream("sha256")))
-            Install(zip, reader.ReadToEnd().Trim(), root, menu);
+            folder = Install(zip, reader.ReadToEnd().Trim(), root, menu, createDesktopLink, desktopDir, progress);
         if (registerUninstall) RegisterUninstallEntry(root);
+        return folder;
     }
 
     static bool HasExistingInstall(string root, string menu) {
@@ -755,69 +851,95 @@ class WindowsSetup {
     }
 
     static int ShowSetup(string root, string menu, bool startInUninstallMode) {
+        string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         Application.EnableVisualStyles();
         using (var window = new Form()) {
-            window.Text = Product + " · Windows 内测";
+            window.Text = Product + " · Windows";
             window.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             window.Font = new Font("Microsoft YaHei UI", 10);
             window.StartPosition = FormStartPosition.CenterScreen;
             window.FormBorderStyle = FormBorderStyle.FixedDialog;
             window.MaximizeBox = false;
-            window.ClientSize = new Size(492, 225);
-            var title = new Label { Left=24, Top=20, Width=440, Height=34,
+            window.ClientSize = new Size(512, 260);
+            var title = new Label { Left=24, Top=20, Width=464, Height=34,
                 Font=new Font(window.Font.FontFamily, 14, FontStyle.Bold),
                 Text=startInUninstallMode ? "卸载 " + Product : "安装 " + Product };
-            var note = new Label { Left=24, Top=64, Width=445, Height=70,
+            var note = new Label { Left=24, Top=62, Width=464, Height=68,
                 Text=startInUninstallMode
-                    ? "仅移除程序文件与开始菜单快捷方式。\n用户设置、历史库和已下载文件会全部保留。\n" + root
-                    : "请先退出正在运行的程序，包括托盘中的 Luma。\n安装后请从开始菜单打开。已有设置和下载文件会保留。\n" + root,
+                    ? "仅移除程序文件与自有快捷方式。\n用户设置、历史库和已下载文件会全部保留。\n" + root
+                    : "免管理员安装，自带运行环境。已有设置和下载文件会保留。\n" + root,
                 AutoEllipsis=true };
-            var bar = new ProgressBar { Left=24, Top=140, Width=440, Height=6,
-                Style=ProgressBarStyle.Marquee, Visible=false };
+            var desktopCheck = new CheckBox { Left=24, Top=136, Width=300, Height=24,
+                Text="创建桌面快捷方式（Luma）", Checked=true, Visible=!startInUninstallMode };
+            var status = new Label { Left=24, Top=162, Width=464, Height=20,
+                ForeColor=Color.FromArgb(80, 90, 105), Text="", Visible=false, AutoEllipsis=true };
+            var bar = new ProgressBar { Left=24, Top=184, Width=464, Height=10,
+                Style=ProgressBarStyle.Continuous, Minimum=0, Maximum=100, Value=0, Visible=false };
             string backupPath = Path.Combine(menu, PreviousBackup);
-            var back = new Button { Left=24, Top=165, Width=108, Height=36, Text="回退上一版",
+            var back = new Button { Left=24, Top=204, Width=108, Height=36, Text="回退上一版",
                 Visible=!startInUninstallMode && (File.Exists(backupPath) || Directory.Exists(backupPath)) };
-            var uninstallBtn = new Button { Left=140, Top=165, Width=82, Height=36, Text="卸载",
+            var uninstallBtn = new Button { Left=140, Top=204, Width=82, Height=36, Text="卸载",
                 Visible=startInUninstallMode || HasExistingInstall(root, menu) };
-            var cancel = new Button { Left=246, Top=165, Width=88, Height=36, Text="取消", DialogResult=DialogResult.Cancel };
-            var start = new Button { Left=344, Top=165, Width=120, Height=36, Text="安装或升级", Visible=!startInUninstallMode };
-            if (startInUninstallMode) { uninstallBtn.Left = 344; uninstallBtn.Width = 120; uninstallBtn.Text = "确认卸载"; }
-            window.Controls.AddRange(new Control[]{title,note,bar,back,uninstallBtn,cancel,start});
+            var cancel = new Button { Left=266, Top=204, Width=88, Height=36, Text="取消", DialogResult=DialogResult.Cancel };
+            var start = new Button { Left=364, Top=204, Width=124, Height=36, Text="安装或升级", Visible=!startInUninstallMode };
+            var launch = new Button { Left=364, Top=204, Width=124, Height=36, Text="立即打开 Luma", Visible=false };
+            if (startInUninstallMode) { uninstallBtn.Left = 364; uninstallBtn.Width = 124; uninstallBtn.Text = "确认卸载"; }
+            window.Controls.AddRange(new Control[]{title,note,desktopCheck,status,bar,back,uninstallBtn,cancel,start,launch});
             window.CancelButton = cancel;
             bool busy = false;
             int result = 0;
+            string installedFolder = null;
             window.FormClosing += (sender,e) => { if (busy) e.Cancel=true; };
             Action<string> run = action => {
                 if (busy) return;
                 busy=true;
-                start.Visible=back.Visible=uninstallBtn.Visible=cancel.Visible=false;
+                bool wantDesktop = desktopCheck.Checked;
+                start.Visible=back.Visible=uninstallBtn.Visible=cancel.Visible=desktopCheck.Visible=launch.Visible=false;
+                bar.Style = action=="install" ? ProgressBarStyle.Continuous : ProgressBarStyle.Marquee;
+                bar.Value = 0;
                 bar.Visible=true;
+                status.Text = action=="install" ? "准备中…" : "";
+                status.Visible = action=="install";
                 title.Text=action=="uninstall" ? "正在卸载" : (action=="rollback" ? "正在回退" : "正在安装");
                 note.Text=action=="uninstall"
                     ? "正在移除程序文件与快捷方式，保留用户数据。"
-                    : "正在校验程序文件，请稍候。\n完成前请勿启动 Luma。";
+                    : "正在校验并部署程序文件，请稍候。";
                 var worker = new Thread(() => {
                     string failure=null;
+                    string folderOut=null;
                     try {
-                        if (action=="uninstall") Uninstall(root, menu, true);
+                        if (action=="uninstall") Uninstall(root, menu, true, desktopDir);
                         else if (action=="rollback") Rollback(root, menu);
-                        else InstallEmbedded(root, menu, true);
+                        else folderOut = InstallEmbedded(root, menu, true, wantDesktop, desktopDir, (pct, msg) => {
+                            try {
+                                window.BeginInvoke((Action)(() => {
+                                    bar.Value = Math.Max(0, Math.Min(100, pct));
+                                    status.Text = msg;
+                                }));
+                            } catch { }
+                        });
                     } catch (Exception error) { failure=error.Message; }
                     window.BeginInvoke((Action)(() => {
                         busy=false;
+                        installedFolder = folderOut;
                         result=failure==null ? 0 : 1;
                         title.Text=failure==null
                             ? (action=="uninstall" ? "卸载完成" : (action=="rollback" ? "已回退到上一版" : "安装完成"))
                             : "未能完成操作";
                         note.Text=failure ?? (action=="uninstall"
                             ? "程序文件与快捷方式已移除；用户设置与下载文件已保留。"
-                            : (File.Exists(Path.Combine(menu, ClassicName + ".lnk"))
-                                ? "请从开始菜单打开「" + Name + "」或「" + ClassicName + "」。"
+                            : (action=="install"
+                                ? "已准备就绪！点击「立即打开 Luma」即可开始使用，也可随时从开始菜单打开。"
                                 : "请从开始菜单打开「" + Name + "」。"));
                         bar.Visible=false;
-                        cancel.Left=376;
-                        cancel.Text="关闭";
-                        cancel.Visible=true;
+                        status.Visible=false;
+                        if (failure == null && action == "install" && installedFolder != null) {
+                            cancel.Left = 266; cancel.Text = "稍后打开"; cancel.Visible = true;
+                            launch.Visible = true;
+                            window.AcceptButton = launch;
+                        } else {
+                            cancel.Left = 396; cancel.Text = "关闭"; cancel.Visible = true;
+                        }
                     }));
                 });
                 worker.SetApartmentState(ApartmentState.STA);
@@ -825,9 +947,16 @@ class WindowsSetup {
             };
             start.Click += (sender,e) => run("install");
             back.Click += (sender,e) => run("rollback");
+            launch.Click += (sender,e) => {
+                if (installedFolder != null) {
+                    string err = LaunchLuma(installedFolder);
+                    if (err != null) MessageBox.Show(window, err, Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                window.Close();
+            };
             uninstallBtn.Click += (sender,e) => {
                 if (!startInUninstallMode && MessageBox.Show(window,
-                    "仅移除程序文件与开始菜单快捷方式，设置、历史记录和下载文件会保留。确定继续吗？",
+                    "仅移除程序文件与自有快捷方式，设置、历史记录和下载文件会保留。确定继续吗？",
                     "卸载 " + Name, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 run("uninstall");
             };
@@ -839,17 +968,31 @@ class WindowsSetup {
     [STAThread]
     static int Main(string[] args) {
         bool test = args.Length == 2 && args[0] == "--verify-install";
+        bool testDesktop = args.Length == 2 && args[0] == "--verify-install-desktop";
         bool testUpgrade = args.Length == 2 && args[0] == "--verify-upgrade";
         bool testRollback = args.Length == 2 && args[0] == "--verify-rollback";
         bool testUninstall = args.Length == 2 && args[0] == "--verify-uninstall";
+        bool silentUpdate = args.Length == 4 && args[0] == "--silent-update";
         bool interactiveUninstall = args.Length == 1 && args[0] == "--uninstall";
-        bool headless = test || testUpgrade || testRollback || testUninstall;
+        bool headless = test || testDesktop || testUpgrade || testRollback || testUninstall || silentUpdate;
+        string errorLog = null;
         try {
-            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "LinkDesktop");
+            string root = DefaultInstallRoot();
             string menu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "LinkDesktop");
+            string desktopDir = null;
+            if (silentUpdate) {
+                root = Path.GetFullPath(args[1]);
+                menu = Path.GetFullPath(args[2]);
+                errorLog = Path.Combine(root, UpdateErrorLog);
+                bool relaunch = args[3] == "1" || String.Equals(args[3], "true", StringComparison.OrdinalIgnoreCase);
+                string active = InstallEmbedded(root, menu, false, false, null, null);
+                if (relaunch) LaunchLuma(active);
+                return 0;
+            }
             if (headless) {
                 string scratch = Path.GetFullPath(args[1]);
-                if (test && Directory.Exists(scratch)) return 2;
+                errorLog = scratch + ".error.txt";
+                if ((test || testDesktop) && Directory.Exists(scratch)) return 2;
                 if ((testUpgrade || testRollback || testUninstall) && !Directory.Exists(scratch)) return 2;
                 if (testUpgrade || testRollback || testUninstall) {
                     string volume = Path.GetPathRoot(scratch);
@@ -859,14 +1002,15 @@ class WindowsSetup {
                 }
                 root = Path.Combine(scratch, "Programs");
                 menu = Path.Combine(scratch, "Menu");
+                desktopDir = Path.Combine(scratch, "Desktop");
             }
             if (!headless) return ShowSetup(root, menu, interactiveUninstall);
             if (testRollback) Rollback(root, menu);
-            else if (testUninstall) Uninstall(root, menu, false);
-            else InstallEmbedded(root, menu, false);
+            else if (testUninstall) Uninstall(root, menu, false, desktopDir);
+            else InstallEmbedded(root, menu, false, testDesktop, desktopDir, null);
             return 0;
         } catch (Exception error) {
-            if (headless) File.WriteAllText(args[1] + ".error.txt", error.ToString());
+            if (headless && errorLog != null) File.WriteAllText(errorLog, error.ToString());
             else MessageBox.Show(error.Message, Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }

@@ -75,25 +75,30 @@ class TestWindowsSetupUninstall(unittest.TestCase):
 
             scratch = base / "install_root"
             err_file = Path(str(scratch) + ".error.txt")
-            res = subprocess.run([str(exe1), "--verify-install", str(scratch)], capture_output=True, text=True)
+            res = subprocess.run([str(exe1), "--verify-install-desktop", str(scratch)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, msg=(err_file.read_text(encoding="utf-8")
                                                       if err_file.exists() else res.stderr))
 
             programs = scratch / "Programs"
             menu = scratch / "Menu"
+            desktop = scratch / "Desktop"
             ver1_dir = programs / h1[:16]
             self.assertTrue(ver1_dir.is_dir())
             self.assertTrue((programs / "install-manifest.txt").is_file())
             self.assertTrue((menu / "Luma.lnk").is_file())
             self.assertTrue((menu / "Luma 经典界面.lnk").is_file())
+            self.assertTrue((desktop / "Luma.lnk").is_file())
+            foreign_desk = desktop / "Other.lnk"
+            foreign_desk.write_bytes(b"foreign-desktop-sentinel")
 
-            # Upgrade to v2 using a distinct EXE name (avoiding AV/lock reuse on CI).
+            # Silent update mode to v2 (no GUI, relaunch=0) using distinct EXE name.
             zip_v2 = base / "v2.zip"
             h2 = _make_bundle(zip_v2, "v2")
             exe2 = self._compile_setup(base, zip_v2, h2, "SetupTest-v2.exe")
-            res = subprocess.run([str(exe2), "--verify-upgrade", str(scratch)], capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, msg=(err_file.read_text(encoding="utf-8")
-                                                      if err_file.exists() else res.stderr))
+            res = subprocess.run([str(exe2), "--silent-update", str(programs), str(menu), "0"], capture_output=True, text=True)
+            upd_err = programs / "update-error.txt"
+            self.assertEqual(res.returncode, 0, msg=(upd_err.read_text(encoding="utf-8")
+                                                      if upd_err.exists() else res.stderr))
             ver2_dir = programs / h2[:16]
             self.assertTrue(ver2_dir.is_dir())
             self.assertTrue((menu / "previous.bak").is_dir())
@@ -124,16 +129,18 @@ class TestWindowsSetupUninstall(unittest.TestCase):
             self.assertEqual(res.returncode, 0, msg=(Path(str(scratch) + ".error.txt").read_text(encoding="utf-8")
                                                       if Path(str(scratch) + ".error.txt").exists() else res.stderr))
 
-            # Managed artifacts must be gone.
+            # Managed artifacts must be gone (including owned desktop shortcut).
             self.assertFalse(ver1_dir.exists())
             self.assertFalse(ver2_dir.exists())
             self.assertFalse((programs / "install-manifest.txt").exists())
             self.assertFalse((menu / "Luma.lnk").exists())
             self.assertFalse((menu / "Luma 经典界面.lnk").exists())
             self.assertFalse((menu / "previous.bak").exists())
+            self.assertFalse((desktop / "Luma.lnk").exists())
             self.assertFalse(junction.exists())
 
-            # All sentinels and junction target MUST remain intact.
+            # All sentinels, foreign desktop shortcut and junction target MUST remain intact.
+            self.assertEqual(foreign_desk.read_bytes(), b"foreign-desktop-sentinel")
             self.assertEqual((user_data / "history.sqlite3").read_bytes(), b"sqlite-sentinel")
             self.assertEqual((downloads / "movie.mp4").read_bytes(), b"video-sentinel")
             self.assertEqual(unknown_note.read_text(encoding="utf-8"), "keep me")

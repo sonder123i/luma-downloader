@@ -788,6 +788,43 @@ def build(out_dir, python_dir, site_packages, bin_dir, *, base_license=None, inc
         notices += "\nMicrosoft.Web.WebView2 1.0.3537.50 (NuGet) · see .tools/channels/LICENSE.txt and NOTICE.txt.\n"
     write_text(third_party / "THIRD-PARTY.md", notices)
 
+    # Bundle top-level licenses/ with project LICENSE, THIRD-PARTY-NOTICES and
+    # discoverable Python package license texts for clean GPLv3 distribution.
+    licenses_dir = stage / "licenses"
+    licenses_dir.mkdir(parents=True, exist_ok=True)
+    for doc_name in ("LICENSE", "THIRD-PARTY-NOTICES.md"):
+        src_doc = ROOT / doc_name
+        if src_doc.is_file():
+            shutil.copy2(src_doc, licenses_dir / doc_name)
+    pkg_lic_count = 0
+    for dist_info in sorted(site_packages.glob("*.dist-info")):
+        if not dist_info.is_dir():
+            continue
+        pkg_out = licenses_dir / "python" / dist_info.name
+        for candidate in dist_info.rglob("*"):
+            if not candidate.is_file():
+                continue
+            upper = candidate.name.upper()
+            if any(tok in upper for tok in ("LICENSE", "LICENCE", "COPYING", "NOTICE")):
+                rel = candidate.relative_to(dist_info)
+                dest = pkg_out / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(candidate, dest)
+                pkg_lic_count += 1
+    write_text(
+        licenses_dir / "README.txt",
+        "Luma Downloader third-party license bundle\n"
+        "==========================================\n"
+        "- Project license: LICENSE (GNU GPL v3.0 or later)\n"
+        "- Full inventory:  THIRD-PARTY-NOTICES.md\n"
+        f"- Collected Python dist-info license files: {pkg_lic_count}\n"
+        "- FFmpeg / ffprobe (GPL-3.0-or-later): see ../third_party/ffmpeg-LICENSE.txt\n"
+        "  Upstream build source: https://github.com/MoyerZhang-Claude/link-downloader/releases/tag/v2.8.1\n"
+        "- pan-engine.exe (GPL-3.0): https://github.com/MoyerZhang-Claude/link-downloader/tree/v2.8.1/pan\n"
+        "- Deno (MIT): https://github.com/denoland/deno/releases/tag/v2.9.8\n"
+        "- CPython (PSF-2.0): https://www.python.org/downloads/release/python-31216/\n",
+    )
+
     python_version = validated["python"]["actual"]
     manifest = {
         "product": "Luma Downloader · 微光下载器",

@@ -1,0 +1,151 @@
+name: Windows Release Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+      channel:
+        description: "Update channel"
+        required: false
+        default: "stable"
+        type: choice
+        options: [stable, test]
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      SOURCE_DATE_EPOCH: "1767225600"
+      PYTHONNOUSERSITE: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release target
+        id: target
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          INPUT_CHANNEL: ${{ github.event.inputs.channel }}
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { $env:INPUT_TAG }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$') {
+            throw "Invalid release tag: $tag (expected vX.Y.Z)"
+          }
+          $ver = $tag.TrimStart('v')
+          $channel = if ($env:INPUT_CHANNEL) { $env:INPUT_CHANNEL } elseif ($tag -match '-') { 'test' } else { 'stable' }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "channel=$channel" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve release notes
+        id: notes
+        shell: pwsh
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          $path = "release-notes/$env:TAG.md"
+          if (-not (Test-Path -LiteralPath $path)) {
+            throw "Missing release notes file: $path"
+          }
+          "path=$path" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Bootstrap project runtime and engines
+        shell: pwsh
+        run: |
+          .\setup.ps1 -BootstrapPython (Get-Command python).Source
+          .\.venv\Scripts\python.exe scripts\scan_leaks.py
+
+      - name: Build portable ZIP (with QML workbench & licenses/) and setup EXE
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          .\.venv\Scripts\python.exe scripts\build_portable.py --include-next-ui --out build\release
+          $zip = Get-ChildItem build\release -Filter "LumaDownloader-*-win64-portable.zip" | Select-Object -First 1
+          if (-not $zip) { throw "Portable ZIP missing" }
+          .\scripts\build_setup.ps1 -Zip $zip.FullName -Output build\release\Luma-Setup.exe
+          .\.venv\Scripts\python.exe scripts\verify_portable.py --zip $zip.FullName --work build\release-verify --expect-pan123
+          $sums = @(
+            "$((Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower())  $($zip.Name)",
+            "$((Get-FileHash build\release\Luma-Setup.exe -Algorithm SHA256).Hash.ToLower())  Luma-Setup.exe"
+          )
+          $sums | Set-Content -LiteralPath build\release\SHA256SUMS.txt -Encoding ascii
+
+      - name: Sign update manifest (when LUMA_UPDATE_SIGNING_KEY_PEM secret is set)
+        id: manifest
+        shell: pwsh
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+          VERSION: ${{ steps.target.outputs.version }}
+          CHANNEL: ${{ steps.target.outputs.channel }}
+          SIGN_KEY: ${{ secrets.LUMA_UPDATE_SIGNING_KEY_PEM }}
+          GITEE_OWNER: ${{ vars.GITEE_REPO_OWNER }}
+        run: |
+          if (-not $env:SIGN_KEY) {
+            Write-Output "LUMA_UPDATE_SIGNING_KEY_PEM not configured; skipping signed manifest."
+            "signed=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          $keyFile = Join-Path $env:RUNNER_TEMP "luma-sign.pem"
+          try {
+            $env:SIGN_KEY | Set-Content -LiteralPath $keyFile -Encoding ascii
+            $ghUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/Luma-Setup.exe"
+            $argsList = @(
+              "scripts\make_update_manifest.py",
+              "--artifact", "build\release\Luma-Setup.exe",
+              "--version", $env:VERSION,
+              "--channel", $env:CHANNEL,
+              "--notes-file", "release-notes/$env:TAG.md",
+              "--key-file", $keyFile,
+              "--mirror", "github=GitHub Release=$ghUrl",
+              "--out", "build\release\$env:CHANNEL.json"
+            )
+            if ($env:GITEE_OWNER) {
+              $geUrl = "https://gitee.com/$env:GITEE_OWNER/luma-downloader/releases/download/$env:TAG/Luma-Setup.exe"
+              $argsList += @("--mirror", "gitee=Gitee 镜像=$geUrl")
+            }
+            .\.venv\Scripts\python.exe @argsList
+            "signed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } finally {
+            if (Test-Path -LiteralPath $keyFile) { Remove-Item -Force -LiteralPath $keyFile }
+          }
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.target.outputs.tag }}
+          CHANNEL: ${{ steps.target.outputs.channel }}
+          SIGNED: ${{ steps.manifest.outputs.signed }}
+        run: |
+          $assets = @(
+            (Get-ChildItem build\release -Filter "LumaDownloader-*-win64-portable.zip" | Select-Object -First 1).FullName,
+            "build\release\Luma-Setup.exe",
+            "build\release\SHA256SUMS.txt"
+          )
+          if ($env:SIGNED -eq 'true') {
+            $assets += "build\release\$env:CHANNEL.json"
+          }
+          $flags = @("release", "create", $env:TAG) + $assets + @("--title", "Luma $env:TAG", "--notes-file", "release-notes/$env:TAG.md")
+          if ($env:CHANNEL -eq 'test') { $flags += "--prerelease" }
+          gh @flags

@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "comment": "Pin only ECDSA P-256 public keys here (never private keys). Generate keys outside the repository with scripts/make_update_manifest.py --generate-key-pair <external-dir>.",
+  "keys": []
+}
