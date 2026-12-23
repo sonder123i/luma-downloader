@@ -96,6 +96,7 @@ jobs:
         shell: pwsh
         env:
           ACCEPTANCE_WORK: ${{ runner.temp }}\luma-acceptance
+          PYTHONIOENCODING: "utf-8"
         run: |
           $ErrorActionPreference = 'Stop'
           $zip = Get-ChildItem -LiteralPath 'build\acceptance' -Filter 'LumaDownloader-*-win64-portable.zip' | Select-Object -First 1

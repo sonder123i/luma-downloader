@@ -16,6 +16,9 @@ import time
 import winreg
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 APP_ID = "{B9D3A74E-6C12-4F5A-8B2E-4C7A1E8F9D01}"
 UNINSTALL_HIVES = (
     (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
