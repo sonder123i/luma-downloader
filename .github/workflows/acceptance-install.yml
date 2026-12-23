@@ -99,6 +99,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $zip = Get-ChildItem -LiteralPath 'build\acceptance' -Filter 'LumaDownloader-*-win64-portable.zip' | Select-Object -First 1
-          $setup = Join-Path (Get-Location) 'build\acceptance\Luma-Setup.exe'
-          .\.venv\Scripts\python.exe scripts\acceptance_install_check.py $setup.FullName $zip.FullName $env:ACCEPTANCE_WORK
+          $setupPath = (Resolve-Path -LiteralPath 'build\acceptance\Luma-Setup.exe').Path
+          $zipPath = $zip.FullName
+          .\.venv\Scripts\python.exe scripts\acceptance_install_check.py "$setupPath" "$zipPath" "$env:ACCEPTANCE_WORK"
           if ($LASTEXITCODE -ne 0) { throw "Full installer acceptance failed" }
