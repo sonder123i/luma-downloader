@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Drawing;
@@ -206,12 +207,29 @@ class WindowsSetup {
         return args == ClassicArgs || args == NextUiArgs || args == ClassicUiArgs;
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern uint GetLongPathName(string lpszShortPath, StringBuilder lpszLongPath, uint cchBuffer);
+
+    static string CanonicalPath(string path) {
+        if (String.IsNullOrEmpty(path)) return "";
+        string full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var buf = new StringBuilder(1024);
+        uint len = GetLongPathName(full, buf, (uint)buf.Capacity);
+        if (len > buf.Capacity) {
+            buf = new StringBuilder((int)len + 2);
+            len = GetLongPathName(full, buf, (uint)buf.Capacity);
+        }
+        return (len > 0 && len < buf.Capacity) ? buf.ToString().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : full;
+    }
+
     static string CheckedTarget(string root, string shortcut) {
         dynamic link = Shortcut(shortcut);
-        string dir = link.WorkingDirectory;
+        string dir = CanonicalPath((string)link.WorkingDirectory);
+        string expectedRoot = CanonicalPath(root);
+        string targetPath = CanonicalPath((string)link.TargetPath);
         if (String.IsNullOrEmpty(dir) ||
-            !String.Equals(Path.GetDirectoryName(dir), root, StringComparison.OrdinalIgnoreCase) ||
-            !String.Equals((string)link.TargetPath, Path.Combine(dir, Entry), StringComparison.OrdinalIgnoreCase) ||
+            !String.Equals(Path.GetDirectoryName(dir), expectedRoot, StringComparison.OrdinalIgnoreCase) ||
+            !String.Equals(targetPath, Path.Combine(dir, Entry), StringComparison.OrdinalIgnoreCase) ||
             !AllowedArguments((string)link.Arguments))
             throw new IOException("启动入口不属于此安装目录，已停止切换。");
         return dir;
@@ -221,11 +239,14 @@ class WindowsSetup {
         if (!File.Exists(path)) return false;
         try {
             dynamic link = Shortcut(path);
-            string dir = link.WorkingDirectory;
+            string dir = CanonicalPath((string)link.WorkingDirectory);
+            string expectedRoot = CanonicalPath(root);
+            string expectedFolder = CanonicalPath(folder);
+            string targetPath = CanonicalPath((string)link.TargetPath);
             return !String.IsNullOrEmpty(dir) &&
-                String.Equals(dir, folder, StringComparison.OrdinalIgnoreCase) &&
-                String.Equals(Path.GetDirectoryName(dir), root, StringComparison.OrdinalIgnoreCase) &&
-                String.Equals((string)link.TargetPath, Path.Combine(dir, Entry), StringComparison.OrdinalIgnoreCase) &&
+                String.Equals(dir, expectedFolder, StringComparison.OrdinalIgnoreCase) &&
+                String.Equals(Path.GetDirectoryName(dir), expectedRoot, StringComparison.OrdinalIgnoreCase) &&
+                String.Equals(targetPath, Path.Combine(dir, Entry), StringComparison.OrdinalIgnoreCase) &&
                 (string)link.Arguments == args;
         } catch {
             return false;
