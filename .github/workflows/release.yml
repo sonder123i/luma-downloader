@@ -119,6 +119,7 @@ jobs:
           SIGN_KEY: ${{ secrets.LUMA_UPDATE_SIGNING_KEY_PEM }}
           GITEE_OWNER: ${{ vars.GITEE_REPO_OWNER }}
           MIRROR_BASE: ${{ vars.LUMA_MIRROR_BASE_URL }}
+          R2_PREFIX: ${{ vars.LUMA_R2_PREFIX }}
         run: |
           if (-not $env:SIGN_KEY) {
             Write-Output "LUMA_UPDATE_SIGNING_KEY_PEM not configured; skipping signed manifest."
@@ -126,40 +127,106 @@ jobs:
             exit 0
           }
           $keyFile = Join-Path $env:RUNNER_TEMP "luma-sign.pem"
+          $prefix = if ($env:R2_PREFIX) { $env:R2_PREFIX.Trim('/') } else { "releases" }
           try {
             $env:SIGN_KEY | Set-Content -LiteralPath $keyFile -Encoding ascii
             $setupPath = (Resolve-Path -LiteralPath "build\release\Luma-Setup.exe").Path
             $setupSize = (Get-Item -LiteralPath $setupPath).Length
             $ghUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/Luma-Setup.exe"
-            $argsList = @(
+            $commonArgs = @(
               "scripts\make_update_manifest.py",
               "--artifact", "build\release\Luma-Setup.exe",
               "--version", $env:VERSION,
               "--channel", $env:CHANNEL,
               "--notes-file", "release-notes/$env:TAG.md",
               "--key-file", $keyFile,
-              "--mirror", "github=GitHub Release=$ghUrl",
-              "--out", "build\release\$env:CHANNEL.json"
+              "--mirror", "github=GitHub Release=$ghUrl"
             )
-            if ($env:MIRROR_BASE) {
-              $baseTrim = $env:MIRROR_BASE.TrimEnd('/')
-              $cdnUrl = "$baseTrim/$env:TAG/Luma-Setup.exe"
-              $argsList += @("--mirror", "cdn=国内镜像=$cdnUrl")
-            }
             if ($env:GITEE_OWNER) {
               # Gitee community Release attachment cap is 100 MiB per file.
               if ($setupSize -le 104857600) {
                 $geUrl = "https://gitee.com/$env:GITEE_OWNER/luma-downloader/releases/download/$env:TAG/Luma-Setup.exe"
-                $argsList += @("--mirror", "gitee=Gitee 镜像=$geUrl")
+                $commonArgs += @("--mirror", "gitee=Gitee 镜像=$geUrl")
               } else {
-                Write-Warning "Luma-Setup.exe is $setupSize bytes (>100 MiB Gitee Release limit); skipping Gitee mirror URL. Configure LUMA_MIRROR_BASE_URL (e.g. Cloudflare R2) instead."
+                Write-Warning "Luma-Setup.exe is $setupSize bytes (>100 MiB Gitee Release limit); skipping Gitee mirror URL."
               }
             }
-            .\.venv\Scripts\python.exe @argsList
+            # Baseline manifest: never references an unverified R2 upload.
+            .\.venv\Scripts\python.exe @commonArgs --out "build\release\$env:CHANNEL.json"
+            if ($LASTEXITCODE -ne 0) { throw "Baseline signed manifest generation failed" }
+            $candidate = "build\release\$env:CHANNEL.r2.json"
+            if (Test-Path -LiteralPath $candidate) { Remove-Item -Force -LiteralPath $candidate }
+            if ($env:MIRROR_BASE) {
+              try {
+                $baseTrim = $env:MIRROR_BASE.TrimEnd('/')
+                $r2Url = "$baseTrim/$prefix/$env:TAG/Luma-Setup.exe"
+                .\.venv\Scripts\python.exe @commonArgs --mirror "r2=Cloudflare R2 镜像=$r2Url" --out $candidate
+                if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $candidate)) {
+                  throw "make_update_manifest.py failed for R2 candidate"
+                }
+                "candidate=$candidate" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+              } catch {
+                Write-Warning "R2 candidate manifest signing failed: $($_.Exception.Message); continuing with GitHub-only baseline manifest."
+                if (Test-Path -LiteralPath $candidate) { Remove-Item -Force -LiteralPath $candidate }
+              }
+            } else {
+              Write-Warning "LUMA_MIRROR_BASE_URL not configured; skipping R2 candidate manifest."
+            }
             "signed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           } finally {
             if (Test-Path -LiteralPath $keyFile) { Remove-Item -Force -LiteralPath $keyFile }
           }
+
+      - name: Publish verified mirror to Cloudflare R2 (optional, never blocks GitHub)
+        id: r2
+        continue-on-error: true
+        shell: pwsh
+        env:
+          LUMA_MIRROR_BASE_URL: ${{ vars.LUMA_MIRROR_BASE_URL }}
+          LUMA_R2_ENDPOINT: ${{ vars.LUMA_R2_ENDPOINT }}
+          LUMA_R2_BUCKET: ${{ vars.LUMA_R2_BUCKET }}
+          LUMA_R2_PREFIX: ${{ vars.LUMA_R2_PREFIX }}
+          LUMA_R2_ACCESS_KEY_ID: ${{ secrets.LUMA_R2_ACCESS_KEY_ID }}
+          LUMA_R2_SECRET_ACCESS_KEY: ${{ secrets.LUMA_R2_SECRET_ACCESS_KEY }}
+          LUMA_R2_MAX_OBJECT_BYTES: ${{ vars.LUMA_R2_MAX_OBJECT_BYTES }}
+          LUMA_R2_MAX_TOTAL_BYTES: ${{ vars.LUMA_R2_MAX_TOTAL_BYTES }}
+          LUMA_R2_WARN_TOTAL_BYTES: ${{ vars.LUMA_R2_WARN_TOTAL_BYTES }}
+          LUMA_R2_WARN_RATIO: ${{ vars.LUMA_R2_WARN_RATIO }}
+          LUMA_R2_RETAIN_VERSIONS: ${{ vars.LUMA_R2_RETAIN_VERSIONS }}
+          LUMA_R2_UPLOAD_ATTEMPTS: ${{ vars.LUMA_R2_UPLOAD_ATTEMPTS }}
+          LUMA_R2_RETRY_BASE_SECONDS: ${{ vars.LUMA_R2_RETRY_BASE_SECONDS }}
+          LUMA_R2_RETRY_MAX_SECONDS: ${{ vars.LUMA_R2_RETRY_MAX_SECONDS }}
+          TAG: ${{ steps.target.outputs.tag }}
+          CHANNEL: ${{ steps.target.outputs.channel }}
+          SIGNED: ${{ steps.manifest.outputs.signed }}
+          CANDIDATE: ${{ steps.manifest.outputs.candidate }}
+        run: |
+          if ($env:SIGNED -ne 'true' -or -not $env:CANDIDATE -or -not (Test-Path -LiteralPath $env:CANDIDATE)) {
+            Write-Warning "No signed R2 candidate manifest; skipping R2 mirror. GitHub release will use the baseline manifest."
+            "published=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          if (-not $env:LUMA_MIRROR_BASE_URL -or -not $env:LUMA_R2_ENDPOINT -or -not $env:LUMA_R2_ACCESS_KEY_ID -or -not $env:LUMA_R2_SECRET_ACCESS_KEY) {
+            Write-Warning "R2 mirror configuration or credentials are incomplete; skipping R2 mirror. GitHub release will use the baseline manifest without a mirror URL."
+            "published=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          $r2Out = Join-Path $env:RUNNER_TEMP "luma-r2-output.txt"
+          if (Test-Path -LiteralPath $r2Out) { Remove-Item -Force -LiteralPath $r2Out }
+          $published = "false"
+          try {
+            .\.venv\Scripts\python.exe scripts\publish_r2_mirror.py --artifact "build\release\Luma-Setup.exe" --manifest $env:CANDIDATE --tag $env:TAG --channel $env:CHANNEL --base-url $env:LUMA_MIRROR_BASE_URL --github-output $r2Out
+            if ($LASTEXITCODE -ne 0) {
+              Write-Warning "R2 mirror publisher exited with $LASTEXITCODE; continuing with GitHub-only manifest."
+            } elseif ((Test-Path -LiteralPath $r2Out) -and (Select-String -LiteralPath $r2Out -Pattern '^published=true$' -Quiet)) {
+              $published = "true"
+            } else {
+              Write-Warning "R2 mirror skipped; continuing with GitHub-only manifest without a mirror URL."
+            }
+          } catch {
+            Write-Warning "R2 mirror publisher failed: $($_.Exception.Message); continuing with GitHub-only manifest."
+          }
+          "published=$published" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Publish GitHub Release
         shell: pwsh
@@ -168,14 +235,27 @@ jobs:
           TAG: ${{ steps.target.outputs.tag }}
           CHANNEL: ${{ steps.target.outputs.channel }}
           SIGNED: ${{ steps.manifest.outputs.signed }}
+          R2_PUBLISHED: ${{ steps.r2.outputs.published }}
         run: |
+          $manifestPath = "build\release\$env:CHANNEL.json"
+          if ($env:SIGNED -eq 'true' -and $env:R2_PUBLISHED -eq 'true') {
+            $candidatePath = "build\release\$env:CHANNEL.r2.json"
+            if (Test-Path -LiteralPath $candidatePath) {
+              Copy-Item -LiteralPath $candidatePath -Destination $manifestPath -Force
+              Write-Output "Using signed manifest with verified R2 mirror URL."
+            } else {
+              Write-Warning "R2 reported published but candidate manifest is missing; keeping GitHub-only manifest."
+            }
+          } elseif ($env:SIGNED -eq 'true') {
+            Write-Warning "R2 mirror not published; publishing signed manifest without R2 URL."
+          }
           $assets = @(
             (Get-ChildItem build\release -Filter "LumaDownloader-*-win64-portable.zip" | Select-Object -First 1).FullName,
             "build\release\Luma-Setup.exe",
             "build\release\SHA256SUMS.txt"
           )
           if ($env:SIGNED -eq 'true') {
-            $assets += "build\release\$env:CHANNEL.json"
+            $assets += $manifestPath
           }
           $flags = @("release", "create", $env:TAG) + $assets + @("--title", "Luma $env:TAG", "--notes-file", "release-notes/$env:TAG.md")
           if ($env:CHANNEL -eq 'test') { $flags += "--prerelease" }

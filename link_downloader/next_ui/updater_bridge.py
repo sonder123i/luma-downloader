@@ -8,16 +8,20 @@ MoyerZhang-Claude/link-downloader (subtle badge -> release notes + mirror pick
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
+import socket
 import subprocess
 import tempfile
 import threading
+import time
+import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 from urllib.parse import urlsplit
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
@@ -74,24 +78,355 @@ def _default_fetch_json(url: str) -> dict[str, Any]:
     return obj
 
 
-def _default_download(url: str, dest: Path, expected_size: int, on_progress: Callable[[int], None]) -> None:
-    public_network.validate_url(url)
-    req = urllib.request.Request(url, headers={"User-Agent": f"LumaDownloader/{VERSION}"})
-    written = 0
+_PART_SUFFIX = ".part"
+_META_SUFFIX = ".part.json"
+_CONTENT_RANGE_RE = re.compile(r"\Abytes\s+(\d+)-(\d+)/(\d+|\*)\Z", re.I)
+_TRANSIENT_HTTP = frozenset({408, 425, 429, 500, 502, 503, 504})
+_DEFAULT_BACKOFF = (0.5, 1.0, 2.0)
+
+
+def _part_path(dest: Path) -> Path:
+    return dest.with_name(dest.name + _PART_SUFFIX)
+
+
+def _meta_path(dest: Path) -> Path:
+    return dest.with_name(dest.name + _META_SUFFIX)
+
+
+def _discard_partial(part: Path, meta: Path) -> None:
+    for path in (part, meta):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def _remove_download_files(dest: Path) -> None:
+    for path in (dest, _part_path(dest), _meta_path(dest)):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def _read_meta(path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_meta(path: Path, data: dict[str, Any]) -> None:
+    try:
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _header_value(headers: Any, name: str) -> str | None:
+    if headers is None:
+        return None
+    value = None
+    try:
+        value = headers.get(name)
+    except Exception:
+        value = None
+    if value is None and hasattr(headers, "items"):
+        try:
+            for key, item in headers.items():
+                if str(key).lower() == name.lower():
+                    value = item
+                    break
+        except Exception:
+            value = None
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _is_transient(exc: BaseException) -> bool:
+    if isinstance(exc, urllib.error.HTTPError):
+        return int(getattr(exc, "code", 0) or 0) in _TRANSIENT_HTTP
+    if isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, socket.timeout, http.client.HTTPException)):
+        return True
+    return isinstance(exc, OSError)
+
+
+def _sleep_backoff(sleep: Callable[[float], None], backoff: Sequence[float], retry_index: int) -> None:
+    if not backoff:
+        return
+    delay = float(backoff[min(max(0, retry_index), len(backoff) - 1)])
+    if delay > 0:
+        sleep(delay)
+
+
+def _default_download(
+    url: str,
+    dest: Path,
+    expected_size: int,
+    on_progress: Callable[[int], None],
+    *,
+    opener: Callable[..., Any] | None = None,
+    validator: Callable[[str], Any] | None = None,
+    sleep: Callable[[float], None] | None = None,
+    max_attempts: int = 4,
+    backoff: Sequence[float] = _DEFAULT_BACKOFF,
+) -> None:
+    """Download with Range-safe resume and bounded exponential backoff.
+
+    A sidecar ``.part.json`` records the URL, expected size and HTTP validators
+    (ETag / Last-Modified). Interrupted transfers resume with ``Range`` +
+    ``If-Range``; a 200 response that ignores Range truncates and restarts;
+    416 and validator/size changes discard the partial file. Final size and
+    SHA-256 verification remain in :func:`update_manifest.verify_artifact_file`.
+    """
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    validate = validator or public_network.validate_url
+    open_url = opener or urllib.request.urlopen
+    sleep_fn = sleep or time.sleep
+    attempts_limit = max(1, int(max_attempts))
+    delays = tuple(float(x) for x in backoff)
+
+    part = _part_path(dest)
+    meta_path = _meta_path(dest)
+    meta = _read_meta(meta_path) if part.exists() else None
+    if not part.exists() and meta_path.exists():
+        _discard_partial(part, meta_path)
+        meta = None
+    if part.exists():
+        try:
+            offset = part.stat().st_size
+        except OSError:
+            offset = 0
+        valid_meta = (
+            isinstance(meta, dict)
+            and meta.get("url") == url
+            and meta.get("expected_size") == expected_size
+        )
+        if not valid_meta or (expected_size > 0 and offset > expected_size):
+            _discard_partial(part, meta_path)
+            meta = None
+            offset = 0
+        elif expected_size > 0 and offset == expected_size:
+            os.replace(part, dest)
+            _discard_partial(part, meta_path)
+            on_progress(100)
+            return
+    else:
+        offset = 0
+
+    validate(url)
+
     last_pct = -1
-    with urllib.request.urlopen(req, timeout=60) as resp, dest.open("wb") as out:
-        while True:
-            chunk = resp.read(128 * 1024)
-            if not chunk:
+
+    def emit(written: int) -> None:
+        nonlocal last_pct
+        if expected_size <= 0:
+            return
+        pct = min(99, int(written * 100 / expected_size))
+        if pct != last_pct:
+            last_pct = pct
+            on_progress(pct)
+
+    if offset > 0:
+        emit(offset)
+
+    attempt = 0
+    last_error: BaseException | None = None
+    while attempt < attempts_limit:
+        attempt += 1
+        offset = part.stat().st_size if part.exists() else 0
+        if expected_size > 0 and offset > expected_size:
+            _discard_partial(part, meta_path)
+            meta = None
+            offset = 0
+        headers = {
+            "User-Agent": f"LumaDownloader/{VERSION}",
+            "Accept-Encoding": "identity",
+        }
+        sent_range = offset > 0
+        if sent_range:
+            headers["Range"] = f"bytes={offset}-"
+            if isinstance(meta, dict):
+                etag = str(meta.get("etag") or "").strip()
+                last_mod = str(meta.get("last_modified") or "").strip()
+                if etag and not etag.startswith("W/"):
+                    headers["If-Range"] = etag
+                elif last_mod:
+                    headers["If-Range"] = last_mod
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            resp = open_url(req, timeout=60)
+        except urllib.error.HTTPError as exc:
+            code = int(getattr(exc, "code", 0) or 0)
+            try:
+                exc.close()
+            except Exception:
+                pass
+            if code == 416:
+                if sent_range and attempt < attempts_limit:
+                    _discard_partial(part, meta_path)
+                    meta = None
+                    last_error = exc
+                    continue
+                _discard_partial(part, meta_path)
+                raise update_manifest.ManifestError("下载服务器拒绝续传请求（HTTP 416），已中止。") from exc
+            if code in _TRANSIENT_HTTP:
+                last_error = exc
+                if attempt < attempts_limit:
+                    _sleep_backoff(sleep_fn, delays, attempt - 1)
+                    continue
                 break
-            out.write(chunk)
-            written += len(chunk)
-            if expected_size > 0:
-                pct = min(99, int(written * 100 / expected_size))
-                if pct != last_pct:
-                    last_pct = pct
-                    on_progress(pct)
-    on_progress(100)
+            raise update_manifest.ManifestError(f"下载更新包失败：HTTP {code}") from exc
+        except Exception as exc:
+            if _is_transient(exc):
+                last_error = exc
+                if attempt < attempts_limit:
+                    _sleep_backoff(sleep_fn, delays, attempt - 1)
+                    continue
+                break
+            raise
+
+        should_retry = False
+        with resp:
+            status = int(getattr(resp, "status", None) or getattr(resp, "code", None) or 0)
+            resp_headers = getattr(resp, "headers", None)
+            if status == 416:
+                if sent_range and attempt < attempts_limit:
+                    _discard_partial(part, meta_path)
+                    meta = None
+                    last_error = RuntimeError("HTTP 416")
+                    continue
+                _discard_partial(part, meta_path)
+                raise update_manifest.ManifestError("下载服务器拒绝续传请求（HTTP 416），已中止。")
+            if status not in (200, 206):
+                if status in _TRANSIENT_HTTP:
+                    last_error = RuntimeError(f"HTTP {status}")
+                    should_retry = True
+                else:
+                    raise update_manifest.ManifestError(f"下载更新包失败：HTTP {status}")
+            else:
+                etag = _header_value(resp_headers, "ETag")
+                last_mod = _header_value(resp_headers, "Last-Modified")
+                if status == 206:
+                    content_range = _header_value(resp_headers, "Content-Range") or ""
+                    match = _CONTENT_RANGE_RE.match(content_range)
+                    valid_range = bool(match)
+                    start = end = 0
+                    total: int | None = None
+                    if match:
+                        start = int(match.group(1))
+                        end = int(match.group(2))
+                        total_raw = match.group(3)
+                        total = None if total_raw == "*" else int(total_raw)
+                        if end < start or (total is not None and end >= total):
+                            valid_range = False
+                    if not valid_range:
+                        if attempt < attempts_limit:
+                            _discard_partial(part, meta_path)
+                            meta = None
+                            last_error = RuntimeError("无效的 Content-Range")
+                            continue
+                        _discard_partial(part, meta_path)
+                        raise update_manifest.ManifestError("更新包续传响应无效，已中止。")
+                    if expected_size > 0 and total is not None and total != expected_size:
+                        _discard_partial(part, meta_path)
+                        raise update_manifest.ManifestError(
+                            f"更新包大小与清单不一致：期望 {expected_size} 字节，远端 {total} 字节。"
+                        )
+                    if start != offset:
+                        if attempt < attempts_limit:
+                            _discard_partial(part, meta_path)
+                            meta = None
+                            last_error = RuntimeError("Content-Range 起点不匹配")
+                            continue
+                        _discard_partial(part, meta_path)
+                        raise update_manifest.ManifestError("更新包续传范围不匹配，已中止。")
+                    if offset > 0 and isinstance(meta, dict):
+                        old_etag = str(meta.get("etag") or "").strip()
+                        old_last_mod = str(meta.get("last_modified") or "").strip()
+                        etag_changed = bool(old_etag) and etag != old_etag
+                        mod_changed = bool(old_last_mod) and last_mod != old_last_mod
+                        if etag_changed or mod_changed:
+                            if attempt < attempts_limit:
+                                _discard_partial(part, meta_path)
+                                meta = None
+                                last_error = RuntimeError("远端资源已变化")
+                                continue
+                            _discard_partial(part, meta_path)
+                            raise update_manifest.ManifestError("远端更新资源在下载期间发生变化，已中止。")
+                    mode = "ab"
+                    written = offset
+                else:
+                    content_length = _header_value(resp_headers, "Content-Length")
+                    if expected_size > 0 and content_length is not None:
+                        try:
+                            remote_size = int(content_length)
+                        except ValueError:
+                            remote_size = None
+                        if remote_size is not None and remote_size != expected_size:
+                            _discard_partial(part, meta_path)
+                            raise update_manifest.ManifestError(
+                                f"更新包大小与清单不一致：期望 {expected_size} 字节，远端 {remote_size} 字节。"
+                            )
+                    mode = "wb"
+                    written = 0
+                    if offset > 0:
+                        last_pct = -1
+                        emit(0)
+                meta = {
+                    "url": url,
+                    "expected_size": expected_size,
+                    "etag": etag or "",
+                    "last_modified": last_mod or "",
+                }
+                _write_meta(meta_path, meta)
+                oversize = False
+                with open(part, mode) as out:
+                    while True:
+                        try:
+                            chunk = resp.read(128 * 1024)
+                        except Exception as exc:
+                            if _is_transient(exc):
+                                last_error = exc
+                                should_retry = True
+                                break
+                            raise
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        written += len(chunk)
+                        if expected_size > 0 and written > expected_size:
+                            oversize = True
+                            break
+                        emit(written)
+                if oversize:
+                    _discard_partial(part, meta_path)
+                    raise update_manifest.ManifestError(
+                        f"更新包大小超出清单限制：期望 {expected_size} 字节。"
+                    )
+                if should_retry:
+                    pass
+                elif expected_size <= 0 or written == expected_size:
+                    os.replace(part, dest)
+                    _discard_partial(part, meta_path)
+                    on_progress(100)
+                    return
+                else:
+                    last_error = RuntimeError(f"下载中断，仅收到 {written}/{expected_size} 字节")
+                    should_retry = True
+
+        if should_retry:
+            if attempt < attempts_limit:
+                _sleep_backoff(sleep_fn, delays, attempt - 1)
+                continue
+            break
+
+    detail = f"：{last_error}" if last_error else ""
+    raise RuntimeError(f"更新包下载失败（已尝试 {attempts_limit} 次）{detail}")
 
 
 class UpdaterBridge(QObject):
@@ -267,32 +602,72 @@ class UpdaterBridge(QObject):
             return
         threading.Thread(target=self.check_now_sync, daemon=True, name="luma-update-check").start()
 
+    def _mirror_attempt_order(self, info: update_manifest.UpdateInfo) -> list[update_manifest.UpdateMirror]:
+        """Selected mirror first, then GitHub fallback, then any remaining mirrors."""
+        if not info.mirrors:
+            return []
+        selected = info.mirrors[max(0, min(self._selected_mirror, len(info.mirrors) - 1))]
+        order = [selected]
+        for mirror in info.mirrors:
+            if mirror is selected:
+                continue
+            host = (urlsplit(mirror.url).hostname or "").lower()
+            if mirror.id == "github" or host == "github.com" or host.endswith(".githubusercontent.com"):
+                if mirror not in order:
+                    order.append(mirror)
+        for mirror in info.mirrors:
+            if mirror not in order:
+                order.append(mirror)
+        return order
+
     def download_now_sync(self) -> bool:
         if not self._info:
             self._set_state("error", "暂无可下载的已验证更新。")
             return False
         info = self._info
-        mirror = info.mirrors[max(0, min(self._selected_mirror, len(info.mirrors) - 1))]
+        candidates = self._mirror_attempt_order(info)
         self._download_dir.mkdir(parents=True, exist_ok=True)
         target = self._download_dir / f"Luma-Setup-{info.version}.exe"
-        self._progress = 0
-        self._set_state("downloading", f"正在从「{mirror.name}」下载 v{info.version}…")
-        try:
-            self._downloader(mirror.url, target, info.size, self._on_progress)
-            update_manifest.verify_artifact_file(target, info)
-        except Exception as exc:
+        errors: list[str] = []
+        for index, mirror in enumerate(candidates):
+            self._progress = 0
+            self._set_state("downloading", f"正在从「{mirror.name}」下载 v{info.version}…")
             try:
-                if target.exists():
-                    target.unlink()
-            except OSError:
-                pass
-            self._downloaded_path = None
-            self._set_state("error", f"下载或校验失败：{exc}")
-            return False
-        self._downloaded_path = target
-        self._progress = 100
-        self._set_state("ready", f"v{info.version} 已下载并通过 SHA-256 校验，点击即可安装并重启。")
-        return True
+                self._downloader(mirror.url, target, info.size, self._on_progress)
+            except update_manifest.ManifestError as exc:
+                _remove_download_files(target)
+                self._downloaded_path = None
+                self._set_state("error", f"下载或校验失败：{exc}")
+                return False
+            except Exception as exc:
+                try:
+                    if target.exists():
+                        target.unlink()
+                except OSError:
+                    pass
+                errors.append(f"{mirror.name}: {exc}")
+                continue
+            try:
+                update_manifest.verify_artifact_file(target, info)
+            except Exception as exc:
+                _remove_download_files(target)
+                self._downloaded_path = None
+                self._set_state("error", f"下载或校验失败：{exc}")
+                return False
+            self._downloaded_path = target
+            self._progress = 100
+            if index > 0:
+                self._set_state(
+                    "ready",
+                    f"v{info.version} 已通过「{mirror.name}」下载并通过 SHA-256 校验，点击即可安装并重启。",
+                )
+            else:
+                self._set_state("ready", f"v{info.version} 已下载并通过 SHA-256 校验，点击即可安装并重启。")
+            return True
+        self._downloaded_path = None
+        detail = "；".join(errors) if errors else "无可用镜像"
+        self._set_state("error", f"下载或校验失败：{detail}")
+        return False
 
     def _on_progress(self, pct: int) -> None:
         val = max(0, min(100, int(pct)))

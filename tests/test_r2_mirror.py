@@ -1,0 +1,554 @@
+"""Offline tests for Cloudflare R2 mirror publishing guards and updater fallback."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from Cryptodome.Hash import SHA256
+from Cryptodome.PublicKey import ECC
+from Cryptodome.Signature import DSS
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+
+import publish_r2_mirror as r2  # noqa: E402
+from link_downloader import update_manifest  # noqa: E402
+
+BASE = "https://luma-releases.example.r2.dev"
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _signed_manifest(
+    key: ECC.EccKey,
+    key_id: str,
+    artifact: Path,
+    *,
+    version: str = "0.2.0",
+    tag: str = "v0.2.0",
+    channel: str = "stable",
+    base: str = BASE,
+    prefix: str = "releases",
+    include_r2: bool = True,
+):
+    data = artifact.read_bytes()
+    mirrors = [
+        {
+            "id": "github",
+            "name": "GitHub",
+            "url": f"https://github.com/example/luma/releases/download/{tag}/Luma-Setup.exe",
+        }
+    ]
+    if include_r2:
+        mirrors.append({
+            "id": "r2",
+            "name": "Cloudflare R2 镜像",
+            "url": f"{base.rstrip('/')}/{prefix}/{tag}/Luma-Setup.exe",
+        })
+    manifest = {
+        "schemaVersion": 2,
+        "channel": channel,
+        "keyId": key_id,
+        "version": version,
+        "versionCode": update_manifest.parse_version_code(version),
+        "size": len(data),
+        "sha256": _sha(data),
+        "sourceSha": "a339069",
+        "publishedAt": "2026-12-23T00:00:00Z",
+        "releaseNotes": "测试 R2 镜像发布",
+        "forceUpdate": False,
+        "mirrors": mirrors,
+    }
+    signer = DSS.new(key, "fips-186-3", encoding="der")
+    manifest["signature"] = base64.b64encode(
+        signer.sign(SHA256.new(update_manifest.canonical_payload_bytes(manifest)))
+    ).decode("ascii")
+    return manifest
+
+
+def _config(**overrides):
+    values = dict(
+        endpoint="https://account.example.r2.cloudflarestorage.com",
+        bucket="luma-releases",
+        access_key_id="test-access-key",
+        secret_access_key="test-secret-key",
+        public_base_url=BASE,
+        prefix="releases",
+        max_object_bytes=64 * 1024,
+        max_total_bytes=512 * 1024,
+        warn_total_bytes=400 * 1024,
+        retain_versions=3,
+        upload_attempts=3,
+        retry_base_seconds=0.5,
+        retry_max_seconds=4.0,
+        timeout_seconds=10.0,
+    )
+    values.update(overrides)
+    return r2.R2Config(**values)
+
+
+class FakeTransport:
+    """In-memory R2 transport: list/head/put only, no delete method at all."""
+
+    def __init__(self, initial: dict[str, bytes] | None = None):
+        self.objects: dict[str, tuple[bytes, dict[str, str], str]] = {}
+        for key, data in (initial or {}).items():
+            self.objects[key] = (data, {"sha256": _sha(data)}, "STANDARD")
+        self.methods: list[tuple[str, str]] = []
+        self.list_error: Exception | None = None
+        self.list_override: list[r2.ObjectInfo] | None = None
+        self.fail_all_puts: r2.R2TransportError | None = None
+        self.put_failures: dict[str, list[r2.R2TransportError]] = {}
+        self.head_failures: dict[str, list[r2.R2TransportError]] = {}
+        self.head_override: dict[str, r2.ObjectHead | None] = {}
+        self.put_storage_class: list[str] = []
+
+    def list_objects(self, prefix: str) -> list[r2.ObjectInfo]:
+        self.methods.append(("LIST", prefix))
+        if self.list_error is not None:
+            raise self.list_error
+        if self.list_override is not None:
+            return list(self.list_override)
+        return [
+            r2.ObjectInfo(key=key, size=len(data), storage_class=storage)
+            for key, (data, _meta, storage) in sorted(self.objects.items())
+            if key.startswith(prefix)
+        ]
+
+    def head_object(self, key: str) -> r2.ObjectHead | None:
+        self.methods.append(("HEAD", key))
+        queued = self.head_failures.get(key)
+        if queued:
+            exc = queued.pop(0)
+            if exc is not None:
+                raise exc
+        if key in self.head_override:
+            return self.head_override[key]
+        if key not in self.objects:
+            return None
+        data, meta, storage = self.objects[key]
+        return r2.ObjectHead(key=key, size=len(data), metadata=dict(meta), storage_class=storage)
+
+    def put_object(self, key, data, *, content_type, metadata, storage_class="STANDARD"):
+        self.methods.append(("PUT", key))
+        self.put_storage_class.append(storage_class)
+        if self.fail_all_puts is not None:
+            raise self.fail_all_puts
+        queued = self.put_failures.get(key)
+        if queued:
+            exc = queued.pop(0)
+            if exc is not None:
+                raise exc
+        if storage_class != "STANDARD":
+            raise AssertionError("only STANDARD storage allowed")
+        self.objects[key] = (data, {str(k).lower(): str(v) for k, v in metadata.items()}, storage_class)
+
+
+class R2MirrorTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="luma-r2-test-")
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.key = ECC.generate(curve="P-256")
+        self.trusted = {"test-key": self.key.public_key().export_key(format="PEM")}
+        self.artifact = self.base / "Luma-Setup.exe"
+        self.artifact.write_bytes(b"verified-installer-payload-" * 20)
+        self.manifest_path = self.base / "stable.r2.json"
+        self.manifest = _signed_manifest(self.key, "test-key", self.artifact)
+        self.manifest_path.write_text(json.dumps(self.manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def publish(self, transport, *, config=None, artifact=None, manifest_path=None, tag="v0.2.0", channel="stable", trusted=None, sleep=None):
+        return r2.publish_mirror(
+            artifact_path=artifact or self.artifact,
+            manifest_path=manifest_path or self.manifest_path,
+            tag=tag,
+            channel=channel,
+            config=config or _config(),
+            trusted_keys=trusted if trusted is not None else self.trusted,
+            transport=transport,
+            sleep=sleep or (lambda _delay: None),
+        )
+
+    def test_publish_success_only_uploads_signed_manifest_and_verified_installer(self):
+        transport = FakeTransport()
+        result = self.publish(transport)
+        self.assertTrue(result.published)
+        self.assertEqual(result.status, "published")
+        self.assertEqual(
+            result.uploaded_keys,
+            [
+                "releases/v0.2.0/Luma-Setup.exe",
+                "releases/v0.2.0/stable.json",
+                "releases/stable.json",
+            ],
+        )
+        self.assertEqual(set(transport.objects), set(result.uploaded_keys))
+        self.assertEqual(transport.objects["releases/v0.2.0/Luma-Setup.exe"][0], self.artifact.read_bytes())
+        self.assertEqual(transport.objects["releases/stable.json"][0], self.manifest_path.read_bytes())
+        self.assertEqual(transport.put_storage_class, ["STANDARD", "STANDARD", "STANDARD"])
+        self.assertTrue(all(method in {"LIST", "HEAD", "PUT"} for method, _key in transport.methods))
+        self.assertFalse(hasattr(transport, "delete_object"))
+        self.assertEqual(result.retained_versions, ["v0.2.0"])
+        self.assertEqual(result.stale_versions, [])
+        uploaded_manifest = json.loads(transport.objects["releases/stable.json"][0].decode("utf-8"))
+        urls = [item["url"] for item in uploaded_manifest["mirrors"]]
+        self.assertIn(f"{BASE}/releases/v0.2.0/Luma-Setup.exe", urls)
+        self.assertTrue(any("github.com" in url for url in urls))
+
+    def test_missing_credentials_skip_with_warning_and_cli_exits_zero(self):
+        with self.assertRaises(r2.MirrorSkip):
+            r2.R2Config.from_env({"LUMA_MIRROR_BASE_URL": BASE}, public_base_url=BASE)
+        output = self.base / "github-output.txt"
+        with mock.patch.dict(os.environ, {"LUMA_MIRROR_BASE_URL": BASE}, clear=True):
+            code = r2.main([
+                "--artifact", str(self.artifact),
+                "--manifest", str(self.manifest_path),
+                "--tag", "v0.2.0",
+                "--channel", "stable",
+                "--base-url", BASE,
+                "--github-output", str(output),
+            ])
+        self.assertEqual(code, 0)
+        self.assertIn("published=false", output.read_text(encoding="utf-8"))
+
+    def test_signature_failure_aborts_before_any_network_call(self):
+        transport = FakeTransport()
+        tampered = dict(self.manifest, releaseNotes="tampered")
+        self.manifest_path.write_text(json.dumps(tampered, ensure_ascii=False), encoding="utf-8")
+        result = self.publish(transport)
+        self.assertFalse(result.published)
+        self.assertEqual(result.status, "skipped")
+        self.assertIn("验签失败", " ".join(result.warnings))
+        self.assertEqual(transport.methods, [])
+        self.assertEqual(transport.objects, {})
+
+    def test_wrong_trusted_key_aborts_without_network(self):
+        transport = FakeTransport()
+        other = ECC.generate(curve="P-256")
+        trusted = {"test-key": other.public_key().export_key(format="PEM")}
+        result = self.publish(transport, trusted=trusted)
+        self.assertFalse(result.published)
+        self.assertIn("验签失败", " ".join(result.warnings))
+        self.assertEqual(transport.methods, [])
+
+    def test_corrupted_artifact_is_rejected_before_network(self):
+        transport = FakeTransport()
+        self.artifact.write_bytes(b"X" * self.artifact.stat().st_size)
+        result = self.publish(transport)
+        self.assertFalse(result.published)
+        self.assertIn("校验失败", " ".join(result.warnings))
+        self.assertEqual(transport.methods, [])
+
+    def test_manifest_without_current_r2_mirror_is_skipped(self):
+        transport = FakeTransport()
+        manifest = _signed_manifest(self.key, "test-key", self.artifact, include_r2=False)
+        self.manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        result = self.publish(transport)
+        self.assertFalse(result.published)
+        self.assertIn("未包含当前 R2 镜像地址", " ".join(result.warnings))
+        self.assertEqual(transport.methods, [])
+
+    def test_usage_unverifiable_or_anomalous_skips_without_put(self):
+        cases = []
+        t1 = FakeTransport()
+        t1.list_error = r2.R2TransportError("offline", transient=True)
+        cases.append(("list-error", t1, "无法核实"))
+        t2 = FakeTransport()
+        t2.list_override = [r2.ObjectInfo(key="other/v0.1.0/Luma-Setup.exe", size=1)]
+        cases.append(("outside-prefix", t2, "专用前缀之外"))
+        t3 = FakeTransport()
+        t3.list_override = [r2.ObjectInfo(key="releases/v0.1.0/Luma-Setup.exe", size=1, storage_class="INFREQUENT_ACCESS")]
+        cases.append(("non-standard", t3, "非标准存储"))
+        t4 = FakeTransport()
+        t4.list_override = [r2.ObjectInfo(key="releases/v0.1.0/Luma-Setup.exe", size=-1)]
+        cases.append(("negative-size", t4, "无效对象大小"))
+        for label, transport, expected in cases:
+            with self.subTest(label=label):
+                result = self.publish(transport)
+                self.assertFalse(result.published)
+                self.assertIn(expected, " ".join(result.warnings))
+                self.assertFalse(any(method == "PUT" for method, _key in transport.methods))
+
+    def test_per_object_and_total_limits_stop_upload(self):
+        transport = FakeTransport()
+        result = self.publish(transport, config=_config(max_object_bytes=10))
+        self.assertFalse(result.published)
+        self.assertIn("单对象上限", " ".join(result.warnings))
+        self.assertEqual(transport.methods, [])
+
+        transport = FakeTransport({
+            "releases/v0.1.0/Luma-Setup.exe": b"A" * 4000,
+        })
+        result = self.publish(
+            transport,
+            config=_config(max_object_bytes=64 * 1024, max_total_bytes=4096, warn_total_bytes=3000),
+        )
+        self.assertFalse(result.published)
+        self.assertIn("超过总上限", " ".join(result.warnings))
+        self.assertFalse(any(method == "PUT" for method, _key in transport.methods))
+
+        transport = FakeTransport({
+            "releases/v0.1.0/Luma-Setup.exe": b"A" * 5000,
+        })
+        result = self.publish(
+            transport,
+            config=_config(max_object_bytes=64 * 1024, max_total_bytes=4096, warn_total_bytes=3000),
+        )
+        self.assertFalse(result.published)
+        self.assertIn("当前用量", " ".join(result.warnings))
+        self.assertFalse(any(method == "PUT" for method, _key in transport.methods))
+
+    def test_warning_threshold_warns_but_still_uploads_under_limit(self):
+        transport = FakeTransport({
+            "releases/v0.1.0/Luma-Setup.exe": b"A" * 2500,
+        })
+        result = self.publish(
+            transport,
+            config=_config(max_object_bytes=64 * 1024, max_total_bytes=64 * 1024, warn_total_bytes=2000),
+        )
+        self.assertTrue(result.published)
+        self.assertIn("用量预警", " ".join(result.warnings))
+
+    def test_retention_keeps_latest_three_and_never_deletes(self):
+        initial = {}
+        for tag in ("v0.1.0", "v0.2.0", "v0.3.0", "v0.4.0"):
+            initial[f"releases/{tag}/Luma-Setup.exe"] = b"old-installer-" + tag.encode("ascii")
+            initial[f"releases/{tag}/stable.json"] = b"{}"
+        transport = FakeTransport(initial)
+        result = self.publish(transport, tag="v0.2.0")  # overwrite current tag different content test below
+        # v0.2.0 already exists with different content: refuse overwrite, never delete.
+        self.assertFalse(result.published)
+        self.assertIn("拒绝覆盖或删除", " ".join(result.warnings))
+        self.assertFalse(any(method == "PUT" for method, _key in transport.methods))
+        self.assertIn("releases/v0.2.0/Luma-Setup.exe", transport.objects)
+
+        # A fresh version becomes the newest successful version; stale versions are planned only.
+        new_dir = self.base / "v0.5.0"
+        new_dir.mkdir()
+        artifact = new_dir / "Luma-Setup.exe"
+        artifact.write_bytes(b"new-installer-v0.5.0")
+        manifest_path = self.base / "stable-0.5.0.json"
+        manifest = _signed_manifest(self.key, "test-key", artifact, version="0.5.0", tag="v0.5.0")
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        result = self.publish(
+            transport,
+            artifact=artifact,
+            manifest_path=manifest_path,
+            tag="v0.5.0",
+            config=_config(max_total_bytes=512 * 1024),
+        )
+        self.assertTrue(result.published)
+        self.assertEqual(result.retained_versions, ["v0.5.0", "v0.4.0", "v0.3.0"])
+        self.assertEqual(result.stale_versions, ["v0.2.0", "v0.1.0"])
+        self.assertIn("不执行实际删除", " ".join(result.warnings))
+        for tag in ("v0.1.0", "v0.2.0"):
+            self.assertIn(f"releases/{tag}/Luma-Setup.exe", transport.objects)
+        self.assertFalse(any(method == "DELETE" for method, _key in transport.methods))
+
+        # Publishing an old version outside the newest three is skipped.
+        old_dir = self.base / "v0.0.1"
+        old_dir.mkdir()
+        old_artifact = old_dir / "Luma-Setup.exe"
+        old_artifact.write_bytes(b"ancient")
+        old_manifest_path = self.base / "stable-0.0.1.json"
+        old_manifest = _signed_manifest(self.key, "test-key", old_artifact, version="0.0.1", tag="v0.0.1")
+        old_manifest_path.write_text(json.dumps(old_manifest, ensure_ascii=False), encoding="utf-8")
+        transport2 = FakeTransport(initial)
+        result = self.publish(
+            transport2,
+            artifact=old_artifact,
+            manifest_path=old_manifest_path,
+            tag="v0.0.1",
+            config=_config(),
+        )
+        self.assertFalse(result.published)
+        self.assertIn("不在最近 3 个成功版本内", " ".join(result.warnings))
+        self.assertFalse(any(method == "PUT" for method, _key in transport2.methods))
+
+    def test_upload_retry_is_bounded_with_backoff(self):
+        installer_key = "releases/v0.2.0/Luma-Setup.exe"
+        transport = FakeTransport()
+        transport.put_failures[installer_key] = [
+            r2.R2TransportError("timeout", transient=True),
+            r2.R2TransportError("HTTP 503", status=503, transient=True),
+        ]
+        sleeps = []
+        result = self.publish(transport, sleep=sleeps.append)
+        self.assertTrue(result.published)
+        self.assertEqual(sleeps, [0.5, 1.0])
+        self.assertEqual(transport.methods.count(("PUT", installer_key)), 3)
+        self.assertIn("第 1 次失败", " ".join(result.warnings))
+        self.assertIn("第 2 次失败", " ".join(result.warnings))
+
+    def test_upload_failure_after_bounded_retries_skips_without_publishing_manifest(self):
+        installer_key = "releases/v0.2.0/Luma-Setup.exe"
+        transport = FakeTransport()
+        transport.fail_all_puts = r2.R2TransportError("timeout", transient=True)
+        sleeps = []
+        result = self.publish(transport, sleep=sleeps.append)
+        self.assertFalse(result.published)
+        self.assertEqual(sleeps, [0.5, 1.0])
+        self.assertEqual(transport.methods.count(("PUT", installer_key)), 3)
+        self.assertEqual([method for method, _key in transport.methods if method == "PUT"], ["PUT"] * 3)
+        self.assertNotIn("releases/stable.json", transport.objects)
+        self.assertIn("上传", " ".join(result.warnings))
+
+    def test_non_retryable_upload_error_is_not_retried(self):
+        transport = FakeTransport()
+        transport.fail_all_puts = r2.R2TransportError("HTTP 403", status=403, transient=False)
+        sleeps = []
+        result = self.publish(transport, sleep=sleeps.append)
+        self.assertFalse(result.published)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(len([m for m in transport.methods if m[0] == "PUT"]), 1)
+
+    def test_upload_post_verification_failure_skips(self):
+        installer_key = "releases/v0.2.0/Luma-Setup.exe"
+        transport = FakeTransport()
+        transport.head_override[installer_key] = r2.ObjectHead(
+            key=installer_key,
+            size=1,
+            metadata={"sha256": "0" * 64},
+            storage_class="STANDARD",
+        )
+        result = self.publish(transport)
+        self.assertFalse(result.published)
+        self.assertIn("上传后核验", " ".join(result.warnings))
+        self.assertNotIn("releases/v0.2.0/stable.json", transport.objects)
+        self.assertNotIn("releases/stable.json", transport.objects)
+
+    def test_invalid_config_or_prefix_is_rejected_before_network(self):
+        for overrides, expected in (
+            ({"prefix": "../other"}, "专用前缀无效"),
+            ({"endpoint": "http://account.example.r2.cloudflarestorage.com"}, "HTTPS"),
+            ({"public_base_url": "http://luma-releases.example.r2.dev"}, "HTTPS"),
+            ({"retain_versions": 4}, "保留版本数"),
+            ({"upload_attempts": 0}, "重试次数"),
+            ({"warn_total_bytes": 0}, "预警阈值"),
+        ):
+            with self.subTest(overrides=overrides):
+                transport = FakeTransport()
+                result = self.publish(transport, config=_config(**overrides))
+                self.assertFalse(result.published)
+                self.assertIn(expected, " ".join(result.warnings))
+                self.assertEqual(transport.methods, [])
+
+    def test_sigv4_signing_and_transport_are_offline_and_do_not_leak_secret(self):
+        headers = r2.sign_sigv4_request(
+            method="PUT",
+            canonical_uri="/luma-releases/releases/v0.2.0/Luma-Setup.exe",
+            canonical_query="",
+            headers={"host": "account.example.r2.cloudflarestorage.com", "x-amz-storage-class": "STANDARD"},
+            payload_hash=_sha(b"abc"),
+            access_key_id="test-access-key",
+            secret_access_key="test-secret-key",
+            amz_date="20261223T000000Z",
+        )
+        self.assertIn("AWS4-HMAC-SHA256", headers["authorization"])
+        self.assertIn("x-amz-storage-class", headers["authorization"])
+        self.assertEqual(len(headers["authorization"].split("Signature=")[1]), 64)
+        self.assertNotIn("test-secret-key", json.dumps(headers))
+        self.assertEqual(
+            headers["authorization"],
+            r2.sign_sigv4_request(
+                method="PUT",
+                canonical_uri="/luma-releases/releases/v0.2.0/Luma-Setup.exe",
+                canonical_query="",
+                headers={"host": "account.example.r2.cloudflarestorage.com", "x-amz-storage-class": "STANDARD"},
+                payload_hash=_sha(b"abc"),
+                access_key_id="test-access-key",
+                secret_access_key="test-secret-key",
+                amz_date="20261223T000000Z",
+            )["authorization"],
+        )
+
+        class FakeHttpResponse:
+            def __init__(self, status=200, headers=None, body=b""):
+                self.status = status
+                self.code = status
+                self.headers = headers or {}
+                self._body = body
+
+            def read(self):
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        calls = []
+
+        def fake_http(req, timeout=60):
+            headers_lower = {k.lower(): v for k, v in req.header_items()}
+            calls.append((req.get_method(), req.full_url, headers_lower))
+            if req.get_method() == "PUT":
+                return FakeHttpResponse(status=200, headers={})
+            if req.get_method() == "HEAD":
+                return FakeHttpResponse(
+                    status=200,
+                    headers={
+                        "Content-Length": "3",
+                        "x-amz-meta-sha256": _sha(b"abc"),
+                        "x-amz-storage-class": "STANDARD",
+                    },
+                )
+            return FakeHttpResponse(
+                status=200,
+                body=(
+                    b"<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">"
+                    b"<IsTruncated>false</IsTruncated>"
+                    b"<Contents><Key>releases/v0.2.0/Luma-Setup.exe</Key><Size>3</Size>"
+                    b"<StorageClass>STANDARD</StorageClass></Contents></ListBucketResult>"
+                ),
+            )
+
+        transport = r2.SigV4Transport(_config(), http=fake_http)
+        transport.put_object(
+            "releases/v0.2.0/Luma-Setup.exe",
+            b"abc",
+            content_type="application/octet-stream",
+            metadata={"sha256": _sha(b"abc")},
+            storage_class="STANDARD",
+        )
+        head = transport.head_object("releases/v0.2.0/Luma-Setup.exe")
+        self.assertEqual(head.size, 3)
+        self.assertEqual(head.metadata["sha256"], _sha(b"abc"))
+        objects = transport.list_objects("releases/")
+        self.assertEqual([(obj.key, obj.size) for obj in objects], [("releases/v0.2.0/Luma-Setup.exe", 3)])
+        self.assertEqual(calls[0][0], "PUT")
+        self.assertEqual(calls[0][2]["x-amz-storage-class"], "STANDARD")
+        self.assertNotIn("test-secret-key", json.dumps(calls))
+        self.assertFalse(hasattr(transport, "delete_object"))
+
+    def test_release_workflow_wires_r2_guards_and_github_fallback(self):
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("publish_r2_mirror.py", workflow)
+        self.assertIn("continue-on-error: true", workflow)
+        self.assertIn("LUMA_R2_ACCESS_KEY_ID: ${{ secrets.LUMA_R2_ACCESS_KEY_ID }}", workflow)
+        self.assertIn("LUMA_R2_SECRET_ACCESS_KEY: ${{ secrets.LUMA_R2_SECRET_ACCESS_KEY }}", workflow)
+        self.assertIn("published=false", workflow)
+        self.assertIn("Using signed manifest with verified R2 mirror URL", workflow)
+        self.assertIn("publishing signed manifest without R2 URL", workflow)
+        self.assertIn("build\\release\\$env:CHANNEL.r2.json", workflow)
+        self.assertIn("build\\release\\$env:CHANNEL.json", workflow)
+        self.assertLess(workflow.index("Publish verified mirror to Cloudflare R2"), workflow.index("Publish GitHub Release"))
+        self.assertNotIn("aws s3 rm", workflow.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
