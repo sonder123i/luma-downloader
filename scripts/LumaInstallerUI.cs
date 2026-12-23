@@ -158,14 +158,37 @@ internal static class LumaStyles
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='Button'>
-          <Border x:Name='B' Background='#1A65D6' BorderBrush='#1A65D6' BorderThickness='1' CornerRadius='10'>
+          <Border x:Name='B' Background='#1A65D6' BorderBrush='Transparent' BorderThickness='0' CornerRadius='10' SnapsToDevicePixels='True'>
             <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='True'/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#1454B8'/><Setter TargetName='B' Property='BorderBrush' Value='#1454B8'/></Trigger>
-            <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#0E4396'/><Setter TargetName='B' Property='BorderBrush' Value='#0E4396'/></Trigger>
-            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#001C3B'/><Setter TargetName='B' Property='BorderThickness' Value='2'/></Trigger>
-            <Trigger Property='IsEnabled' Value='False'><Setter TargetName='B' Property='Background' Value='#E4ECF7'/><Setter TargetName='B' Property='BorderBrush' Value='#E4ECF7'/><Setter Property='Foreground' Value='#6E7D96'/></Trigger>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#1454B8'/></Trigger>
+            <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#0E4396'/></Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#0B3270'/><Setter TargetName='B' Property='BorderThickness' Value='2'/></Trigger>
+            <Trigger Property='IsEnabled' Value='False'><Setter TargetName='B' Property='Background' Value='#E4ECF7'/><Setter Property='Foreground' Value='#7A8AA3'/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key='DangerButton' TargetType='Button'>
+    <Setter Property='FontFamily' Value='Microsoft YaHei UI'/>
+    <Setter Property='FontSize' Value='14'/>
+    <Setter Property='FontWeight' Value='SemiBold'/>
+    <Setter Property='Foreground' Value='#FFFFFF'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='Button'>
+          <Border x:Name='B' Background='#BA1A1A' BorderBrush='Transparent' BorderThickness='0' CornerRadius='10' SnapsToDevicePixels='True'>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='True'/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#9E1515'/></Trigger>
+            <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#841111'/></Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#630B0B'/><Setter TargetName='B' Property='BorderThickness' Value='2'/></Trigger>
+            <Trigger Property='IsEnabled' Value='False'><Setter TargetName='B' Property='Background' Value='#F2D8D8'/><Setter Property='Foreground' Value='#9A7272'/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -181,14 +204,14 @@ internal static class LumaStyles
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='Button'>
-          <Border x:Name='B' Background='#FFFFFF' BorderBrush='#BCC8DC' BorderThickness='1' CornerRadius='10'>
+          <Border x:Name='B' Background='#FFFFFF' BorderBrush='#D5DFEE' BorderThickness='1' CornerRadius='10' SnapsToDevicePixels='True'>
             <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='True'/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#F8FAFF'/><Setter TargetName='B' Property='BorderBrush' Value='#445269'/></Trigger>
-            <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#E4ECF7'/></Trigger>
-            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#1A65D6'/><Setter TargetName='B' Property='BorderThickness' Value='2'/></Trigger>
-            <Trigger Property='IsEnabled' Value='False'><Setter Property='Foreground' Value='#6E7D96'/><Setter TargetName='B' Property='Background' Value='#F8FAFF'/></Trigger>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#F5F8FD'/><Setter TargetName='B' Property='BorderBrush' Value='#9FB1CC'/></Trigger>
+            <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#E8EEF8'/></Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#1A65D6'/><Setter TargetName='B' Property='BorderThickness' Value='1.5'/></Trigger>
+            <Trigger Property='IsEnabled' Value='False'><Setter Property='Foreground' Value='#7A8AA3'/><Setter TargetName='B' Property='Background' Value='#F8FAFF'/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -197,17 +220,17 @@ internal static class LumaStyles
 
   <Style x:Key='LinkButton' TargetType='Button'>
     <Setter Property='FontFamily' Value='Microsoft YaHei UI'/>
-    <Setter Property='FontSize' Value='13'/>
+    <Setter Property='FontSize' Value='12.5'/>
     <Setter Property='Foreground' Value='#1A65D6'/>
     <Setter Property='Cursor' Value='Hand'/>
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='Button'>
-          <Border x:Name='B' Background='Transparent' CornerRadius='8' Padding='10,6'>
+          <Border x:Name='B' Background='Transparent' CornerRadius='8' Padding='12,6'>
             <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#D8E4FF'/></Trigger>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#EAF1FF'/></Trigger>
             <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#1A65D6'/><Setter TargetName='B' Property='BorderThickness' Value='1'/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -223,14 +246,14 @@ internal static class LumaStyles
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='Button'>
-          <Border x:Name='B' Background='Transparent' CornerRadius='6' Padding='7,3'>
+          <Border x:Name='B' Background='Transparent' CornerRadius='6' Padding='7,3' SnapsToDevicePixels='True'>
             <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#E4ECF7'/></Trigger>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#E8EEF8'/></Trigger>
             <Trigger Property='Tag' Value='active'>
-              <Setter TargetName='B' Property='Background' Value='#D8E4FF'/>
-              <Setter Property='Foreground' Value='#001C3B'/>
+              <Setter TargetName='B' Property='Background' Value='#DCE7FF'/>
+              <Setter Property='Foreground' Value='#0B2A5A'/>
               <Setter Property='FontWeight' Value='SemiBold'/>
             </Trigger>
             <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#1A65D6'/><Setter TargetName='B' Property='BorderThickness' Value='1'/></Trigger>
@@ -241,18 +264,36 @@ internal static class LumaStyles
   </Style>
 
   <Style x:Key='WinButton' TargetType='Button'>
-    <Setter Property='FontFamily' Value='Segoe UI'/>
-    <Setter Property='FontSize' Value='13'/>
-    <Setter Property='Foreground' Value='#445269'/>
+    <Setter Property='Foreground' Value='#52617A'/>
     <Setter Property='Cursor' Value='Hand'/>
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='Button'>
-          <Border x:Name='B' Background='Transparent' CornerRadius='6'>
+          <Border x:Name='B' Background='Transparent' CornerRadius='7' SnapsToDevicePixels='True'>
             <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#E4ECF7'/><Setter Property='Foreground' Value='#101B2D'/></Trigger>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#EBF0F8'/><Setter Property='Foreground' Value='#101B2D'/></Trigger>
+            <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#DCE4F2'/></Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#1A65D6'/><Setter TargetName='B' Property='BorderThickness' Value='1'/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key='WinCloseButton' TargetType='Button'>
+    <Setter Property='Foreground' Value='#52617A'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='Button'>
+          <Border x:Name='B' Background='Transparent' CornerRadius='7' SnapsToDevicePixels='True'>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#FBEAEA'/><Setter Property='Foreground' Value='#B3261E'/></Trigger>
+            <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#F4D5D5'/><Setter Property='Foreground' Value='#8E1B14'/></Trigger>
             <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#1A65D6'/><Setter TargetName='B' Property='BorderThickness' Value='1'/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -262,20 +303,84 @@ internal static class LumaStyles
 
   <Style x:Key='PathBox' TargetType='TextBox'>
     <Setter Property='FontFamily' Value='Microsoft YaHei UI'/>
-    <Setter Property='FontSize' Value='13'/>
+    <Setter Property='FontSize' Value='12.5'/>
     <Setter Property='Foreground' Value='#101B2D'/>
     <Setter Property='VerticalContentAlignment' Value='Center'/>
     <Setter Property='Padding' Value='12,0'/>
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='TextBox'>
-          <Border x:Name='B' Background='#FFFFFF' BorderBrush='#BCC8DC' BorderThickness='1' CornerRadius='9'>
+          <Border x:Name='B' Background='#FFFFFF' BorderBrush='#D0DBE9' BorderThickness='1' CornerRadius='9' SnapsToDevicePixels='True'>
             <ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='Center'/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#6E7D96'/></Trigger>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#8FA1BC'/></Trigger>
             <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='BorderBrush' Value='#1A65D6'/><Setter TargetName='B' Property='BorderThickness' Value='1.5'/></Trigger>
           </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key='LumaProgressBar' TargetType='ProgressBar'>
+    <Setter Property='Height' Value='7'/>
+    <Setter Property='Background' Value='#E4ECF7'/>
+    <Setter Property='Foreground' Value='#1A65D6'/>
+    <Setter Property='BorderThickness' Value='0'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ProgressBar'>
+          <Grid x:Name='TemplateRoot' SnapsToDevicePixels='True'>
+            <Border x:Name='PART_Track' Background='{TemplateBinding Background}' CornerRadius='3.5' Height='{TemplateBinding Height}'/>
+            <Border x:Name='PART_Indicator' Background='{TemplateBinding Foreground}' CornerRadius='3.5' Height='{TemplateBinding Height}' HorizontalAlignment='Left'/>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key='SlimScrollThumb' TargetType='Thumb'>
+    <Setter Property='OverridesDefaultStyle' Value='True'/>
+    <Setter Property='IsTabStop' Value='False'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='Thumb'>
+          <Border x:Name='T' Background='#CBD6E6' CornerRadius='3' Margin='1,2'/>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='T' Property='Background' Value='#9AAEC9'/></Trigger>
+            <Trigger Property='IsDragging' Value='True'><Setter TargetName='T' Property='Background' Value='#738AAA'/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key='SlimScrollPageButton' TargetType='RepeatButton'>
+    <Setter Property='OverridesDefaultStyle' Value='True'/>
+    <Setter Property='Background' Value='Transparent'/>
+    <Setter Property='Focusable' Value='False'/>
+    <Setter Property='IsTabStop' Value='False'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key='SlimScrollBar' TargetType='ScrollBar'>
+    <Setter Property='OverridesDefaultStyle' Value='True'/>
+    <Setter Property='Width' Value='8'/>
+    <Setter Property='Background' Value='Transparent'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ScrollBar'>
+          <Grid Background='Transparent'>
+            <Track x:Name='PART_Track' IsDirectionReversed='True'>
+              <Track.DecreaseRepeatButton><RepeatButton Style='{StaticResource SlimScrollPageButton}' Command='ScrollBar.PageUpCommand'/></Track.DecreaseRepeatButton>
+              <Track.Thumb><Thumb Style='{StaticResource SlimScrollThumb}' MinHeight='28'/></Track.Thumb>
+              <Track.IncreaseRepeatButton><RepeatButton Style='{StaticResource SlimScrollPageButton}' Command='ScrollBar.PageDownCommand'/></Track.IncreaseRepeatButton>
+            </Track>
+          </Grid>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
@@ -289,10 +394,10 @@ internal static class LumaStyles
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='CheckBox'>
-          <Grid>
+          <Grid SnapsToDevicePixels='True'>
             <Grid.ColumnDefinitions><ColumnDefinition Width='18'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>
-            <Border x:Name='Box' Width='18' Height='18' CornerRadius='5' Background='#FFFFFF' BorderBrush='#BCC8DC' BorderThickness='1.5' VerticalAlignment='Center'>
-              <Path x:Name='Tick' Data='M3.5,9.2 L7.2,12.8 L14.2,5.4' Stroke='#FFFFFF' StrokeThickness='2' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' Visibility='Collapsed' HorizontalAlignment='Center' VerticalAlignment='Center' Margin='0,1,0,0'/>
+            <Border x:Name='Box' Width='18' Height='18' CornerRadius='5' Background='#FFFFFF' BorderBrush='#C3CFE0' BorderThickness='1.5' VerticalAlignment='Center'>
+              <Path x:Name='Tick' Data='M1,5 L4.2,8.2 L10.5,1.5' Width='10' Height='8' Stretch='Uniform' Stroke='#FFFFFF' StrokeThickness='2' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' Visibility='Collapsed' HorizontalAlignment='Center' VerticalAlignment='Center'/>
             </Border>
             <ContentPresenter Grid.Column='1' Margin='10,0,0,0' VerticalAlignment='Center' RecognizesAccessKey='True'/>
           </Grid>
@@ -312,79 +417,76 @@ internal static class LumaStyles
 internal static class LumaViews
 {
     public const string Main = @"
-<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='40,26,40,34'>
+<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='40,18,40,28'>
   <Grid.RowDefinitions>
     <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
-    <RowDefinition Height='Auto'/><RowDefinition Height='*'/><RowDefinition Height='Auto'/>
     <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
+    <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
   </Grid.RowDefinitions>
-  <Image x:Name='BrandIcon' Grid.Row='0' Width='58' Height='58' HorizontalAlignment='Center' Margin='0,6,0,18' RenderOptions.BitmapScalingMode='HighQuality'/>
+  <Image x:Name='BrandIcon' Grid.Row='0' Width='60' Height='60' HorizontalAlignment='Center' Margin='0,4,0,16' RenderOptions.BitmapScalingMode='HighQuality'/>
   <TextBlock x:Name='Title' Grid.Row='1' FontFamily='Microsoft YaHei UI' FontSize='22' FontWeight='Bold' Foreground='#101B2D' HorizontalAlignment='Center'/>
-  <TextBlock x:Name='Version' Grid.Row='2' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#6E7D96' HorizontalAlignment='Center' Margin='0,6,0,0'/>
-  <TextBlock x:Name='Subtitle' Grid.Row='3' FontFamily='Microsoft YaHei UI' FontSize='13' Foreground='#445269' HorizontalAlignment='Center' TextAlignment='Center' TextWrapping='Wrap' Margin='0,20,0,0'/>
-  <Border x:Name='AgreeBox' Grid.Row='5' Background='#F8FAFF' BorderBrush='#DBE3F0' BorderThickness='1' CornerRadius='10' Padding='14,12' Margin='0,0,0,10'>
+  <Border Grid.Row='2' Background='#EEF3FB' CornerRadius='10' Padding='9,2' HorizontalAlignment='Center' Margin='0,8,0,0'>
+    <TextBlock x:Name='Version' FontFamily='Segoe UI' FontSize='11.5' FontWeight='SemiBold' Foreground='#5A6B86'/>
+  </Border>
+  <TextBlock x:Name='Subtitle' Grid.Row='3' FontFamily='Microsoft YaHei UI' FontSize='13' Foreground='#4E5D75' HorizontalAlignment='Center' TextAlignment='Center' TextWrapping='Wrap' LineHeight='21' MaxWidth='390' Margin='0,16,0,26'/>
+  <Border x:Name='AgreeBox' Grid.Row='4' Background='#F7F9FD' BorderBrush='#E2E9F4' BorderThickness='1' CornerRadius='10' Padding='16,12' Margin='0,0,0,20'>
     <StackPanel>
       <CheckBox x:Name='AgreeCheck' Style='{StaticResource LumaCheckBox}' HorizontalAlignment='Center'>
-        <TextBlock FontFamily='Microsoft YaHei UI' FontSize='12.5' Foreground='#445269'>
+        <TextBlock FontFamily='Microsoft YaHei UI' FontSize='12.5' Foreground='#445269' TextWrapping='Wrap' MaxWidth='396'>
           <Run x:Name='AgreePrefix'/><Hyperlink x:Name='LicenseLink' TextDecorations='Underline' Foreground='#1A65D6'><Run x:Name='LicenseLinkText'/></Hyperlink>
         </TextBlock>
       </CheckBox>
-      <TextBlock x:Name='AgreeHint' FontFamily='Microsoft YaHei UI' FontSize='11.5' Foreground='#BA1A1A' HorizontalAlignment='Center' Margin='0,8,0,0' Visibility='Collapsed'/>
+      <TextBlock x:Name='AgreeHint' FontFamily='Microsoft YaHei UI' FontSize='11.5' Foreground='#B3261E' HorizontalAlignment='Center' Margin='0,8,0,0' Visibility='Collapsed'/>
     </StackPanel>
   </Border>
-  <Button x:Name='InstallButton' Grid.Row='6' Style='{StaticResource PrimaryButton}' Width='236' Height='44' HorizontalAlignment='Center'/>
-  <Button x:Name='CustomButton' Grid.Row='7' Style='{StaticResource LinkButton}' HorizontalAlignment='Center' Margin='0,10,0,0'/>
-  <TextBlock x:Name='Footer' Grid.Row='8' FontFamily='Microsoft YaHei UI' FontSize='11' Foreground='#6E7D96' HorizontalAlignment='Center' Margin='0,12,0,0'/>
+  <Button x:Name='InstallButton' Grid.Row='5' Style='{StaticResource PrimaryButton}' Width='240' Height='44' HorizontalAlignment='Center'/>
+  <Button x:Name='CustomButton' Grid.Row='6' Style='{StaticResource LinkButton}' HorizontalAlignment='Center' Margin='0,10,0,0'/>
+  <TextBlock x:Name='Footer' Grid.Row='7' FontFamily='Microsoft YaHei UI' FontSize='11.5' Foreground='#8694AB' HorizontalAlignment='Center' Margin='0,16,0,0'/>
 </Grid>";
 
     public const string Custom = @"
-<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='36,20,36,28'>
+<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='38,14,38,30'>
   <Grid.RowDefinitions>
     <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
     <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
     <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
-    <RowDefinition Height='Auto'/><RowDefinition Height='*'/><RowDefinition Height='Auto'/>
+    <RowDefinition Height='Auto'/>
   </Grid.RowDefinitions>
-  <Button x:Name='BackLink' Grid.Row='0' Style='{StaticResource LinkButton}' HorizontalAlignment='Left' Padding='0,4'/>
-  <TextBlock x:Name='Title' Grid.Row='1' FontFamily='Microsoft YaHei UI' FontSize='20' FontWeight='Bold' Foreground='#101B2D' Margin='0,8,0,24'/>
-  <TextBlock x:Name='PathLabel' Grid.Row='2' FontFamily='Microsoft YaHei UI' FontSize='12' FontWeight='SemiBold' Foreground='#445269' Margin='0,0,0,8'/>
-  <Grid Grid.Row='3'>
+  <TextBlock x:Name='Title' Grid.Row='0' FontFamily='Microsoft YaHei UI' FontSize='20' FontWeight='Bold' Foreground='#101B2D' Margin='0,0,0,22'/>
+  <TextBlock x:Name='PathLabel' Grid.Row='1' FontFamily='Microsoft YaHei UI' FontSize='12' FontWeight='SemiBold' Foreground='#4E5D75' Margin='0,0,0,8'/>
+  <Grid Grid.Row='2'>
     <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
     <TextBox x:Name='PathBox' Style='{StaticResource PathBox}' Height='40'/>
-    <Button x:Name='BrowseButton' Grid.Column='1' Style='{StaticResource SecondaryButton}' Width='96' Height='40' Margin='10,0,0,0'/>
+    <Button x:Name='BrowseButton' Grid.Column='1' Style='{StaticResource SecondaryButton}' Width='104' Height='40' Margin='10,0,0,0'/>
   </Grid>
-  <TextBlock x:Name='SpaceHint' Grid.Row='4' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#6E7D96' TextWrapping='Wrap' Margin='0,10,0,0'/>
-  <Border Grid.Row='5' Background='#DBE3F0' Height='1' Margin='0,24,0,22'/>
-  <TextBlock x:Name='OptionsLabel' Grid.Row='6' FontFamily='Microsoft YaHei UI' FontSize='12' FontWeight='SemiBold' Foreground='#445269' Margin='0,0,0,14'/>
-  <CheckBox x:Name='DesktopCheck' Grid.Row='7' Style='{StaticResource LumaCheckBox}' Margin='0,0,0,14'/>
-  <CheckBox x:Name='StartMenuCheck' Grid.Row='8' Style='{StaticResource LumaCheckBox}'/>
-  <Grid Grid.Row='11' Margin='0,24,0,0'>
+  <TextBlock x:Name='SpaceHint' Grid.Row='3' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#6E7D96' TextWrapping='Wrap' Margin='2,10,0,0'/>
+  <Border Grid.Row='4' Background='#E6ECF5' Height='1' Margin='0,22,0,20'/>
+  <TextBlock x:Name='OptionsLabel' Grid.Row='5' FontFamily='Microsoft YaHei UI' FontSize='12' FontWeight='SemiBold' Foreground='#4E5D75' Margin='0,0,0,14'/>
+  <CheckBox x:Name='DesktopCheck' Grid.Row='6' Style='{StaticResource LumaCheckBox}' Margin='0,0,0,14'/>
+  <CheckBox x:Name='StartMenuCheck' Grid.Row='7' Style='{StaticResource LumaCheckBox}'/>
+  <Grid Grid.Row='9' Margin='0,34,0,0'>
     <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
-    <Button x:Name='BackButton' Grid.Column='1' Style='{StaticResource SecondaryButton}' Width='96' Height='40' Margin='0,0,10,0'/>
-    <Button x:Name='InstallButton' Grid.Column='2' Style='{StaticResource PrimaryButton}' Width='156' Height='40'/>
+    <Button x:Name='BackButton' Grid.Column='1' Style='{StaticResource SecondaryButton}' Width='96' Height='42' Margin='0,0,10,0'/>
+    <Button x:Name='InstallButton' Grid.Column='2' Style='{StaticResource PrimaryButton}' Width='156' Height='42'/>
   </Grid>
 </Grid>";
 
     public const string Progress = @"
-<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='40,28,40,32'>
+<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='40,22,40,34'>
   <Grid.RowDefinitions>
     <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
     <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
-    <RowDefinition Height='*'/><RowDefinition Height='Auto'/>
+    <RowDefinition Height='Auto'/>
   </Grid.RowDefinitions>
-  <Image x:Name='BrandIcon' Grid.Row='0' Width='44' Height='44' HorizontalAlignment='Center' Margin='0,0,0,18' RenderOptions.BitmapScalingMode='HighQuality'/>
-  <TextBlock x:Name='Title' Grid.Row='1' FontFamily='Microsoft YaHei UI' FontSize='18' FontWeight='Bold' Foreground='#101B2D' HorizontalAlignment='Center'/>
-  <TextBlock x:Name='Stage' Grid.Row='2' FontFamily='Microsoft YaHei UI' FontSize='13' Foreground='#445269' HorizontalAlignment='Center' Margin='0,10,0,26'/>
-  <Grid Grid.Row='3' Margin='0,0,0,10'>
-    <TextBlock x:Name='Percent' FontFamily='Segoe UI' FontSize='12' FontWeight='SemiBold' Foreground='#445269' HorizontalAlignment='Right'/>
-  </Grid>
-  <Border Grid.Row='4' Background='#E4ECF7' CornerRadius='3' Height='6' ClipToBounds='True'>
-    <ProgressBar x:Name='Bar' Height='6' Minimum='0' Maximum='100' Value='0' BorderThickness='0' Background='#E4ECF7' Foreground='#1A65D6'/>
-  </Border>
-  <TextBlock x:Name='Hint' Grid.Row='5' FontFamily='Microsoft YaHei UI' FontSize='11.5' Foreground='#6E7D96' HorizontalAlignment='Center' Margin='0,14,0,0'/>
-  <Border x:Name='RunningBanner' Grid.Row='7' Background='#F8FAFF' BorderBrush='#BCC8DC' BorderThickness='1' CornerRadius='10' Padding='14' Visibility='Collapsed'>
+  <Image x:Name='BrandIcon' Grid.Row='0' Width='52' Height='52' HorizontalAlignment='Center' Margin='0,2,0,16' RenderOptions.BitmapScalingMode='HighQuality'/>
+  <TextBlock x:Name='Title' Grid.Row='1' FontFamily='Microsoft YaHei UI' FontSize='19' FontWeight='Bold' Foreground='#101B2D' HorizontalAlignment='Center'/>
+  <TextBlock x:Name='Stage' Grid.Row='2' FontFamily='Microsoft YaHei UI' FontSize='13' Foreground='#4E5D75' HorizontalAlignment='Center' Margin='0,8,0,26'/>
+  <TextBlock x:Name='Percent' Grid.Row='3' FontFamily='Segoe UI' FontSize='12' FontWeight='SemiBold' Foreground='#445269' HorizontalAlignment='Right' Margin='0,0,0,7'/>
+  <ProgressBar x:Name='Bar' Grid.Row='4' Style='{StaticResource LumaProgressBar}' Minimum='0' Maximum='100' Value='0'/>
+  <TextBlock x:Name='Hint' Grid.Row='5' FontFamily='Microsoft YaHei UI' FontSize='11.5' Foreground='#7B8AA1' HorizontalAlignment='Center' Margin='0,16,0,0'/>
+  <Border x:Name='RunningBanner' Grid.Row='6' Background='#F7F9FD' BorderBrush='#CBD6E6' BorderThickness='1' CornerRadius='10' Padding='14' Margin='0,18,0,0' Visibility='Collapsed'>
     <StackPanel>
-      <TextBlock x:Name='RunningTitle' FontFamily='Microsoft YaHei UI' FontSize='13' FontWeight='SemiBold' Foreground='#101B2D'/>
+      <TextBlock x:Name='RunningTitle' FontFamily='Microsoft YaHei UI' FontSize='13' FontWeight='SemiBold' Foreground='#101B2D' TextWrapping='Wrap'/>
       <TextBlock x:Name='RunningBody' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#445269' TextWrapping='Wrap' Margin='0,6,0,10'/>
       <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
         <Button x:Name='RetryButton' Style='{StaticResource SecondaryButton}' Height='32' Padding='14,0' Margin='0,0,8,0'/>
@@ -395,78 +497,84 @@ internal static class LumaViews
 </Grid>";
 
     public const string Complete = @"
-<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='40,28,40,34'>
+<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='40,22,40,34'>
   <Grid.RowDefinitions>
     <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
-    <RowDefinition Height='*'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
+    <RowDefinition Height='Auto'/>
   </Grid.RowDefinitions>
-  <Border Width='56' Height='56' CornerRadius='28' Background='#DDF4EA' BorderBrush='#127453' BorderThickness='1' HorizontalAlignment='Center' Margin='0,0,0,20'>
-    <Path Data='M17,29 L24.5,36.5 L39,20' Stroke='#127453' StrokeThickness='3' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+  <Border Width='58' Height='58' CornerRadius='29' Background='#E6F5EE' BorderBrush='#B6E0CC' BorderThickness='1' HorizontalAlignment='Center' Margin='0,4,0,20'>
+    <Path Data='M1.5,9.5 L8,16 L22.5,2' Width='24' Height='18' Stretch='Uniform' Stroke='#127453' StrokeThickness='2.8' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' HorizontalAlignment='Center' VerticalAlignment='Center'/>
   </Border>
-  <TextBlock x:Name='Title' Grid.Row='1' FontFamily='Microsoft YaHei UI' FontSize='20' FontWeight='Bold' Foreground='#101B2D' HorizontalAlignment='Center'/>
-  <TextBlock x:Name='Body' Grid.Row='2' FontFamily='Microsoft YaHei UI' FontSize='13' Foreground='#445269' HorizontalAlignment='Center' TextAlignment='Center' TextWrapping='Wrap' Margin='0,12,0,0'/>
-  <Grid Grid.Row='4' HorizontalAlignment='Center'>
+  <TextBlock x:Name='Title' Grid.Row='1' FontFamily='Microsoft YaHei UI' FontSize='21' FontWeight='Bold' Foreground='#101B2D' HorizontalAlignment='Center' TextAlignment='Center'/>
+  <TextBlock x:Name='Body' Grid.Row='2' FontFamily='Microsoft YaHei UI' FontSize='13' Foreground='#4E5D75' HorizontalAlignment='Center' TextAlignment='Center' TextWrapping='Wrap' LineHeight='21' MaxWidth='380' Margin='0,12,0,30'/>
+  <Grid Grid.Row='3' HorizontalAlignment='Center'>
     <Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
-    <Button x:Name='SecondaryButton' Grid.Column='0' Style='{StaticResource SecondaryButton}' Width='110' Height='42' Margin='0,0,10,0'/>
+    <Button x:Name='SecondaryButton' Grid.Column='0' Style='{StaticResource SecondaryButton}' Width='112' Height='42' Margin='0,0,12,0'/>
     <Button x:Name='PrimaryButton' Grid.Column='1' Style='{StaticResource PrimaryButton}' Width='176' Height='42'/>
   </Grid>
 </Grid>";
 
     public const string UninstallConfirm = @"
-<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='36,24,36,28'>
+<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='38,16,38,30'>
   <Grid.RowDefinitions>
     <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
     <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
-    <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='*'/>
-    <RowDefinition Height='Auto'/>
+    <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
   </Grid.RowDefinitions>
-  <Image x:Name='BrandIcon' Grid.Row='0' Width='48' Height='48' HorizontalAlignment='Center' Margin='0,0,0,14' RenderOptions.BitmapScalingMode='HighQuality'/>
+  <Image x:Name='BrandIcon' Grid.Row='0' Width='52' Height='52' HorizontalAlignment='Center' Margin='0,2,0,14' RenderOptions.BitmapScalingMode='HighQuality'/>
   <TextBlock x:Name='Title' Grid.Row='1' FontFamily='Microsoft YaHei UI' FontSize='20' FontWeight='Bold' Foreground='#101B2D' HorizontalAlignment='Center'/>
-  <TextBlock x:Name='Subtitle' Grid.Row='2' FontFamily='Microsoft YaHei UI' FontSize='12.5' Foreground='#445269' HorizontalAlignment='Center' TextWrapping='Wrap' Margin='0,8,0,18'/>
-  <Border Grid.Row='3' Background='#F8FAFF' BorderBrush='#DBE3F0' BorderThickness='1' CornerRadius='10' Padding='14' Margin='0,0,0,18'>
+  <TextBlock x:Name='Subtitle' Grid.Row='2' FontFamily='Microsoft YaHei UI' FontSize='12.5' Foreground='#4E5D75' HorizontalAlignment='Center' TextAlignment='Center' TextWrapping='Wrap' Margin='0,8,0,20'/>
+  <Border Grid.Row='3' Background='#F7F9FD' BorderBrush='#E2E9F4' BorderThickness='1' CornerRadius='10' Padding='16,13' Margin='0,0,0,18'>
     <StackPanel>
-      <Grid Margin='0,0,0,8'>
+      <Grid Margin='0,0,0,9'>
         <Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>
-        <TextBlock x:Name='VersionLabel' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#6E7D96'/>
-        <TextBlock x:Name='VersionValue' Grid.Column='1' FontFamily='Microsoft YaHei UI' FontSize='12' FontWeight='SemiBold' Foreground='#101B2D' HorizontalAlignment='Right'/>
+        <TextBlock x:Name='VersionLabel' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#6E7D96' Margin='0,0,16,0'/>
+        <TextBlock x:Name='VersionValue' Grid.Column='1' FontFamily='Segoe UI' FontSize='12' FontWeight='SemiBold' Foreground='#101B2D' HorizontalAlignment='Right'/>
       </Grid>
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>
-        <TextBlock x:Name='LocationLabel' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#6E7D96'/>
-        <TextBlock x:Name='LocationValue' Grid.Column='1' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#101B2D' HorizontalAlignment='Right' TextTrimming='CharacterEllipsis'/>
+        <TextBlock x:Name='LocationLabel' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#6E7D96' Margin='0,0,16,0'/>
+        <TextBlock x:Name='LocationValue' Grid.Column='1' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#26344B' HorizontalAlignment='Right' TextTrimming='CharacterEllipsis'/>
       </Grid>
     </StackPanel>
   </Border>
   <CheckBox x:Name='KeepCheck' Grid.Row='4' Style='{StaticResource LumaCheckBox}' FontWeight='SemiBold'/>
-  <TextBlock x:Name='KeepDesc' Grid.Row='5' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#445269' TextWrapping='Wrap' Margin='28,8,0,0'/>
-  <Border x:Name='ClearWarn' Grid.Row='6' Background='#F8FAFF' BorderBrush='#BA1A1A' BorderThickness='1' CornerRadius='10' Padding='12,10' Margin='0,14,0,0' Visibility='Collapsed'>
-    <TextBlock x:Name='ClearWarnText' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#BA1A1A' TextWrapping='Wrap'/>
+  <TextBlock x:Name='KeepDesc' Grid.Row='5' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#56657D' TextWrapping='Wrap' LineHeight='19' Margin='28,7,0,0'/>
+  <Border x:Name='ClearWarn' Grid.Row='6' Background='#FFF6F5' BorderBrush='#E7B9B9' BorderThickness='1' CornerRadius='9' Padding='13,10' Margin='0,14,0,0' Visibility='Collapsed'>
+    <TextBlock x:Name='ClearWarnText' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#9B1C1C' TextWrapping='Wrap' LineHeight='18'/>
   </Border>
-  <Border x:Name='RunningBanner' Grid.Row='7' Background='#F8FAFF' BorderBrush='#BCC8DC' BorderThickness='1' CornerRadius='10' Padding='12,10' Margin='0,12,0,0' Visibility='Collapsed'>
+  <Border x:Name='RunningBanner' Grid.Row='7' Background='#F7F9FD' BorderBrush='#CBD6E6' BorderThickness='1' CornerRadius='9' Padding='13,10' Margin='0,12,0,0' Visibility='Collapsed'>
     <StackPanel>
       <TextBlock x:Name='RunningTitle' FontFamily='Microsoft YaHei UI' FontSize='12.5' FontWeight='SemiBold' Foreground='#101B2D'/>
       <TextBlock x:Name='RunningBody' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#445269' TextWrapping='Wrap' Margin='0,5,0,0'/>
     </StackPanel>
   </Border>
-  <Grid Grid.Row='9' Margin='0,18,0,0'>
+  <Grid Grid.Row='8' Margin='0,26,0,0'>
     <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
-    <Button x:Name='CancelButton' Grid.Column='1' Style='{StaticResource SecondaryButton}' Width='96' Height='40' Margin='0,0,10,0'/>
-    <Button x:Name='UninstallButton' Grid.Column='2' Style='{StaticResource PrimaryButton}' Width='148' Height='40'/>
+    <Button x:Name='CancelButton' Grid.Column='1' Style='{StaticResource SecondaryButton}' Width='96' Height='42' Margin='0,0,10,0'/>
+    <Button x:Name='UninstallButton' Grid.Column='2' Style='{StaticResource PrimaryButton}' Width='148' Height='42'/>
   </Grid>
 </Grid>";
 
     public const string LicenseOverlay = @"
-<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Background='#600D121B'>
-  <Border Width='444' Height='404' Background='#FFFFFF' BorderBrush='#DBE3F0' BorderThickness='1' CornerRadius='14'>
-    <Border.Effect><DropShadowEffect BlurRadius='22' ShadowDepth='8' Direction='270' Color='#101B2D' Opacity='0.16'/></Border.Effect>
+<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Background='#520D1422'>
+  <Border Width='476' Height='432' Background='#FFFFFF' BorderBrush='#E2E9F4' BorderThickness='1' CornerRadius='14'>
+    <Border.Effect><DropShadowEffect BlurRadius='26' ShadowDepth='8' Direction='270' Color='#101B2D' Opacity='0.18'/></Border.Effect>
     <Grid Margin='24,22,24,20'>
       <Grid.RowDefinitions><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='*'/><RowDefinition Height='Auto'/></Grid.RowDefinitions>
-      <TextBlock x:Name='Title' FontFamily='Microsoft YaHei UI' FontSize='16' FontWeight='Bold' Foreground='#101B2D'/>
-      <TextBlock x:Name='Intro' Grid.Row='1' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#445269' TextWrapping='Wrap' Margin='0,8,0,14'/>
-      <Border Grid.Row='2' BorderBrush='#DBE3F0' BorderThickness='1' CornerRadius='10' Background='#F8FAFF' Padding='12,10'>
-        <TextBox x:Name='LicenseText' FontFamily='Segoe UI' FontSize='11' Foreground='#445269' Background='Transparent' BorderThickness='0' IsReadOnly='True' TextWrapping='Wrap' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'/>
+      <TextBlock x:Name='Title' FontFamily='Microsoft YaHei UI' FontSize='17' FontWeight='Bold' Foreground='#101B2D'/>
+      <TextBlock x:Name='Intro' Grid.Row='1' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#4E5D75' TextWrapping='Wrap' LineHeight='18' Margin='0,7,0,14'/>
+      <Border Grid.Row='2' BorderBrush='#E2E9F4' BorderThickness='1' CornerRadius='10' Background='#F7F9FD' Padding='12,10,6,10'>
+        <TextBox x:Name='LicenseText' FontFamily='Consolas, Segoe UI' FontSize='10' Foreground='#3B4A62' Background='Transparent' BorderThickness='0' IsReadOnly='True' TextWrapping='Wrap' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'>
+          <TextBox.Resources>
+            <Style TargetType='ScrollBar' BasedOn='{StaticResource SlimScrollBar}'/>
+          </TextBox.Resources>
+        </TextBox>
       </Border>
-      <Button x:Name='CloseButton' Grid.Row='3' Style='{StaticResource PrimaryButton}' Width='128' Height='36' HorizontalAlignment='Right' Margin='0,16,0,0'/>
+      <StackPanel Grid.Row='3' Orientation='Horizontal' HorizontalAlignment='Right' Margin='0,16,0,0'>
+        <Button x:Name='CloseButton' Style='{StaticResource SecondaryButton}' Width='88' Height='38' Margin='0,0,10,0'/>
+        <Button x:Name='AcceptButton' Style='{StaticResource PrimaryButton}' Width='124' Height='38'/>
+      </StackPanel>
     </Grid>
   </Border>
 </Grid>";
@@ -483,6 +591,28 @@ internal static class LumaOps
     {
         try
         {
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("luma_icon"))
+            {
+                if (s != null)
+                {
+                    var decoder = new System.Windows.Media.Imaging.IconBitmapDecoder(
+                        s,
+                        System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
+                        System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                    System.Windows.Media.Imaging.BitmapFrame best = null;
+                    int bestArea = 0;
+                    foreach (var frame in decoder.Frames)
+                    {
+                        int area = frame.PixelWidth * frame.PixelHeight;
+                        if (area > bestArea) { bestArea = area; best = frame; }
+                    }
+                    if (best != null) { best.Freeze(); return best; }
+                }
+            }
+        }
+        catch { }
+        try
+        {
             string path = Assembly.GetExecutingAssembly().Location;
             using (var icon = System.Drawing.Icon.ExtractAssociatedIcon(path))
             {
@@ -494,6 +624,22 @@ internal static class LumaOps
             }
         }
         catch { return null; }
+    }
+
+    public static void ClearLocalSettingsSafely()
+    {
+        string localData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LinkDownloadDesktop");
+        if (!Directory.Exists(localData)) return;
+        foreach (string file in Directory.GetFiles(localData))
+        {
+            try { File.Delete(file); } catch { }
+        }
+        foreach (string dir in Directory.GetDirectories(localData))
+        {
+            string name = Path.GetFileName(dir).ToLowerInvariant();
+            if (name == "downloads" || name == "download" || name == "media") continue;
+            try { Directory.Delete(dir, true); } catch { }
+        }
     }
 
     public static string DefaultInstallDir()
@@ -659,20 +805,26 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ShowInTaskbar = true;
-        Margin = new Thickness(12);
+        SizeToContent = SizeToContent.Height;
+        UseLayoutRounding = true;
+        SnapsToDevicePixels = true;
         KeyDown += OnKeyDown;
 
         _card = new Border
         {
+            Margin = new Thickness(16),
             CornerRadius = new CornerRadius(16),
             Background = Brushes.White,
             BorderBrush = (Brush)FindResource("Border"),
             BorderThickness = new Thickness(1),
-            Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Direction = 270, Color = Color.FromRgb(0x14, 0x1B, 0x2D), Opacity = 0.16 }
+            UseLayoutRounding = true,
+            SnapsToDevicePixels = true,
+            Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Direction = 270, Color = Color.FromRgb(0x14, 0x1B, 0x2D), Opacity = 0.14 }
         };
+        TextOptions.SetTextFormattingMode(_card, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(_card, TextRenderingMode.ClearType);
         var layout = new Grid();
-        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(52) });
-        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(50) });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         _card.Child = layout;
 
@@ -680,13 +832,13 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         Grid.SetRow(top, 0);
         layout.Children.Add(top);
 
-        _content = new Grid();
+        _content = new Grid { VerticalAlignment = VerticalAlignment.Center };
         Grid.SetRow(_content, 1);
         layout.Children.Add(_content);
 
         _overlay = new Grid { Visibility = Visibility.Collapsed };
         Grid.SetRow(_overlay, 0);
-        Grid.SetRowSpan(_overlay, 3);
+        Grid.SetRowSpan(_overlay, 2);
         layout.Children.Add(_overlay);
 
         Content = _card;
@@ -710,10 +862,23 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
 
     private Grid BuildTopBar()
     {
-        var bar = new Grid { Margin = new Thickness(18, 0, 14, 0) };
+        var bar = new Grid { Margin = new Thickness(18, 2, 14, 0), Background = Brushes.Transparent };
+        bar.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+        {
+            if (e.OriginalSource is DependencyObject)
+            {
+                var cur = (DependencyObject)e.OriginalSource;
+                while (cur != null)
+                {
+                    if (cur is Button) return;
+                    cur = VisualTreeHelper.GetParent(cur);
+                }
+            }
+            if (e.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch { } }
+        };
         bar.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        _topIcon = new Image { Width = 20, Height = 20, Margin = new Thickness(0, 0, 10, 0) };
+        _topIcon = new Image { Width = 18, Height = 18, Margin = new Thickness(0, 0, 9, 0) };
         RenderOptions.SetBitmapScalingMode(_topIcon, BitmapScalingMode.HighQuality);
         _topIcon.Source = LumaOps.LoadIconFromExe();
         _topTitle = new TextBlock { FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 12, Foreground = (Brush)FindResource("TextMuted"), VerticalAlignment = VerticalAlignment.Center };
@@ -723,22 +888,29 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         bar.Children.Add(left);
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-        var langBox = new Border { Background = (Brush)FindResource("SurfaceAlt"), BorderBrush = (Brush)FindResource("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 10, 0), Padding = new Thickness(2) };
+        var langBox = new Border { Background = (Brush)FindResource("SurfaceAlt"), BorderBrush = (Brush)FindResource("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(2) };
         var langInner = new StackPanel { Orientation = Orientation.Horizontal };
-        _zhBtn = MakeButton("LangToggle", 36, 24, OnSwitchZh);
-        _enBtn = MakeButton("LangToggle", 34, 24, OnSwitchEn);
+        _zhBtn = MakeButton("LangToggle", 36, 23, OnSwitchZh);
+        _enBtn = MakeButton("LangToggle", 34, 23, OnSwitchEn);
         _zhBtn.Content = LumaConfig.T("lang_zh");
         _enBtn.Content = LumaConfig.T("lang_en");
         langInner.Children.Add(_zhBtn);
         langInner.Children.Add(_enBtn);
         langBox.Child = langInner;
         right.Children.Add(langBox);
-        _minBtn = MakeButton("WinButton", 32, 28, OnMinimize);
-        _minBtn.Content = "—";
-        _minBtn.ToolTip = "Minimize";
-        _closeBtn = MakeButton("WinButton", 32, 28, OnClose);
-        _closeBtn.Content = "✕";
-        _closeBtn.ToolTip = "Close";
+
+        _minBtn = MakeButton("WinButton", 30, 28, OnMinimize);
+        var minLine = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L10,0"), Stroke = new SolidColorBrush(Color.FromRgb(0x52, 0x61, 0x7A)), StrokeThickness = 1.25, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        _minBtn.Content = minLine;
+        _minBtn.ToolTip = LumaConfig.T("minimize");
+
+        _closeBtn = MakeButton("WinCloseButton", 30, 28, OnClose);
+        var closeCross = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L9,9 M9,0 L0,9"), Stroke = new SolidColorBrush(Color.FromRgb(0x52, 0x61, 0x7A)), StrokeThickness = 1.25, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        _closeBtn.Content = closeCross;
+        _closeBtn.MouseEnter += delegate { closeCross.Stroke = new SolidColorBrush(Color.FromRgb(0xB3, 0x26, 0x1E)); };
+        _closeBtn.MouseLeave += delegate { closeCross.Stroke = new SolidColorBrush(Color.FromRgb(0x52, 0x61, 0x7A)); };
+        _closeBtn.ToolTip = LumaConfig.T("close");
+
         right.Children.Add(_minBtn);
         right.Children.Add(_closeBtn);
         Grid.SetRow(right, 0);
@@ -785,17 +957,13 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
 
     private void SetWindowSize(string page)
     {
-        double w = 520;
-        double h = 512;
-        if (page == "install.custom") h = 540;
-        else if (page == "install.main" || page == "install.license") h = 522;
-        else if (page == "install.progress" || page == "uninstall.progress") h = 348;
-        else if (page == "install.complete" || page == "install.upgrade") h = 376;
-        else if (page.StartsWith("uninstall.confirm")) h = 540;
-        else if (page == "uninstall.complete") h = 364;
-        Width = w;
-        Height = h;
+        // Window uses SizeToContent.Height so zh-CN / en-US and dynamic banners never clip.
+        // Width includes 16px shadow margin on left and right around _card.
+        Width = 556;
+        if (page == "install.license") _card.MinHeight = 492;
+        else _card.MinHeight = 0;
         InvalidateMeasure();
+        UpdateLayout();
     }
 
     private void WirePage(Grid view)
@@ -824,9 +992,19 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         if (agree != null)
         {
             agree.IsChecked = _agreed;
-            agree.Checked += delegate { _agreed = true; Set("AgreeHint", Visibility.Collapsed); };
-            agree.Unchecked += delegate { _agreed = false; };
+            agree.Checked += delegate
+            {
+                _agreed = true;
+                Set("AgreeHint", Visibility.Collapsed);
+                UpdateInstallReadyState();
+            };
+            agree.Unchecked += delegate
+            {
+                _agreed = false;
+                UpdateInstallReadyState();
+            };
         }
+        UpdateInstallReadyState();
         var link = Find<Hyperlink>(view, "LicenseLink");
         if (link != null)
         {
@@ -855,7 +1033,8 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         if (pathBox != null)
         {
             pathBox.Text = _installDir;
-            pathBox.TextChanged += delegate { _installDir = pathBox.Text; UpdateSpaceHint(); };
+            pathBox.ToolTip = _installDir;
+            pathBox.TextChanged += delegate { _installDir = pathBox.Text; pathBox.ToolTip = _installDir; UpdateSpaceHint(); };
             UpdateSpaceHint();
         }
         var desktop = Find<CheckBox>(view, "DesktopCheck");
@@ -867,9 +1046,21 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         if (keep != null)
         {
             keep.IsChecked = _keepData;
-            keep.Checked += delegate { _keepData = true; Set("ClearWarn", Visibility.Collapsed); };
-            keep.Unchecked += delegate { _keepData = false; Set("ClearWarn", Visibility.Visible); };
+            keep.Checked += delegate
+            {
+                _keepData = true;
+                Set("ClearWarn", Visibility.Collapsed);
+                UpdateUninstallButtonStyle();
+            };
+            keep.Unchecked += delegate
+            {
+                _keepData = false;
+                Set("ClearWarn", Visibility.Visible);
+                UpdateUninstallButtonStyle();
+            };
         }
+        var locVal = Find<TextBlock>(view, "LocationValue");
+        if (locVal != null) locVal.ToolTip = _installDir;
         var cancelBtn = FindButton("CancelButton");
         if (cancelBtn != null) cancelBtn.Click += OnClose;
         var uninstallBtn = FindButton("UninstallButton");
@@ -908,6 +1099,7 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
                 if (keep != null) keep.IsChecked = false;
                 SetVis("ClearWarn", Visibility.Visible);
             }
+            UpdateUninstallButtonStyle();
         }
     }
 
@@ -1035,7 +1227,7 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         else if (_page == "install.complete" || _page == "install.upgrade")
         {
             SetText("Title", _upgrade ? LumaConfig.T("install_done_upgrade") : LumaConfig.T("install_done_title"));
-            SetText("Body", LumaConfig.T("install_done_body"));
+            SetText("Body", _upgrade ? LumaConfig.T("install_done_upgrade_body") : LumaConfig.T("install_done_body"));
             var primary = FindButton("PrimaryButton");
             if (primary != null) primary.Content = LumaConfig.T("install_open");
             var secondary = FindButton("SecondaryButton");
@@ -1136,6 +1328,23 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         }
     }
 
+    private void UpdateInstallReadyState()
+    {
+        if (_page != "install.main") return;
+        var installBtn = FindButton("InstallButton");
+        if (installBtn != null) installBtn.Opacity = _agreed ? 1.0 : 0.62;
+        var agreeBox = _current != null ? _current.FindName("AgreeBox") as Border : null;
+        if (agreeBox != null && _agreed)
+            agreeBox.BorderBrush = new SolidColorBrush(Color.FromRgb(0xE2, 0xE9, 0xF4));
+    }
+
+    private void UpdateUninstallButtonStyle()
+    {
+        var btn = FindButton("UninstallButton");
+        if (btn == null) return;
+        btn.Style = (Style)FindResource(_keepData ? "PrimaryButton" : "DangerButton");
+    }
+
     private void OpenLicense()
     {
         var overlay = Parse<Grid>(LumaViews.LicenseOverlay);
@@ -1145,9 +1354,20 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         if (text != null) text.Text = LumaOps.ExtractLicenseText();
         var close = overlay.FindName("CloseButton") as Button;
         if (close != null) close.Click += delegate { CloseLicense(); };
+        var accept = overlay.FindName("AcceptButton") as Button;
+        if (accept != null) accept.Click += delegate
+        {
+            _agreed = true;
+            var agree = Find<CheckBox>(_current, "AgreeCheck");
+            if (agree != null) agree.IsChecked = true;
+            Set("AgreeHint", Visibility.Collapsed);
+            UpdateInstallReadyState();
+            CloseLicense();
+        };
         _overlay.Visibility = Visibility.Visible;
+        _card.MinHeight = 492;
         ApplyOverlayLanguage();
-        if (close != null) close.Focus();
+        if (accept != null) accept.Focus();
         if (LumaConfig.Preview == "install.license") _agreed = false;
     }
 
@@ -1159,15 +1379,18 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         var title = t.FindName("Title") as TextBlock;
         var intro = t.FindName("Intro") as TextBlock;
         var close = t.FindName("CloseButton") as Button;
+        var accept = t.FindName("AcceptButton") as Button;
         if (title != null) title.Text = LumaConfig.T("install_license_title");
         if (intro != null) intro.Text = LumaConfig.T("install_license_intro");
         if (close != null) close.Content = LumaConfig.T("install_license_close");
+        if (accept != null) accept.Content = LumaConfig.T("install_license_accept");
     }
 
     private void CloseLicense()
     {
         _overlay.Visibility = Visibility.Collapsed;
         _overlay.Children.Clear();
+        if (_page != "install.license") _card.MinHeight = 0;
     }
 
     private void OnBrowseClick(object sender, RoutedEventArgs e)
@@ -1222,6 +1445,8 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         if (!_agreed)
         {
             SetVis("AgreeHint", Visibility.Visible);
+            var agreeBox = _current != null ? _current.FindName("AgreeBox") as Border : null;
+            if (agreeBox != null) agreeBox.BorderBrush = new SolidColorBrush(Color.FromRgb(0xE0, 0xA8, 0xA8));
             var box = Find<CheckBox>(_current, "AgreeCheck");
             if (box != null) box.Focus();
             return;
@@ -1246,7 +1471,7 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         string log = Path.Combine(Path.GetTempPath(), "luma-setup-" + Guid.NewGuid().ToString("N").Substring(0, 10) + ".log");
         _logPath = log;
         string lang = LumaConfig.Lang;
-        string tasks = (_desktopShortcut ? "desktopicon" : "!desktopicon") + "," + (_startMenuShortcut ? "" : "!startmenuicon");
+        string tasks = (_desktopShortcut ? "desktopicon" : "!desktopicon") + "," + (_startMenuShortcut ? "startmenuicon" : "!startmenuicon");
         var bw = new BackgroundWorker();
         bw.DoWork += delegate(object s, DoWorkEventArgs args)
         {
@@ -1368,6 +1593,7 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
             int code = args.Result is int ? (int)args.Result : 1;
             if (code == 0)
             {
+                if (!keep && LumaConfig.Preview == "") LumaOps.ClearLocalSettingsSafely();
                 _keepData = keep;
                 ShowPage("uninstall.complete");
             }

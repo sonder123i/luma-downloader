@@ -127,6 +127,7 @@ def compile_shell(
         cmd.append("/define:MODE_UNINSTALL")
     if icon.is_file():
         cmd.append(f"/win32icon:{icon.resolve()}")
+        cmd.append(f"/resource:{icon.resolve()},luma_icon")
     for ref in refs:
         cmd.append(f"/reference:{ref}")
     if kernel is not None:

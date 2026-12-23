@@ -92,6 +92,7 @@ MainShortcutDesc=Luma 微光下载器
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIconTask}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "startmenuicon"; Description: "添加到开始菜单（Luma）"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -112,8 +113,8 @@ Type: files; Name: "{group}\Link 链接下载.lnk"
 Type: files; Name: "{group}\Link 光学工作台.lnk"
 
 [Icons]
-Name: "{group}\{#MyShortName}"; Filename: "{#MyPythonExe}"; Parameters: "-E -s -B -m link_downloader --next-ui"; WorkingDir: "{app}"; IconFilename: "{#MyIconPath}"; Comment: "{cm:MainShortcutDesc}"; AppUserModelID: "{#MyAumid}"
-Name: "{group}\{#MyClassicName}"; Filename: "{#MyPythonExe}"; Parameters: "-E -s -B -m link_downloader --classic"; WorkingDir: "{app}"; IconFilename: "{#MyIconPath}"; Comment: "{cm:ClassicShortcutDesc}"; AppUserModelID: "{#MyAumid}"
+Name: "{group}\{#MyShortName}"; Filename: "{#MyPythonExe}"; Parameters: "-E -s -B -m link_downloader --next-ui"; WorkingDir: "{app}"; IconFilename: "{#MyIconPath}"; Comment: "{cm:MainShortcutDesc}"; AppUserModelID: "{#MyAumid}"; Tasks: startmenuicon
+Name: "{group}\{#MyClassicName}"; Filename: "{#MyPythonExe}"; Parameters: "-E -s -B -m link_downloader --classic"; WorkingDir: "{app}"; IconFilename: "{#MyIconPath}"; Comment: "{cm:ClassicShortcutDesc}"; AppUserModelID: "{#MyAumid}"; Tasks: startmenuicon
 Name: "{autodesktop}\{#MyShortName}"; Filename: "{#MyPythonExe}"; Parameters: "-E -s -B -m link_downloader --next-ui"; WorkingDir: "{app}"; IconFilename: "{#MyIconPath}"; Comment: "{cm:MainShortcutDesc}"; AppUserModelID: "{#MyAumid}"; Tasks: desktopicon
 
 [UninstallDelete]

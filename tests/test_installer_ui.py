@@ -68,6 +68,12 @@ class TestInstallerStrings(unittest.TestCase):
         self.assertEqual(self.en["version"], "v0.1.0")
         self.assertIn("v0.1.0", self.zh["install_done_upgrade"])
         self.assertIn("v0.1.0", self.en["install_done_upgrade"])
+        self.assertNotEqual(self.zh["install_done_body"], self.zh["install_done_upgrade_body"])
+        self.assertNotEqual(self.en["install_done_body"], self.en["install_done_upgrade_body"])
+        self.assertNotIn("原有设置", self.zh["install_done_body"])
+        self.assertNotIn("preserved", self.en["install_done_body"])
+        self.assertTrue(self.zh["install_license_accept"])
+        self.assertTrue(self.en["install_license_accept"])
 
 
 class TestModernShellContracts(unittest.TestCase):
@@ -82,6 +88,11 @@ class TestModernShellContracts(unittest.TestCase):
         self.assertIn("DropShadowEffect", self.cs)
         self.assertIn("SetProcessDpiAwarenessContext(new IntPtr(-4))", self.cs)
         self.assertIn("CornerRadius = new CornerRadius(16)", self.cs)
+        self.assertIn("SizeToContent = SizeToContent.Height", self.cs)
+        self.assertIn("IconBitmapDecoder", self.cs)
+        self.assertIn("LumaProgressBar", self.cs)
+        self.assertIn("SlimScrollBar", self.cs)
+        self.assertIn("DragMove()", self.cs)
         self.assertNotIn("LinearGradientBrush", self.cs)
         self.assertNotIn("RadialGradientBrush", self.cs)
 
@@ -120,6 +131,9 @@ class TestModernShellContracts(unittest.TestCase):
         self.assertIn("SetVis(\"ClearWarn\", _keepData ? Visibility.Collapsed : Visibility.Visible)", self.cs)
         self.assertIn("LumaConfig.T(\"uninstall_done_kept\")", self.cs)
         self.assertIn("LumaConfig.T(\"uninstall_done_cleared\")", self.cs)
+        self.assertIn("ClearLocalSettingsSafely()", self.cs)
+        self.assertIn("Name: \"startmenuicon\"", self.iss)
+        self.assertIn("Tasks: startmenuicon", self.iss)
         self.assertIn("Name: \"{app}\\Luma-Uninstall.exe\"", self.iss)
         self.assertIn("UninstallString', '\"' + ModernUninstaller + '\"'", self.iss)
         self.assertIn("QuietUninstallString", self.iss)
@@ -138,6 +152,7 @@ class TestModernShellContracts(unittest.TestCase):
         self.assertTrue(ICON.is_file())
         icon_before = ICON.read_bytes()
         self.assertIn("win32icon:", BUILDER.read_text(encoding="utf-8"))
+        self.assertIn("luma_icon", BUILDER.read_text(encoding="utf-8"))
         self.assertEqual(ICON.read_bytes(), icon_before)
 
 
