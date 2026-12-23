@@ -1599,7 +1599,8 @@ def _run(request):
         if request.get("resume_id"):
             engine.dash_task = (request["resume_id"], stage.resolve())
         cap = request.get("connections")
-        engine.range_connections = cap if type(cap) is int and 1 <= cap <= 4 else 1
+        from .media_ranges import MAX_CONNECTIONS as _MAX_RANGE_CONNS
+        engine.range_connections = cap if type(cap) is int and 1 <= cap <= _MAX_RANGE_CONNS else 1
         engine.pacer = request.get("pacer")
         if (not request.get("channel_source") and not channels.code(url)
                 and url.startswith("https://")):

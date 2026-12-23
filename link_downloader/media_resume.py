@@ -80,9 +80,10 @@ class Checkpoint:
             raise
 
     def matches(self, url, response):
+        from .media_ranges import same_etag
         h = response.headers
         return (response.status == 206 and fingerprint(url) == self.target
-                and h.get("etag") == self.tag
+                and same_etag(h.get("etag"), self.tag)
                 and h.get("content-range") == f"bytes {self.offset}-{self.size - 1}/{self.size}"
                 and response.content_length == self.size - self.offset
                 and "transfer-encoding" not in h)

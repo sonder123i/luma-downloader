@@ -2,11 +2,25 @@
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+import re
 import time
 
-BLOCK = 2 * 1024 * 1024
-MINIMUM = 4 * BLOCK
-MAX_CONNECTIONS = 4
+BLOCK = 4 * 1024 * 1024
+MINIMUM = 2 * BLOCK
+MAX_CONNECTIONS = 8
+_MD5_TAG_RE = re.compile(r'"[0-9A-Fa-f]{32}"')
+
+
+def same_etag(a, b):
+    """Compare strong ETags; treat 32-hex MD5 ETags case-insensitively.
+
+    CDNs such as Bilibili's Alibaba/Tencent/Huawei mirrors often serve the
+    exact same MD5 content tag with different letter casing. All non-MD5 tags
+    still require an exact byte-for-byte match.
+    """
+    if not a or not b:
+        return False
+    return a == b or bool(_MD5_TAG_RE.fullmatch(a) and _MD5_TAG_RE.fullmatch(b) and a.lower() == b.lower())
 
 
 @dataclass(frozen=True)
@@ -17,7 +31,7 @@ class Span:
 
     def valid(self, response, size):
         h = response.headers
-        return (response.status == 206 and h.get("etag") == self.tag
+        return (response.status == 206 and same_etag(h.get("etag"), self.tag)
                 and h.get("content-range") == f"bytes {self.offset}-{self.end}/{size}"
                 and response.content_length == self.end - self.offset + 1
                 and "transfer-encoding" not in h
@@ -42,19 +56,19 @@ class RateLimit:
 
 
 class AdaptiveWindow:
-    """Increase after a clean window. Back off on retries or sustained latency."""
+    """Ramp quickly toward full throughput; back off only on retries or sustained slowdown."""
     def __init__(self, ceiling):
         self.ceiling = ceiling
-        self.limit = min(2, ceiling)
+        self.limit = min(4, ceiling)
         self.average = None
         self.clean = self.slow = 0
 
     def observe(self, elapsed, retried):
         if self.average is None:
             self.average = elapsed
-        slow = elapsed > 1.8 * self.average and elapsed - self.average > 0.2
+        slow = elapsed > 2.2 * self.average and elapsed - self.average > 0.35
         self.slow = self.slow + 1 if slow else 0
-        if retried or self.slow >= 2:
+        if retried or self.slow >= 3:
             self.limit = max(1, self.limit // 2)
             self.clean = self.slow = 0
             self.average = None

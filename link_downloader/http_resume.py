@@ -31,9 +31,12 @@ def eligible(info, params):
 
 def resource(url, extractor):
     # A strong ETag is only meaningful within the same resource. Allow Bilibili
-    # to switch CDN nodes for the same path, never arbitrary host changes.
+    # to switch CDN nodes (.bilivideo.com/.bilivideo.cn) for the same path,
+    # never arbitrary host changes.
     p = urlsplit(url)
-    if (p.scheme == "https" and p.hostname and p.hostname.endswith(".bilivideo.com")
+    host = (p.hostname or "").lower()
+    if (p.scheme == "https"
+            and (host.endswith(".bilivideo.com") or host.endswith(".bilivideo.cn"))
             and extractor.lower() == "bilibili" and p.port in (None, 443)
             and p.username is None and p.path not in ("", "/")):
         return "https://bilivideo.com" + p.path
@@ -97,8 +100,9 @@ class FileState:
                      and not h.get("Transfer-Encoding"))
         target = fingerprint(resource(response.url, self.extractor))
         if start is not None:
+            from .media_ranges import same_etag
             if not (supported and response.status == 206 and pt.target == target
-                    and pt.tag == tag and start < pt.size and int(length) == pt.size - start
+                    and same_etag(pt.tag, tag) and start < pt.size and int(length) == pt.size - start
                     and h.get("Content-Range") == f"bytes {start}-{pt.size-1}/{pt.size}"):
                 response.close()
                 raise ChangedSource

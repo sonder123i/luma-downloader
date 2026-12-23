@@ -75,19 +75,64 @@ class Handler(BaseHTTPRequestHandler):
 class AdaptiveTest(unittest.TestCase):
     def test_increase_backoff_and_recover(self):
         w = AdaptiveWindow(4)
-        self.assertEqual(w.limit, 2)
+        self.assertEqual(w.limit, 4)
         for _ in range(5):
             w.observe(0.1, False)
         self.assertEqual(w.limit, 4)
         w.observe(0.5, False)
         self.assertEqual(w.limit, 4)
         w.observe(0.6, False)
+        self.assertEqual(w.limit, 4)
+        w.observe(0.7, False)
         self.assertEqual(w.limit, 2)
         w.observe(0.1, True)
         self.assertEqual(w.limit, 1)
         for _ in range(20):
             w.observe(0.1, False)
         self.assertEqual(w.limit, 4)
+
+    def test_same_etag_and_cdn_helpers(self):
+        from link_downloader import http_resume, media_ranges, native_ranges
+        # 32-hex MD5 ETag ignores case (Bilibili Ali/Tencent/Huawei CDN mirrors).
+        self.assertTrue(media_ranges.same_etag('"ABCDEF0123456789abcdef0123456789"', '"abcdef0123456789abcdef0123456789"'))
+        # Non-MD5 ETag remains strictly case-sensitive.
+        self.assertFalse(media_ranges.same_etag('"V1-AbC"', '"V1-abc"'))
+        self.assertFalse(media_ranges.same_etag('', '"abc"'))
+        # Bilibili .bilivideo.com and .bilivideo.cn share the same resource identity; arbitrary hosts do not.
+        a = http_resume.resource("https://upos-sz-mirrorali.bilivideo.com/upgcxcode/1/2/video.m4s?sig=a", "BiliBili")
+        b = http_resume.resource("https://upos-sz-mirrorhw.bilivideo.cn/upgcxcode/1/2/video.m4s?sig=b", "BiliBili")
+        c = http_resume.resource("https://evil.example/upgcxcode/1/2/video.m4s", "BiliBili")
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, c)
+        # Case-insensitive header lookup.
+        self.assertEqual(native_ranges._hget({"etag": '"x"'}, "ETag"), '"x"')
+        self.assertEqual(native_ranges._hget({"content-range": "bytes 0-1/2"}, "Content-Range"), "bytes 0-1/2")
+
+        # rank_candidate_urls puts fastest URL first and ignores failing URLs.
+        class _FakeReq:
+            def __init__(self): self.url = ""; self.headers = {}
+            def copy(self):
+                r = _FakeReq(); r.url = self.url; r.headers = dict(self.headers); return r
+        class _FakeResp:
+            def __init__(self, delay, size): self._delay = delay; self._left = size
+            def read(self, n):
+                if self._left <= 0: return b""
+                time.sleep(self._delay)
+                take = min(n, self._left); self._left -= take; return b"x" * take
+            def close(self): pass
+        def fake_opener(req):
+            if "fail." in req.url: raise OSError("boom")
+            if "slow." in req.url: return _FakeResp(0.02, 128 * 1024)
+            return _FakeResp(0.0, 128 * 1024)
+        ranked = native_ranges.rank_candidate_urls(
+            ["https://fail.example/a", "https://slow.example/a", "https://fast.example/a"],
+            _FakeReq(),
+            fake_opener,
+            probe_bytes=128 * 1024,
+            timeout=1.0,
+        )
+        self.assertEqual(ranked[0], "https://fast.example/a")
+        self.assertEqual(ranked[-1], "https://fail.example/a")
 
     def test_respects_lower_user_cap(self):
         w = AdaptiveWindow(2)

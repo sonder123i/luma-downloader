@@ -58,6 +58,73 @@ def expired(url, status):
             <= time.time())
 
 
+_RANGE_RETRY_DELAYS = (0.15, 0.35, 0.7, 1.2)
+_READ_CHUNK = 256 * 1024
+_MAX_TRANSIENT_FALLBACKS = 2
+
+
+def _hget(headers, name, default=""):
+    """Case-insensitive HTTP header lookup across dict/HTTPMessage implementations."""
+    if headers is None:
+        return default
+    val = headers.get(name)
+    if val is not None:
+        return val
+    low = name.lower()
+    if hasattr(headers, "items"):
+        for k, v in headers.items():
+            if str(k).lower() == low:
+                return v
+    return default
+
+
+def rank_candidate_urls(urls, request, opener, *, probe_bytes=1024 * 1024, timeout=3.5):
+    """Probe backup CDN URLs in parallel and return fastest-first order.
+
+    Any URL that fails probing is ranked last; never drops candidates or raises.
+    """
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    unique = list(dict.fromkeys(u for u in (urls or ()) if isinstance(u, str) and u.startswith("https://")))
+    if len(unique) <= 1:
+        return unique
+
+    def _probe(url):
+        req = request.copy()
+        req.url = url
+        req.headers["Range"] = f"bytes=0-{probe_bytes - 1}"
+        req.headers["Accept-Encoding"] = "identity"
+        t0 = time.monotonic()
+        got = 0
+        try:
+            resp = opener(req)
+            try:
+                while got < probe_bytes and time.monotonic() - t0 < timeout:
+                    chunk = resp.read(64 * 1024)
+                    if not chunk:
+                        break
+                    got += len(chunk)
+            finally:
+                resp.close()
+        except Exception:
+            return -1.0
+        return got / max(time.monotonic() - t0, 1e-3)
+
+    pool = ThreadPoolExecutor(max_workers=min(6, len(unique)))
+    try:
+        futures = [pool.submit(_probe, u) for u in unique]
+        t0 = time.monotonic()
+        end, left = t0 + timeout + 1.0, set(futures)
+        while left and time.monotonic() < end:
+            done, left = wait(left, timeout=max(0.0, end - time.monotonic()), return_when=FIRST_COMPLETED)
+            if any(f.done() and not f.exception() and f.result() > 0 for f in done):
+                now = time.monotonic()
+                end = min(end, now + max(0.5, now - t0))
+        speeds = [f.result() if f.done() and not f.cancelled() and not f.exception() else -1.0 for f in futures]
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return [unique[i] for i in sorted(range(len(unique)), key=lambda i: -speeds[i])]
+
+
 class RangeReader:
     """Bounded outstanding requests, exact validators on every contributing byte."""
     def __init__(self, response, request, opener, state, start, connections, notify, pacer):
@@ -75,12 +142,12 @@ class RangeReader:
         self.blocks = media_ranges.ordered_blocks(
             start, point.size, point.tag, connections, self.fetch,
             lambda n: notify(n, "调整并行连接"))
-        notify(min(2, connections), "已验证分片条件")
+        notify(min(4, connections), "已验证分片条件")
 
     def fetch(self, span):
         from yt_dlp.networking.exceptions import HTTPError, TransportError
         point = self.state.point
-        for attempt in range(2):
+        for attempt in range(len(_RANGE_RETRY_DELAYS) + 1):
             req = self.request.copy()
             req.headers["Range"] = f"bytes={span.offset}-{span.end}"
             req.headers["If-Range"] = span.tag
@@ -90,16 +157,22 @@ class RangeReader:
                 try:
                     h = response.headers
                     length = span.end - span.offset + 1
-                    if (response.status != 206 or h.get("ETag") != span.tag
-                            or h.get("Content-Range") != f"bytes {span.offset}-{span.end}/{point.size}"
-                            or h.get("Content-Length") != str(length)
-                            or h.get("Content-Encoding", "identity").lower() != "identity"
-                            or h.get("Transfer-Encoding")
+                    etag = _hget(h, "ETag", None)
+                    content_range = _hget(h, "Content-Range", "")
+                    content_length = _hget(h, "Content-Length", "")
+                    content_enc = str(_hget(h, "Content-Encoding", "identity") or "identity").lower()
+                    transfer_enc = _hget(h, "Transfer-Encoding", "")
+                    if (response.status != 206
+                            or not media_ranges.same_etag(etag, span.tag)
+                            or content_range != f"bytes {span.offset}-{span.end}/{point.size}"
+                            or str(content_length) != str(length)
+                            or content_enc != "identity"
+                            or transfer_enc
                             or fingerprint(http_resume.resource(response.url, self.state.extractor)) != point.target):
                         raise media_ranges.SingleConnection
                     buf = bytearray()
                     while len(buf) < length:
-                        chunk = response.read(min(length - len(buf), 65536))
+                        chunk = response.read(min(length - len(buf), _READ_CHUNK))
                         if not chunk:
                             raise TransportError("incomplete range")
                         if self.pacer:
@@ -114,12 +187,12 @@ class RangeReader:
                 error.close()
                 if should_wait(error):
                     raise ServerBusy from None
-                if error.status not in (500, 502, 503, 504) or attempt:
+                if error.status not in (500, 502, 503, 504) or attempt >= len(_RANGE_RETRY_DELAYS):
                     raise media_ranges.SingleConnection from None
             except (TransportError, OSError):
-                if attempt:
+                if attempt >= len(_RANGE_RETRY_DELAYS):
                     raise media_ranges.SingleConnection from None
-            time.sleep(.15)
+            time.sleep(_RANGE_RETRY_DELAYS[attempt])
 
     def read(self, size):
         if not self.current:
@@ -129,12 +202,19 @@ class RangeReader:
                 return b""
             except media_ranges.SingleConnection:
                 from yt_dlp.networking.exceptions import TransportError
-                self.state.fallback = True
-                self.notify(1, "分片不可用，改用单连接并重新核对断点")
+                # Only lock into permanent single-connection fallback after repeated
+                # failures; a single transient CDN hiccup retries cleanly with range.
+                fails = int(getattr(self.state, "_range_failures", 0)) + 1
+                self.state._range_failures = fails
+                if fails >= _MAX_TRANSIENT_FALLBACKS:
+                    self.state.fallback = True
+                    self.notify(1, "分片不可用，改用单连接并重新核对断点")
+                else:
+                    self.notify(2, "分片瞬时波动，正在重试多连接")
                 # HttpFD closes the output before retrying. FileState enforces
                 # If-Range at the actual file offset, including on this retry.
                 raise TransportError("range fallback") from None
-        count = min(size, len(self.current), 256 * 1024)
+        count = min(size, len(self.current), _READ_CHUNK)
         data, self.current = self.current[:count], self.current[count:]
         return bytes(data)
 
