@@ -417,31 +417,46 @@ internal static class LumaStyles
 internal static class LumaViews
 {
     public const string Main = @"
-<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='40,18,40,28'>
+<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Margin='40,16,40,26'>
   <Grid.RowDefinitions>
     <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
     <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
-    <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
+    <RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/>
+    <RowDefinition Height='Auto'/>
   </Grid.RowDefinitions>
-  <Image x:Name='BrandIcon' Grid.Row='0' Width='60' Height='60' HorizontalAlignment='Center' Margin='0,4,0,16' RenderOptions.BitmapScalingMode='HighQuality'/>
+  <Image x:Name='BrandIcon' Grid.Row='0' Width='56' Height='56' HorizontalAlignment='Center' Margin='0,2,0,12' RenderOptions.BitmapScalingMode='HighQuality'/>
   <TextBlock x:Name='Title' Grid.Row='1' FontFamily='Microsoft YaHei UI' FontSize='22' FontWeight='Bold' Foreground='#101B2D' HorizontalAlignment='Center'/>
-  <Border Grid.Row='2' Background='#EEF3FB' CornerRadius='10' Padding='9,2' HorizontalAlignment='Center' Margin='0,8,0,0'>
+  <Border Grid.Row='2' Background='#EEF3FB' CornerRadius='10' Padding='9,2' HorizontalAlignment='Center' Margin='0,7,0,0'>
     <TextBlock x:Name='Version' FontFamily='Segoe UI' FontSize='11.5' FontWeight='SemiBold' Foreground='#5A6B86'/>
   </Border>
-  <TextBlock x:Name='Subtitle' Grid.Row='3' FontFamily='Microsoft YaHei UI' FontSize='13' Foreground='#4E5D75' HorizontalAlignment='Center' TextAlignment='Center' TextWrapping='Wrap' LineHeight='21' MaxWidth='390' Margin='0,16,0,26'/>
-  <Border x:Name='AgreeBox' Grid.Row='4' Background='#F7F9FD' BorderBrush='#E2E9F4' BorderThickness='1' CornerRadius='10' Padding='16,12' Margin='0,0,0,20'>
+  <TextBlock x:Name='Subtitle' Grid.Row='3' FontFamily='Microsoft YaHei UI' FontSize='12.5' Foreground='#4E5D75' HorizontalAlignment='Center' TextAlignment='Center' TextWrapping='Wrap' LineHeight='20' MaxWidth='410' Margin='0,12,0,18'/>
+  <Border Grid.Row='4' Background='#F7F9FD' BorderBrush='#E2E9F4' BorderThickness='1' CornerRadius='11' Padding='14,12' Margin='0,0,0,14'>
+    <StackPanel>
+      <TextBlock x:Name='PathLabel' FontFamily='Microsoft YaHei UI' FontSize='12' FontWeight='SemiBold' Foreground='#4E5D75' Margin='0,0,0,7'/>
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
+        <TextBox x:Name='PathBox' Style='{StaticResource PathBox}' Height='38'/>
+        <Button x:Name='BrowseButton' Grid.Column='1' Style='{StaticResource SecondaryButton}' Width='120' Height='38' Margin='10,0,0,0'/>
+      </Grid>
+      <TextBlock x:Name='SpaceHint' FontFamily='Microsoft YaHei UI' FontSize='11.5' Foreground='#6E7D96' TextWrapping='Wrap' Margin='2,7,0,0'/>
+      <StackPanel Orientation='Horizontal' Margin='2,10,0,0'>
+        <CheckBox x:Name='DesktopCheck' Style='{StaticResource LumaCheckBox}' Margin='0,0,20,0'/>
+        <CheckBox x:Name='StartMenuCheck' Style='{StaticResource LumaCheckBox}'/>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+  <Border x:Name='AgreeBox' Grid.Row='5' Background='#F7F9FD' BorderBrush='#E2E9F4' BorderThickness='1' CornerRadius='10' Padding='14,10' Margin='0,0,0,16'>
     <StackPanel>
       <CheckBox x:Name='AgreeCheck' Style='{StaticResource LumaCheckBox}' HorizontalAlignment='Center'>
-        <TextBlock FontFamily='Microsoft YaHei UI' FontSize='12.5' Foreground='#445269' TextWrapping='Wrap' MaxWidth='396'>
+        <TextBlock FontFamily='Microsoft YaHei UI' FontSize='12.5' Foreground='#445269' TextWrapping='Wrap' MaxWidth='400'>
           <Run x:Name='AgreePrefix'/><Hyperlink x:Name='LicenseLink' TextDecorations='Underline' Foreground='#1A65D6'><Run x:Name='LicenseLinkText'/></Hyperlink>
         </TextBlock>
       </CheckBox>
-      <TextBlock x:Name='AgreeHint' FontFamily='Microsoft YaHei UI' FontSize='11.5' Foreground='#B3261E' HorizontalAlignment='Center' Margin='0,8,0,0' Visibility='Collapsed'/>
+      <TextBlock x:Name='AgreeHint' FontFamily='Microsoft YaHei UI' FontSize='11.5' Foreground='#B3261E' HorizontalAlignment='Center' Margin='0,6,0,0' Visibility='Collapsed'/>
     </StackPanel>
   </Border>
-  <Button x:Name='InstallButton' Grid.Row='5' Style='{StaticResource PrimaryButton}' Width='240' Height='44' HorizontalAlignment='Center'/>
-  <Button x:Name='CustomButton' Grid.Row='6' Style='{StaticResource LinkButton}' HorizontalAlignment='Center' Margin='0,10,0,0'/>
-  <TextBlock x:Name='Footer' Grid.Row='7' FontFamily='Microsoft YaHei UI' FontSize='11.5' Foreground='#8694AB' HorizontalAlignment='Center' Margin='0,16,0,0'/>
+  <Button x:Name='InstallButton' Grid.Row='6' Style='{StaticResource PrimaryButton}' Width='240' Height='44' HorizontalAlignment='Center'/>
+  <TextBlock x:Name='Footer' Grid.Row='9' FontFamily='Microsoft YaHei UI' FontSize='11.5' Foreground='#8694AB' HorizontalAlignment='Center' Margin='0,14,0,0'/>
 </Grid>";
 
     public const string Custom = @"
@@ -457,7 +472,7 @@ internal static class LumaViews
   <Grid Grid.Row='2'>
     <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
     <TextBox x:Name='PathBox' Style='{StaticResource PathBox}' Height='40'/>
-    <Button x:Name='BrowseButton' Grid.Column='1' Style='{StaticResource SecondaryButton}' Width='104' Height='40' Margin='10,0,0,0'/>
+    <Button x:Name='BrowseButton' Grid.Column='1' Style='{StaticResource SecondaryButton}' Width='120' Height='40' Margin='10,0,0,0'/>
   </Grid>
   <TextBlock x:Name='SpaceHint' Grid.Row='3' FontFamily='Microsoft YaHei UI' FontSize='12' Foreground='#6E7D96' TextWrapping='Wrap' Margin='2,10,0,0'/>
   <Border Grid.Row='4' Background='#E6ECF5' Height='1' Margin='0,22,0,20'/>
@@ -966,24 +981,21 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
         UpdateLayout();
     }
 
+    private void RegisterButtonsRecursive(DependencyObject root)
+    {
+        if (root == null) return;
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+        {
+            var dep = child as DependencyObject;
+            var btn = child as Button;
+            if (btn != null) RegisterNamed(btn);
+            if (dep != null) RegisterButtonsRecursive(dep);
+        }
+    }
+
     private void WirePage(Grid view)
     {
-        foreach (Button b in view.Children.OfType<Button>()) RegisterNamed(b);
-        foreach (object child in view.Children)
-        {
-            var panel = child as Panel;
-            if (panel == null) continue;
-            foreach (Button b in panel.Children.OfType<Button>()) RegisterNamed(b);
-            foreach (object sub in panel.Children)
-            {
-                var p2 = sub as Panel;
-                if (p2 != null)
-                    foreach (Button b in p2.Children.OfType<Button>()) RegisterNamed(b);
-                var border = sub as Border;
-                if (border != null && border.Child is Panel)
-                    foreach (Button b in ((Panel)border.Child).Children.OfType<Button>()) RegisterNamed(b);
-            }
-        }
+        RegisterButtonsRecursive(view);
 
         var icon = Find<Image>(view, "BrandIcon");
         if (icon != null) icon.Source = LumaOps.LoadIconFromExe();
@@ -1257,6 +1269,13 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
             SetText("Title", LumaConfig.T("install_main_title"));
             SetText("Version", LumaConfig.T("version"));
             SetText("Subtitle", LumaConfig.T("install_main_subtitle"));
+            SetText("PathLabel", LumaConfig.T("install_field_path"));
+            var mainBrowse = FindButton("BrowseButton");
+            if (mainBrowse != null) mainBrowse.Content = LumaConfig.T("install_browse");
+            var mainDesktop = Find<CheckBox>(_current, "DesktopCheck");
+            if (mainDesktop != null) mainDesktop.Content = LumaConfig.T("install_opt_desktop");
+            var mainStart = Find<CheckBox>(_current, "StartMenuCheck");
+            if (mainStart != null) mainStart.Content = LumaConfig.T("install_opt_startmenu");
             SetText("AgreePrefix", LumaConfig.T("install_agree_prefix"));
             SetText("LicenseLinkText", LumaConfig.T("install_license_link"));
             SetText("AgreeHint", LumaConfig.T("install_agree_required"));
@@ -1265,6 +1284,7 @@ internal sealed class ShellWindow : Window, WinForms.IWin32Window
             if (installBtn != null) installBtn.Content = LumaConfig.T("install_primary");
             var customBtn = FindButton("CustomButton");
             if (customBtn != null) customBtn.Content = LumaConfig.T("install_custom");
+            UpdateSpaceHint();
         }
     }
 
