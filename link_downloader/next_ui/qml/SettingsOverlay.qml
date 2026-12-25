@@ -21,6 +21,7 @@ Item {
         { key: "network",  label: "网络与登录", glyph: "chain" },
         { key: "core",     label: "解析内核",   glyph: "retry" },
         { key: "cloud",    label: "云盘备份",   glyph: "cloud" },
+        { key: "lan",      label: "局域网协作", glyph: "chain" },
         { key: "help",     label: "新手帮助",   glyph: "more" },
         { key: "about",    label: "关于",       glyph: "account" }
     ]
@@ -1278,6 +1279,19 @@ Item {
                                     onClicked: if (settingsRoot.d) settingsRoot.d.requestQuit()
                                 }
                             }
+                        }
+                    }
+
+                    // LAN Collaboration (v0.6: loaded only when `lan` bridge is provided)
+                    Loader {
+                        id: lanSettingsLoader
+                        width: parent ? parent.width : 0
+                        height: Math.max(400, settingsScroll.height - 24)
+                        visible: settingsRoot.activeTab === "lan"
+                        active: visible && (typeof lan !== "undefined" && lan !== null)
+                        sourceComponent: LanSyncPanel {
+                            tokens: settingsRoot.tokens
+                            lan: (typeof lan !== "undefined" && lan !== null) ? lan : null
                         }
                     }
                 }

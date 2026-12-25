@@ -120,6 +120,17 @@ def create_production_engine(
     smart_bridge = ctrl.smartBridge
     engine.rootContext().setContextProperty("smart", smart_bridge)
     smart_bridge.toast.connect(lambda msg, level="info": ctrl.toast.emit(msg, level))
+    # v0.6 zero-cloud LAN collaboration bridge (disabled by default until user starts it).
+    from .lan_bridge import LanSyncBridge
+    raw_lan_base = data_dir if data_dir is not None else getattr(ctrl, "_data_dir", None)
+    lan_recv = Path(raw_lan_base or (Path.home() / ".luma")) / "lan-received"
+    lan_bridge = LanSyncBridge(receive_dir=lan_recv)
+    ctrl._lan_bridge = lan_bridge
+    lan_bridge.handoffAccepted.connect(lambda links, _mode: ctrl.appendMixedText("\n".join(links)) if hasattr(ctrl, "appendMixedText") else None)
+    engine.rootContext().setContextProperty("lan", lan_bridge)
+    app_inst = QApplication.instance()
+    if app_inst is not None:
+        app_inst.aboutToQuit.connect(lan_bridge.stopServer)
     desktop = DesktopController(
         ctrl,
         app=QApplication.instance(),

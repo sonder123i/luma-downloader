@@ -209,7 +209,7 @@ private fun LinkAppShell(
         val isExpanded = maxWidth >= 840.dp
 
         BackHandler(enabled = showAbout) { showAbout = false }
-        BackHandler(enabled = !isExpanded && (uiState.tab == MainTab.TASKS || uiState.tab == MainTab.COMICS || uiState.tab == MainTab.FILES || uiState.tab == MainTab.SMART_LIBRARY) && !showAbout) {
+        BackHandler(enabled = !isExpanded && (uiState.tab == MainTab.TASKS || uiState.tab == MainTab.COMICS || uiState.tab == MainTab.FILES || uiState.tab == MainTab.SMART_LIBRARY || uiState.tab == MainTab.LAN_SYNC) && !showAbout) {
             viewModel.navigate(MainTab.CREATE)
         }
 
@@ -245,6 +245,9 @@ private fun LinkAppShell(
                 val actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
                     androidx.compose.material3.TextButton(onClick = { viewModel.navigate(MainTab.SMART_LIBRARY) }) {
                         Text("资源库", style = MaterialTheme.typography.labelLarge)
+                    }
+                    androidx.compose.material3.TextButton(onClick = { viewModel.navigate(MainTab.LAN_SYNC) }) {
+                        Text("局域网", style = MaterialTheme.typography.labelLarge)
                     }
                     androidx.compose.material3.TextButton(onClick = { viewModel.navigate(MainTab.FILES) }) {
                         Text("文件", style = MaterialTheme.typography.labelLarge)
@@ -347,6 +350,10 @@ private fun LinkAppShell(
                 val smartLibVm: SmartLibraryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
                 Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                     SmartLibraryScreen(controller = smartLibVm)
+                }
+            } else if (isExpanded && uiState.tab == MainTab.LAN_SYNC) {
+                Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    LanSyncScreen(onBack = { viewModel.navigate(MainTab.CREATE) })
                 }
             } else if (isExpanded) {
                 Row(
@@ -471,6 +478,10 @@ private fun LinkAppShell(
                         MainTab.SMART_LIBRARY -> {
                             val smartLibVm: SmartLibraryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
                             SmartLibraryScreen(controller = smartLibVm)
+                        }
+
+                        MainTab.LAN_SYNC -> {
+                            LanSyncScreen(onBack = { viewModel.navigate(MainTab.CREATE) })
                         }
 
                         MainTab.TASKS -> {

@@ -32,7 +32,7 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
-internal enum class MainTab { CREATE, TASKS, COMICS, FILES, SMART_LIBRARY }
+internal enum class MainTab { CREATE, TASKS, COMICS, FILES, SMART_LIBRARY, LAN_SYNC }
 
 internal data class DirectPickOptions(
     val selected: Boolean = false,

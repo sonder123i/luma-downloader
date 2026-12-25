@@ -1,0 +1,63 @@
+{
+  "version": 2,
+  "description": "Shared zero-cloud LAN collaboration contract for Python and Android pure JVM (v0.5 L01-L06, security-hardened).",
+  "lanIpCases": [
+    {"ip": "127.0.0.1", "allowed": true},
+    {"ip": "::1", "allowed": true},
+    {"ip": "192.168.1.42", "allowed": true},
+    {"ip": "10.0.0.5", "allowed": true},
+    {"ip": "172.16.0.1", "allowed": true},
+    {"ip": "172.31.255.254", "allowed": true},
+    {"ip": "172.32.0.1", "allowed": false},
+    {"ip": "172.15.255.255", "allowed": false},
+    {"ip": "100.64.0.1", "allowed": false},
+    {"ip": "169.254.169.254", "allowed": false},
+    {"ip": "0.0.0.0", "allowed": false},
+    {"ip": "::", "allowed": false},
+    {"ip": "8.8.8.8", "allowed": false},
+    {"ip": "1.1.1.1", "allowed": false},
+    {"ip": "127.1", "allowed": false},
+    {"ip": "012.0.0.1", "allowed": false},
+    {"ip": "dead.beef", "allowed": false},
+    {"ip": "example.com", "allowed": false},
+    {"ip": "::ffff:192.168.1.10", "allowed": true},
+    {"ip": "::ffff:8.8.8.8", "allowed": false}
+  ],
+  "urlCases": [
+    {"url": "https://www.bilibili.com/video/BV1xx411c7mD", "allowed": true},
+    {"url": "https://cdn.example.com/archive.zip", "allowed": true},
+    {"url": "http://127.0.0.1/secret.zip", "allowed": false},
+    {"url": "http://192.168.1.10/a.mp4", "allowed": false},
+    {"url": "http://[::1]/secret.zip", "allowed": false},
+    {"url": "http://[::ffff:127.0.0.1]/secret.zip", "allowed": false},
+    {"url": "http://[::ffff:192.168.1.10]/a.mp4", "allowed": false},
+    {"url": "http://[::ffff:100.64.0.1]/a.mp4", "allowed": false},
+    {"url": "http://[fc00::1]/a.mp4", "allowed": false},
+    {"url": "http://[fe80::1]/a.mp4", "allowed": false},
+    {"url": "https://u:p@example.com/a.zip", "allowed": false},
+    {"url": "https://example.com/a.zip?token=xyz", "allowed": false},
+    {"url": "https://example.com/a.zip?%74oken=xyz", "allowed": false},
+    {"url": "https://example.com/a.zip?X-Amz-Signature=abc", "allowed": false},
+    {"url": "file:///C:/secret.txt", "allowed": false}
+  ],
+  "filenameCases": [
+    {"raw": "chapter_001.cbz", "expectedSafe": "chapter_001.cbz"},
+    {"raw": "../../evil.cbz", "expectedSafe": "evil.cbz"},
+    {"raw": "dir/sub\\movie.mp4", "expectedSafe": "movie.mp4"},
+    {"raw": "CON", "expectedSafe": "_CON"},
+    {"raw": "CON .", "expectedSafe": "_CON"},
+    {"raw": "setup.exe", "expectedSafe": "setup.exe.bin"},
+    {"raw": "evil.exe .", "expectedSafe": "evil.exe.bin"},
+    {"raw": "中文漫画 第01话.epub", "expectedSafe": "中文漫画 第01话.epub"}
+  ],
+  "hmacVector": {
+    "sessionKeyHex": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+    "deviceId": "android_12345678",
+    "method": "POST",
+    "path": "/v1/handoff",
+    "timestamp": "1767225600",
+    "nonce": "abcdef0123456789abcdef0123456789",
+    "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "metaDigest": ""
+  }
+}
