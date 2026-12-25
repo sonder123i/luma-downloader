@@ -23,6 +23,7 @@ def main() -> int:
         out.mkdir()
         files = [
             src / "RangeFile.java",
+            src / "SegmentedRangeDownloader.java",
             src / "GeneralFilePlan.java",
             src / "GeneralFileTransfer.java",
             tests / "GeneralDownloadChecks.java",

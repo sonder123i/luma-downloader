@@ -53,7 +53,8 @@ public class CrossCheck {
 ''', encoding='utf-8')
             classes = td / "classes"
             classes.mkdir()
-            subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(classes), str(src / "RangeFile.java"), str(java_src)],
+            subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(classes), str(src / "RangeFile.java"),
+                            str(src / "SegmentedRangeDownloader.java"), str(java_src)],
                            check=True, timeout=60)
             out = subprocess.run(["java", "-cp", str(classes), "app.link.mobile.CrossCheck", srv.url, str(td / "android.bin")],
                                  capture_output=True, text=True, check=True, timeout=60)

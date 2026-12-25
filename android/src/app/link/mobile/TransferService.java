@@ -489,6 +489,7 @@ public final class TransferService extends Service {
         long expected=request.getLongExtra("expected",-1);
         if(expected>=0 && primary.length()!=expected) {
             new File(primary+".checkpoint").delete();
+            SegmentedRangeDownloader.clearSegmentMeta(primary);
             throw new RangeFile.Invalid();
         }
         if(second!=null) {
@@ -532,6 +533,8 @@ public final class TransferService extends Service {
             }
             check(id,handle);
         });
+        // Publication succeeded: never leave stale segmented metadata behind for this id.
+        SegmentedRangeDownloader.clearSegmentMeta(primary);
         pending.remove(id);
         if(queue.activeCount()<=1)notifyOnce("下载完成",actual+" 已保存到 Download/Link");
     }

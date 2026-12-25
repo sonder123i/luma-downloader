@@ -15,6 +15,14 @@ public class RangeChecks {
     static void check(boolean pass) {
         if(!pass)throw new AssertionError(requests.toString());
     }
+    /** Ignore the bytes=0-0 segmented-download capability probe when asserting single-connection requests. */
+    static List<String> transferRequests() {
+        List<String> out=new ArrayList<>();
+        synchronized(requests) {
+            for(String r:requests)if(!r.equals("bytes=0-0 null"))out.add(r);
+        }
+        return out;
+    }
     public static void main(String[] args)throws Exception {
         new Random(3).nextBytes(data);
         File root=Files.createTempDirectory("link-a03").toFile();
@@ -22,6 +30,15 @@ public class RangeChecks {
         server.createContext("/file",e->{
             String r=e.getRequestHeaders().getFirst("Range");
             requests.add(r==null?"full":r+" "+e.getRequestHeaders().getFirst("If-Range"));
+            if("bytes=0-0".equals(r)) {
+                e.getResponseHeaders().add("Content-Type","video/mp4");
+                if(mode!=4)e.getResponseHeaders().add("ETag",tag);
+                e.getResponseHeaders().add("Content-Range","bytes 0-0/"+data.length);
+                e.sendResponseHeaders(206,1);
+                try(OutputStream out=e.getResponseBody()){out.write(data,0,1);}
+                finally{e.close();}
+                return;
+            }
             int offset=r==null?0:Integer.parseInt(r.substring(6,r.length()-1));
             boolean partial=offset>0;
             e.getResponseHeaders().add("Content-Type","video/mp4");
@@ -154,13 +171,13 @@ public class RangeChecks {
                 });
                 throw new AssertionError("pause ignored by download");
             }catch(InterruptedIOException expected){}
-            check(requests.size()==1 && requests.get(0).equals("full"));
+            check(transferRequests().size()==1 && transferRequests().get(0).equals("full"));
             check(pause.length()>0 && pause.length()<data.length);
             // The saved prefix still resumes normally afterwards.
             RangeFile.download(pause,RangeFile.hash(address),open,(n,t)->{});
             check(Arrays.equals(data,Files.readAllBytes(pause.toPath())));
-            check(requests.size()==2 && requests.get(1).startsWith("bytes="));
-            System.out.println("PASS pause is not retried "+requests);
+            check(transferRequests().size()==2 && transferRequests().get(1).startsWith("bytes="));
+            System.out.println("PASS pause is not retried "+transferRequests());
 
             // A09: redirect preserves Range and If-Range across 302 hops + checkpointProgress fast read.
             mode=0;
@@ -174,9 +191,10 @@ public class RangeChecks {
             }catch(InterruptedIOException expected){}
             long[] cp=RangeFile.checkpointProgress(redir);
             check(cp!=null && cp[0]>0 && cp[0]<=redir.length() && cp[1]==data.length);
+            requests.clear();
             RangeFile.download(redir,redirUrl,redirOpen,(n,t)->{});
             check(Arrays.equals(data,Files.readAllBytes(redir.toPath())));
-            check(requests.size()==4 && requests.get(2).equals("redir") && requests.get(3).startsWith("bytes="));
+            check(requests.size()==2 && requests.get(0).equals("redir") && requests.get(1).startsWith("bytes="));
             check(RangeFile.checkpointProgress(new File(root,"no-such-file"))==null);
             System.out.println("PASS redirect keeps Range and checkpointProgress "+requests);
 
@@ -231,7 +249,7 @@ public class RangeChecks {
                 });
                 throw new AssertionError("expected LowSpaceException");
             }catch(RangeFile.LowSpaceException low){
-                check(requests.size()==1 && RangeFile.isLowSpace(low));
+                check(transferRequests().size()==1 && RangeFile.isLowSpace(low));
             }
             System.out.println("PASS transient 503 retry vs non-retry 403/404/LowSpace");
         } finally {

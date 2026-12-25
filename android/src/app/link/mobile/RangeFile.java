@@ -69,7 +69,7 @@ final class RangeFile {
     static long[] checkpointProgress(File file) {
         if(file==null || !file.isFile())return null;
         File meta=new File(file+".checkpoint");
-        if(!meta.isFile() || meta.length()>=4096)return null;
+        if(!meta.isFile() || meta.length()>=4096)return SegmentedRangeDownloader.metaProgress(file);
         try(DataInputStream in=new DataInputStream(new FileInputStream(meta))) {
             in.readUTF(); in.readUTF(); in.readUTF();
             long total=in.readLong();
@@ -77,7 +77,7 @@ final class RangeFile {
             if(count>0 && count<=file.length() && (total<=0 || count<=total))
                 return new long[]{count,total};
         } catch(IOException ignored){}
-        return null;
+        return SegmentedRangeDownloader.metaProgress(file);
     }
 
     private static void save(File file,File meta,String source,String target,String tag,long total,long count,MessageDigest digest)throws IOException {
@@ -99,9 +99,15 @@ final class RangeFile {
     }
 
     static void download(File file,String source,Open open,Progress progress,Hook hook)throws IOException {
+        String sourceHash=hash(source);
+        boolean fallback=false;
         int retries=0;
         for(;;) {
-            try { transfer(file,hash(source),open,progress,hook);return; }
+            try {
+                if(!fallback && SegmentedRangeDownloader.download(file,sourceHash,open,progress,hook))return;
+                fallback=true;
+                transfer(file,sourceHash,open,progress,hook);return;
+            }
             catch(HttpStatusException e) {
                 if(!e.retryable() || ++retries>3 || hook.cancelled() || Thread.currentThread().isInterrupted())throw e;
                 progress.update(file.length(),-3);
@@ -109,7 +115,11 @@ final class RangeFile {
                     Thread.currentThread().interrupt();throw new InterruptedIOException();
                 }
             }
-            catch(Invalid e){throw e;}
+            catch(Invalid e) {
+                // Policy/format rejection is not resumable; drop stale segmented sidecars.
+                SegmentedRangeDownloader.clearSegmentMeta(file);
+                throw e;
+            }
             // A pause is a deliberate stop, not a transient failure: never retry it.
             catch(InterruptedIOException stop){throw stop;}
             catch(LowSpaceException full){throw full;}
@@ -202,10 +212,13 @@ final class RangeFile {
                 String current=hash(c.getURL().toString());
                 String etag=c.getHeaderField("ETag");
                 long length=c.getContentLengthLong();
+                String contentRange=c.getHeaderField("Content-Range");
+                boolean fullContentRange=contentRange==null
+                    || (length>0 && ("bytes 0-"+(length-1)+"/"+length).equalsIgnoreCase(contentRange.trim()));
                 if(start>0 && status==206 && target.equals(current) && tag.equals(etag)
-                    && length==total-start && ("bytes "+start+"-"+(total-1)+"/"+total).equalsIgnoreCase(c.getHeaderField("Content-Range"))) {
+                    && length==total-start && ("bytes "+start+"-"+(total-1)+"/"+total).equalsIgnoreCase(contentRange)) {
                     // The prior prefix belongs to this representation.
-                } else if(status==200 && c.getHeaderField("Content-Range")==null) {
+                } else if(status==200 && fullContentRange) {
                     start=0; total=length;
                 } else if(start>0 && (status==416 || status==206)) {
                     start=0; continue;
@@ -222,6 +235,7 @@ final class RangeFile {
                     if(start==0)digest.reset();
                     out.setLength(start);out.seek(start);
                     if(start==0 && meta.exists() && !meta.delete())throw new IOException();
+                    if(start==0)SegmentedRangeDownloader.clearSegmentMeta(file);
                     byte[] buf=new byte[65536];
                     long count=start;
                     long next=start+1024*1024;
