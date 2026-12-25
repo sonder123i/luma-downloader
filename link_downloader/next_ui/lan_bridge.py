@@ -7,7 +7,10 @@ auto-download or overwrite user settings.
 
 from __future__ import annotations
 
+import json
 import socket
+import subprocess
+import sys
 import threading
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -22,8 +25,97 @@ from ..lan_sync.localsend_compat import (
     discover_localsend_peers,
 )
 from ..lan_sync.pairing import PairingManager
-from ..lan_sync.protocol import is_lan_ip
+from ..lan_sync.protocol import ResolveError, is_lan_ip
 from ..lan_sync.server import LanSyncServer
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_RESOLVE_TIMEOUT_SEC = 60
+
+
+def _default_resolve_url(url: str) -> dict:
+    """Resolve one public URL through the existing worker inspect pipeline.
+
+    Runs in a bounded subprocess so the Qt event loop and LAN HTTP thread are
+    never blocked by the download engine. Only sanitized metadata is returned;
+    the worker never exposes source media URLs, cookies, or local paths.
+    """
+    request = json.dumps(
+        {"operation": "inspect", "url": url, "preview": True}, ensure_ascii=False
+    ).encode("utf-8")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "link_downloader.worker"],
+            input=request,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            cwd=str(_PROJECT_ROOT),
+            timeout=_RESOLVE_TIMEOUT_SEC,
+            creationflags=flags,
+        )
+    except subprocess.TimeoutExpired:
+        raise ResolveError("resolve_failed") from None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise ResolveError("resolver_unavailable") from None
+    meta: dict = {}
+    error_frame = False
+    for line in proc.stdout.decode("utf-8", "replace").splitlines():
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(msg, dict):
+            continue
+        kind = msg.get("kind")
+        if kind == "metadata":
+            meta = msg
+        elif kind == "error":
+            error_frame = True
+        elif kind == "result" and meta:
+            break
+    if error_frame and not meta:
+        raise ResolveError("resolve_failed")
+    if not meta:
+        raise ResolveError("resolve_failed")
+
+    heights = meta.get("heights") if isinstance(meta.get("heights"), list) else []
+    sizes = meta.get("sizes") if isinstance(meta.get("sizes"), dict) else {}
+    quality = meta.get("quality_details") if isinstance(meta.get("quality_details"), dict) else {}
+    formats: list[dict] = []
+    for raw_h in heights:
+        try:
+            height = int(raw_h)
+        except (TypeError, ValueError):
+            continue
+        if not (0 < height <= 16384):
+            continue
+        key = str(height)
+        detail = quality.get(key) if isinstance(quality.get(key), dict) else {}
+        tier = detail.get("tier") if isinstance(detail.get("tier"), str) else ""
+        label = f"{tier or f'{height}P'} MP4"
+        size = sizes.get(key, sizes.get(height))
+        size_bytes = -1
+        if isinstance(size, dict):
+            val = size.get("bytes")
+            if isinstance(val, (int, float)) and not isinstance(val, bool) and 0 < val < 2**60:
+                size_bytes = int(val)
+        elif isinstance(size, (int, float)) and not isinstance(size, bool) and 0 < size < 2**60:
+            size_bytes = int(size)
+        formats.append({"id": f"{height}p", "label": label, "size_bytes": size_bytes})
+    if not formats:
+        formats.append({"id": "auto", "label": "自动最佳", "size_bytes": -1})
+    duration_ms = meta.get("duration_ms")
+    duration_sec = 0
+    if isinstance(duration_ms, (int, float)) and not isinstance(duration_ms, bool) and duration_ms > 0:
+        duration_sec = int(duration_ms // 1000)
+    return {
+        "title": str(meta.get("title") or ""),
+        "author": str(meta.get("author") or ""),
+        "duration_sec": duration_sec,
+        "cover_url": "",
+        "site": str(meta.get("platform") or ""),
+        "formats": formats,
+    }
 
 
 class LanSyncBridge(QObject):
@@ -41,9 +133,11 @@ class LanSyncBridge(QObject):
     _localSendPeersReady = Signal(object, str)
     _localSendFinished = Signal(bool, str)
 
-    def __init__(self, receive_dir: str | Path, *, device_name: str = "Luma Desktop", parent=None) -> None:
+    def __init__(self, receive_dir: str | Path, *, device_name: str = "Luma Desktop",
+                 resolver_fn=None, parent=None) -> None:
         super().__init__(parent)
         self._receive_dir = Path(receive_dir)
+        self._resolver_fn = resolver_fn if resolver_fn is not None else _default_resolve_url
         self._pairing = PairingManager(device_name=device_name)
         self._server: LanSyncServer | None = None
         self._discovery: LanDiscoveryService | None = None
@@ -248,6 +342,7 @@ class LanSyncBridge(QObject):
                 port=0,
                 receive_dir=self._receive_dir,
                 pairing=self._pairing,
+                resolver_fn=self._resolver_fn,
                 use_tls=use_tls,
                 on_event=lambda k, p: self._serverEvent.emit(k, p),
             )

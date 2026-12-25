@@ -30,7 +30,7 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
 /**
- * Pure-JVM zero-cloud LAN collaboration protocol and client (v0.5 L01-L06).
+ * Pure-JVM zero-cloud LAN collaboration protocol and client (v0.5 L01-L07).
  * Mirrors link_downloader/lan_sync/ and validates against
  * tests/fixtures/contracts/lan-sync-v1.json. No android.* dependencies.
  */
@@ -722,6 +722,16 @@ public final class LanSync {
         public HttpResult sendConfigJson(String jsonBody) throws Exception {
             return request("POST", "/v1/config", jsonBody.getBytes(StandardCharsets.UTF_8),
                     "application/json; charset=utf-8", true, null, null, "", null);
+        }
+
+        /** L07: resolve a public link through the paired desktop engine (signed + pinned). */
+        public HttpResult sendResolveJson(String jsonBody) throws Exception {
+            return sendResolveJson(jsonBody, null, null);
+        }
+
+        public HttpResult sendResolveJson(String jsonBody, String nonceOverride, String tsOverride) throws Exception {
+            return request("POST", "/v1/resolve", jsonBody.getBytes(StandardCharsets.UTF_8),
+                    "application/json; charset=utf-8", true, nonceOverride, tsOverride, "", null);
         }
 
         public HttpResult putChunk(String transferId, String filename, long offset, long totalSize,

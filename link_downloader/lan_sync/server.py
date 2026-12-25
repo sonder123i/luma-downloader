@@ -16,11 +16,16 @@ from .pairing import PairingManager, ReplayGuard
 from .protocol import (
     MAX_CONFIG_BYTES,
     MAX_HANDOFF_BYTES,
+    MAX_RESOLVE_BYTES,
+    RESOLVE_ERROR_CODES,
+    ResolveError,
     is_lan_ip,
+    sanitize_resolve_result,
     scrub_config_bundle,
     sha256_hex,
     transfer_meta_digest,
     validate_handoff_payload,
+    validate_resolve_payload,
     verify_signature,
 )
 from .tls import cleanup_temp_dir, create_server_ssl_context, generate_self_signed_cert
@@ -38,6 +43,7 @@ class LanSyncServer:
                  replay_guard: ReplayGuard | None = None,
                  transfers: TransferManager | None = None,
                  on_event: Callable[[str, dict], None] | None = None,
+                 resolver_fn: Callable[[str], dict] | None = None,
                  allow_legacy_pair: bool = False,
                  use_tls: bool = False,
                  clock=time.time) -> None:
@@ -49,6 +55,8 @@ class LanSyncServer:
         self.replay_guard = replay_guard if replay_guard is not None else ReplayGuard(clock=clock)
         self.transfers = transfers if transfers is not None else TransferManager(receive_dir, clock=clock)
         self._on_event = on_event
+        self._resolver_fn = resolver_fn
+        self._resolve_sem = threading.BoundedSemaphore(2)
         self._allow_legacy_pair = bool(allow_legacy_pair)
         self.use_tls = bool(use_tls)
         self.tls_fingerprint: str = ""
@@ -167,7 +175,7 @@ class LanSyncServer:
                         "deviceId": owner.pairing.device_id,
                         "deviceName": owner.pairing.device_name,
                         "tls": bool(owner.tls_fingerprint),
-                        "capabilities": ["pair_x25519", "handoff", "transfer", "config", "discover"] + (["tls_pin"] if owner.tls_fingerprint else []),
+                        "capabilities": ["pair_x25519", "handoff", "transfer", "config", "discover", "resolve"] + (["tls_pin"] if owner.tls_fingerprint else []),
                     })
                     return
                 if path == "/v1/discover":
@@ -308,6 +316,63 @@ class LanSyncServer:
                     owner._emit("handoff", {"id": entry["id"], "count": len(clean["links"])})
                     # Never auto-download: strictly queued for explicit user preview/confirm.
                     self._send_json(202, {"ok": True, "status": "pending", "id": entry["id"]})
+                    return
+
+                if path == "/v1/resolve":
+                    dev, pre_err = self._preauth_check()
+                    if dev is None:
+                        self._send_json(401, {"ok": False, "error": pre_err})
+                        return
+                    body, err_code = self._read_body(MAX_RESOLVE_BYTES)
+                    if body is None:
+                        self._send_json(err_code, {"ok": False, "error": "invalid_body"})
+                        return
+                    ok, reason, _peer_id = self._authenticate("POST", path, body, prechecked_dev=dev)
+                    if not ok:
+                        self._send_json(401, {"ok": False, "error": reason})
+                        return
+                    try:
+                        data = json.loads(body.decode("utf-8")) if body else {}
+                    except (ValueError, UnicodeDecodeError):
+                        self._send_json(400, {"ok": False, "error": "invalid_json"})
+                        return
+                    valid, clean = validate_resolve_payload(data)
+                    if not valid:
+                        self._send_json(400, {"ok": False, "error": clean})
+                        return
+                    resolver = owner._resolver_fn
+                    if resolver is None:
+                        self._send_json(503, {"ok": False, "error": "resolver_unavailable"})
+                        return
+                    if not owner._resolve_sem.acquire(blocking=False):
+                        self._send_json(503, {"ok": False, "error": "resolver_unavailable"})
+                        return
+                    result: object = None
+                    error_code = ""
+                    try:
+                        result = resolver(clean["url"])
+                    except ResolveError as exc:
+                        error_code = exc.code
+                    except Exception:
+                        error_code = "resolve_failed"
+                    finally:
+                        owner._resolve_sem.release()
+                    if not error_code and isinstance(result, dict) and result.get("ok") is False:
+                        raw_err = result.get("error")
+                        error_code = raw_err if raw_err in RESOLVE_ERROR_CODES else "resolve_failed"
+                    if not error_code and not isinstance(result, dict):
+                        error_code = "resolve_failed"
+                    if error_code:
+                        status = {
+                            "invalid_url": 400,
+                            "unsupported_site": 422,
+                            "resolve_failed": 422,
+                            "resolver_unavailable": 503,
+                        }.get(error_code, 422)
+                        self._send_json(status, {"ok": False, "error": error_code})
+                        return
+                    sanitized = sanitize_resolve_result(result)
+                    self._send_json(200, {"ok": True, **sanitized})
                     return
 
                 if path == "/v1/config":

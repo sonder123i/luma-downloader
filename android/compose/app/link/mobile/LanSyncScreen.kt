@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.WifiFind
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,10 +34,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.link.mobile.ui.components.LumaCoverImage
 import app.link.mobile.ui.components.LumaHairline
 import app.link.mobile.ui.components.LumaInsetGroup
 import app.link.mobile.ui.components.LumaSectionHeader
@@ -43,6 +47,7 @@ import app.link.mobile.ui.components.LumaStatusPill
 import app.link.mobile.ui.components.LumaTextField
 import app.link.mobile.ui.theme.LumaSpace
 import app.link.mobile.ui.theme.LumaTheme
+import java.util.Locale
 
 /**
  * Zero-cloud LAN collaboration screen (v0.7).
@@ -300,7 +305,167 @@ internal fun LanSyncScreen(
             ) { Text("发送到电脑预览") }
         }
 
+        // L07: Resolve any public link with the paired desktop Python engine.
+        Column(verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm)) {
+            LumaSectionHeader("电脑全站点解析（L07）")
+            Text(
+                "手机端不内置解析引擎；链接经已配对的局域网加密通道交给电脑端解析，仅返回脱敏元数据。",
+                style = MaterialTheme.typography.bodySmall,
+                color = p.textSecondary,
+            )
+            LumaTextField(
+                value = st.resolveUrl,
+                onValueChange = vm::setResolveUrl,
+                label = { Text("公开链接（抖音 / 快手 / 小红书 / YouTube / B站等）") },
+                enabled = !st.busy && st.paired,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                enabled = !st.busy && st.paired && st.resolveUrl.isNotBlank(),
+                onClick = vm::resolve,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                if (st.resolving) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("电脑解析中…")
+                } else {
+                    Text("让电脑解析并预览")
+                }
+            }
+
+            val result = st.resolveResult
+            if (result != null) {
+                LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(LumaSpace.Lg),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            LumaCoverImage(
+                                url = result.coverUrl.takeIf { it.isNotBlank() },
+                                contentDescription = "视频封面",
+                                placeholderIcon = Icons.Rounded.Movie,
+                                modifier = Modifier
+                                    .width(112.dp)
+                                    .height(63.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    result.title.ifBlank { "未命名视频" },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val metaBits = buildList {
+                                    if (result.author.isNotBlank()) add(result.author)
+                                    if (result.site.isNotBlank()) add(result.site)
+                                    add(formatDuration(result.durationSec))
+                                }
+                                Text(
+                                    metaBits.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = p.textSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (result.formats.isNotEmpty()) {
+                            LumaHairline()
+                            result.formats.forEachIndexed { idx, fmt ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        fmt.label.ifBlank { fmt.id },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = p.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        formatSize(fmt.sizeBytes),
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = p.textSecondary,
+                                    )
+                                }
+                                if (idx < result.formats.lastIndex) {
+                                    LumaHairline()
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    enabled = !st.busy && st.paired,
+                    onClick = vm::sendResolvedHandoff,
+                    shape = CircleShape,
+                    border = BorderStroke(0.5.dp, p.separator),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 46.dp),
+                ) {
+                    Text(
+                        "交给电脑下载（进入待确认收件箱）",
+                        color = if (!st.busy && st.paired) p.textPrimary else p.textMuted,
+                    )
+                }
+            }
+        }
+
         // Bottom breathing room above floating dock
         Spacer(Modifier.height(LumaSpace.Md))
     }
+}
+
+private fun formatDuration(sec: Int): String {
+    if (sec <= 0) return "时长未知"
+    val h = sec / 3600
+    val m = (sec % 3600) / 60
+    val s = sec % 60
+    return if (h > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    } else {
+        String.format(Locale.US, "%d:%02d", m, s)
+    }
+}
+
+private fun formatSize(bytes: Long): String {
+    if (bytes < 0) return "大小待定"
+    if (bytes < 1024) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024) return String.format(Locale.US, "%.1f KB", kb)
+    val mb = kb / 1024.0
+    if (mb < 1024) return String.format(Locale.US, "%.1f MB", mb)
+    return String.format(Locale.US, "%.2f GB", mb / 1024.0)
 }

@@ -20,7 +20,20 @@ MAX_URL_LENGTH = 2048
 MAX_FILENAME_LENGTH = 180
 MAX_CONFIG_BYTES = 128 * 1024
 MAX_HANDOFF_BYTES = 64 * 1024
+MAX_RESOLVE_BYTES = 16 * 1024
+MAX_RESOLVE_FORMATS = 40
 ALLOWED_MODES = frozenset({"auto", "video", "audio", "comic", "files"})
+RESOLVE_ERROR_CODES = frozenset({
+    "invalid_url", "resolve_failed", "unsupported_site", "resolver_unavailable",
+})
+
+
+class ResolveError(Exception):
+    """Structured, sanitized resolve failure (only whitelisted error codes cross the wire)."""
+
+    def __init__(self, code: str = "resolve_failed") -> None:
+        self.code = code if code in RESOLVE_ERROR_CODES else "resolve_failed"
+        super().__init__(self.code)
 
 _SECRET_QUERY_KEYS = frozenset({
     "token", "access_token", "signature", "sign", "x-amz-signature",
@@ -202,6 +215,88 @@ def validate_handoff_payload(payload: object) -> tuple[bool, dict | str]:
     note = str(payload.get("note", "") or "")[:120]
     note = re.sub(r"[\x00-\x1f]", "", note)
     return True, {"links": clean_links, "mode": mode, "note": note}
+
+
+def validate_resolve_payload(payload: object) -> tuple[bool, dict | str]:
+    """Validate a POST /v1/resolve request body (single public link only)."""
+    if not isinstance(payload, dict):
+        return False, "invalid_payload"
+    if not set(payload.keys()).issubset({"url"}):
+        return False, "unexpected_fields"
+    clean = sanitize_handoff_url(payload.get("url"))
+    if clean is None:
+        return False, "invalid_url"
+    return True, {"url": clean}
+
+
+def _clean_metadata_text(value: object, limit: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", value)
+    return " ".join(text.split())[:limit]
+
+
+def _sanitize_public_https_url(value: object) -> str:
+    clean = sanitize_handoff_url(value)
+    if clean is None:
+        return ""
+    try:
+        if urlsplit(clean).scheme.lower() != "https":
+            return ""
+    except ValueError:
+        return ""
+    return clean
+
+
+def sanitize_resolve_result(raw: object) -> dict:
+    """Strict whitelist scrub of resolver output before it crosses the LAN boundary.
+
+    Never passes through cookies, tokens, headers, local paths, or unvalidated URLs.
+    """
+    empty = {
+        "title": "", "author": "", "duration_sec": 0,
+        "cover_url": "", "site": "", "formats": [],
+    }
+    if not isinstance(raw, dict):
+        return empty
+    duration = raw.get("duration_sec")
+    if isinstance(duration, bool) or not isinstance(duration, (int, float)):
+        duration = 0
+    duration_sec = int(duration) if 0 < duration < 10_000_000 else 0
+    formats_out: list[dict] = []
+    raw_formats = raw.get("formats")
+    if isinstance(raw_formats, list):
+        for item in raw_formats[:MAX_RESOLVE_FORMATS]:
+            if not isinstance(item, dict):
+                continue
+            fid = _clean_metadata_text(item.get("id"), 40)
+            label = _clean_metadata_text(item.get("label"), 120)
+            if not fid and not label:
+                continue
+            size = item.get("size_bytes")
+            if isinstance(size, bool) or not isinstance(size, (int, float)):
+                size_bytes = -1
+            else:
+                size_bytes = int(size)
+                if size_bytes < -1 or size_bytes > 2**60:
+                    size_bytes = -1
+            entry = {
+                "id": fid or label,
+                "label": label or fid,
+                "size_bytes": size_bytes,
+            }
+            fmt_url = _sanitize_public_https_url(item.get("url"))
+            if fmt_url:
+                entry["url"] = fmt_url
+            formats_out.append(entry)
+    return {
+        "title": _clean_metadata_text(raw.get("title"), 300),
+        "author": _clean_metadata_text(raw.get("author"), 120),
+        "duration_sec": duration_sec,
+        "cover_url": _sanitize_public_https_url(raw.get("cover_url")),
+        "site": _clean_metadata_text(raw.get("site"), 60),
+        "formats": formats_out,
+    }
 
 
 def _strip_trailing_dots_and_space(name: str) -> str:

@@ -21,6 +21,7 @@ from .protocol import (
     sha256_hex,
     transfer_meta_digest,
     validate_handoff_payload,
+    validate_resolve_payload,
 )
 from .tls import build_pinned_client_ssl_context, is_valid_tls_pin, verify_peer_fingerprint
 
@@ -191,6 +192,16 @@ class LanSyncClient:
         body = json.dumps(clean, ensure_ascii=False).encode("utf-8")
         return self._request(
             "POST", "/v1/handoff", body=body,
+            headers={"Content-Type": "application/json; charset=utf-8"},
+        )
+
+    def resolve_url(self, url: str) -> tuple[int, dict]:
+        ok, clean = validate_resolve_payload({"url": url})
+        if not ok:
+            raise ValueError(f"解析链接参数无效：{clean}")
+        body = json.dumps(clean, ensure_ascii=False).encode("utf-8")
+        return self._request(
+            "POST", "/v1/resolve", body=body,
             headers={"Content-Type": "application/json; charset=utf-8"},
         )
 

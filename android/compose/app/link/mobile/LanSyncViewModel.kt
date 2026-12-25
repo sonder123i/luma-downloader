@@ -16,6 +16,23 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+internal data class LanFormatOption(
+    val id: String = "",
+    val label: String = "",
+    val sizeBytes: Long = -1L,
+    val url: String = "",
+)
+
+internal data class LanResolveResult(
+    val sourceUrl: String = "",
+    val title: String = "",
+    val author: String = "",
+    val durationSec: Int = 0,
+    val coverUrl: String = "",
+    val site: String = "",
+    val formats: List<LanFormatOption> = emptyList(),
+)
+
 internal data class LanSyncUiState(
     val pairingUri: String = "",
     val host: String = "",
@@ -23,6 +40,9 @@ internal data class LanSyncUiState(
     val pairCode: String = "",
     val tlsPin: String = "",
     val handoffUrl: String = "",
+    val resolveUrl: String = "",
+    val resolving: Boolean = false,
+    val resolveResult: LanResolveResult? = null,
     val statusText: String = "未配对。可粘贴电脑端配对 URI（含 TLS 指纹），或手动填写内网地址、端口、配对码与指纹。",
     val busy: Boolean = false,
     val paired: Boolean = false,
@@ -77,6 +97,7 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
     fun setPairCode(value: String) { _state.update { it.copy(pairCode = value.filter(Char::isDigit).take(6)) } }
     fun setTlsPin(value: String) { _state.update { it.copy(tlsPin = value.trim().lowercase()) } }
     fun setHandoffUrl(value: String) { _state.update { it.copy(handoffUrl = value) } }
+    fun setResolveUrl(value: String) { _state.update { it.copy(resolveUrl = value) } }
 
     fun disconnect() {
         activeClient = null
@@ -85,6 +106,8 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
                 paired = false,
                 tlsActive = false,
                 pairCode = "",
+                resolveResult = null,
+                resolving = false,
                 statusText = "已断开配对。",
             )
         }
@@ -250,6 +273,145 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }
+        }
+    }
+
+    /** L07: ask the paired desktop engine to resolve a public link (sanitized metadata only). */
+    fun resolve() {
+        val snap = _state.value
+        val cli = activeClient ?: return
+        if (snap.busy) return
+        val clean = LanSync.sanitizeHandoffUrl(snap.resolveUrl)
+        if (clean == null) {
+            _state.update { it.copy(statusText = "仅支持公开 http/https 链接（拒绝内网地址、凭据与敏感参数）。") }
+            return
+        }
+        val payload = JSONObject().put("url", clean).toString()
+        _state.update {
+            it.copy(
+                busy = true,
+                resolving = true,
+                resolveResult = null,
+                statusText = "正在请电脑端解析链接…",
+            )
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { cli.sendResolveJson(payload) }
+            }
+            result.onSuccess { resp ->
+                val parsed = if (resp.status == 200) parseResolveResult(resp.body, clean) else null
+                if (resp.status == 200 && parsed != null) {
+                    _state.update {
+                        it.copy(
+                            busy = false,
+                            resolving = false,
+                            resolveResult = parsed,
+                            statusText = "电脑端解析完成：${parsed.title.ifBlank { "未命名视频" }}",
+                        )
+                    }
+                } else {
+                    val code = runCatching { JSONObject(resp.body).optString("error") }.getOrDefault("")
+                    _state.update {
+                        it.copy(
+                            busy = false,
+                            resolving = false,
+                            statusText = resolveErrorText(resp.status, code),
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        resolving = false,
+                        statusText = "解析请求失败：${err.javaClass.simpleName}",
+                    )
+                }
+            }
+        }
+    }
+
+    /** L07: send the resolved public link to the desktop pending inbox for confirmation. */
+    fun sendResolvedHandoff() {
+        val snap = _state.value
+        val cli = activeClient ?: return
+        if (snap.busy) return
+        val clean = LanSync.sanitizeHandoffUrl(
+            snap.resolveResult?.sourceUrl?.takeIf { it.isNotBlank() } ?: snap.resolveUrl
+        )
+        if (clean == null) {
+            _state.update { it.copy(statusText = "仅支持公开 http/https 链接（拒绝内网地址、凭据与敏感参数）。") }
+            return
+        }
+        val payload = JSONObject()
+            .put("links", JSONArray().put(clean))
+            .put("mode", "auto")
+            .toString()
+        _state.update { it.copy(busy = true, statusText = "正在把解析结果交给电脑下载…") }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { cli.sendHandoffJson(payload, null, null) }
+            }
+            result.onSuccess { resp ->
+                if (resp.status == 202) {
+                    _state.update {
+                        it.copy(busy = false, statusText = "已送达电脑待确认收件箱（不会自动下载）。")
+                    }
+                } else {
+                    _state.update {
+                        it.copy(busy = false, statusText = "发送失败（HTTP ${resp.status}），请检查配对是否已被撤销。")
+                    }
+                }
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(busy = false, statusText = "发送失败：${err.javaClass.simpleName}")
+                }
+            }
+        }
+    }
+
+    private fun parseResolveResult(body: String, sourceUrl: String): LanResolveResult? {
+        return try {
+            val obj = JSONObject(body)
+            if (!obj.optBoolean("ok", false)) return null
+            val formats = ArrayList<LanFormatOption>()
+            val arr = obj.optJSONArray("formats")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val f = arr.optJSONObject(i) ?: continue
+                    formats.add(
+                        LanFormatOption(
+                            id = f.optString("id"),
+                            label = f.optString("label"),
+                            sizeBytes = f.optLong("size_bytes", -1L),
+                            url = f.optString("url"),
+                        )
+                    )
+                }
+            }
+            LanResolveResult(
+                sourceUrl = sourceUrl,
+                title = obj.optString("title"),
+                author = obj.optString("author"),
+                durationSec = obj.optInt("duration_sec", 0),
+                coverUrl = obj.optString("cover_url"),
+                site = obj.optString("site"),
+                formats = formats,
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun resolveErrorText(status: Int, code: String): String {
+        if (status == 401) return "配对可能已失效，请重新配对后再试。"
+        return when (code) {
+            "invalid_url" -> "链接无效：仅支持公开 http/https 地址（拒绝内网 IP、凭据与敏感参数）。"
+            "unsupported_site" -> "电脑端暂不支持解析该站点。"
+            "resolver_unavailable" -> "电脑端解析服务暂不可用，请确认电脑端已开启局域网协作。"
+            "resolve_failed" -> "电脑端解析失败，请确认链接可公开访问后重试。"
+            else -> "解析失败（HTTP $status），请检查配对状态或链接。"
         }
     }
 }

@@ -11,12 +11,15 @@ from pathlib import Path
 from link_downloader.lan_sync.client import LanSyncClient
 from link_downloader.lan_sync.pairing import PairingManager, ReplayGuard
 from link_downloader.lan_sync.protocol import (
+    ResolveError,
     compute_signature,
     is_lan_ip,
     sanitize_filename,
     sanitize_handoff_url,
+    sanitize_resolve_result,
     scrub_config_bundle,
     validate_handoff_payload,
+    validate_resolve_payload,
     verify_signature,
 )
 from link_downloader.lan_sync.server import LanSyncServer
@@ -158,6 +161,59 @@ class LanSyncProtocolTests(unittest.TestCase):
         self.assertFalse(ok)
         ok2, _ = validate_handoff_payload({"links": ["https://example.com/a.zip"], "mode": "shell"})
         self.assertFalse(ok2)
+
+    def test_resolve_payload_validation_and_result_sanitization(self):
+        ok, clean = validate_resolve_payload({"url": "https://www.bilibili.com/video/BV1xx411c7mD"})
+        self.assertTrue(ok)
+        self.assertEqual(clean["url"], "https://www.bilibili.com/video/BV1xx411c7mD")
+        for bad in (
+            {"url": "http://127.0.0.1/secret"},
+            {"url": "http://192.168.1.10/a.mp4"},
+            {"url": "file:///C:/secret.txt"},
+            {"url": "javascript:alert(1)"},
+            {"url": "https://example.com/a?token=abc"},
+            {"url": "https://u:p@example.com/a"},
+            {"url": "https://example.com/a", "cookie": "sid=1"},
+            {"url": 123},
+            "not-a-dict",
+        ):
+            ok_bad, _ = validate_resolve_payload(bad)
+            self.assertFalse(ok_bad, bad)
+
+        raw = {
+            "ok": True,
+            "title": "  测试\u0007视频  ",
+            "author": "UP主",
+            "duration_sec": 123.9,
+            "cover_url": "http://example.com/insecure.jpg",
+            "site": "bilibili",
+            "cookie": "SESSDATA=secret",
+            "save_path": "C:\\Users\\Me\\private.mp4",
+            "formats": [
+                {"id": "1080p", "label": "1080P MP4", "size_bytes": 123456,
+                 "url": "https://cdn.example.com/v.mp4", "headers": {"Cookie": "x"}},
+                {"id": "720p", "label": "720P MP4", "size_bytes": -1,
+                 "url": "http://127.0.0.1/private.mp4"},
+                {"id": "bad", "label": "x", "size_bytes": True},
+                "junk",
+            ],
+        }
+        clean_res = sanitize_resolve_result(raw)
+        self.assertEqual(set(clean_res.keys()),
+                         {"title", "author", "duration_sec", "cover_url", "site", "formats"})
+        self.assertEqual(clean_res["title"], "测试 视频")
+        self.assertEqual(clean_res["duration_sec"], 123)
+        self.assertEqual(clean_res["cover_url"], "")
+        self.assertNotIn("cookie", json.dumps(clean_res, ensure_ascii=False).lower())
+        self.assertNotIn("private.mp4", json.dumps(clean_res, ensure_ascii=False))
+        self.assertEqual(len(clean_res["formats"]), 3)
+        self.assertEqual(clean_res["formats"][0]["url"], "https://cdn.example.com/v.mp4")
+        self.assertNotIn("headers", clean_res["formats"][0])
+        self.assertNotIn("url", clean_res["formats"][1])
+        self.assertEqual(clean_res["formats"][2]["size_bytes"], -1)
+        # https cover passes through only when public.
+        ok_cover = sanitize_resolve_result({"cover_url": "https://i0.hdslb.com/a.jpg"})
+        self.assertEqual(ok_cover["cover_url"], "https://i0.hdslb.com/a.jpg")
 
 
 class LanSyncLoopbackTests(unittest.TestCase):
@@ -325,6 +381,134 @@ class LanSyncLoopbackTests(unittest.TestCase):
                 self.assertEqual(st_rev, 401)
             finally:
                 srv.stop()
+
+    def test_resolve_endpoint_auth_validation_errors_and_sanitization(self):
+        seen_urls = []
+
+        def mock_resolver(url):
+            seen_urls.append(url)
+            if "unsupported" in url:
+                raise ResolveError("unsupported_site")
+            if "boom" in url:
+                raise RuntimeError("secret stack trace C:\\Users\\Me")
+            if "none" in url:
+                return None
+            if "okfalse" in url:
+                return {"ok": False, "error": "resolve_failed"}
+            return {
+                "ok": True,
+                "title": "示例视频",
+                "author": "作者",
+                "duration_sec": 65,
+                "cover_url": "https://i0.hdslb.com/cover.jpg",
+                "site": "bilibili",
+                "formats": [
+                    {"id": "1080p", "label": "1080P MP4", "size_bytes": 2048,
+                     "url": "https://cdn.example.com/1080.mp4"},
+                    {"id": "720p", "label": "720P MP4", "size_bytes": -1,
+                     "url": "http://192.168.1.5/private.mp4"},
+                ],
+                "cookie": "SESSDATA=leak",
+                "local_path": "C:\\Users\\Me\\private.mp4",
+            }
+
+        with tempfile.TemporaryDirectory() as td:
+            srv = LanSyncServer(bind_host="127.0.0.1", port=0, receive_dir=td, resolver_fn=mock_resolver)
+            port = srv.start()
+            try:
+                client = LanSyncClient("127.0.0.1", port, device_id="phone_12345678", device_name="Phone")
+                # Unpaired request rejected with 401.
+                st_u, _ = client._request("POST", "/v1/resolve", body=b"{}", signed=False)
+                self.assertEqual(st_u, 401)
+                code = srv.pairing.generate_code()["code"]
+                self.assertEqual(client.pair(code)[0], 200)
+                st_h, health = client.probe()
+                self.assertEqual(st_h, 200)
+                self.assertIn("resolve", health["capabilities"])
+
+                # Invalid URL rejected client-side, and server-side too when sent directly.
+                with self.assertRaises(ValueError):
+                    client.resolve_url("http://192.168.1.10/secret")
+                st_bad, bad = client._request(
+                    "POST", "/v1/resolve",
+                    body=json.dumps({"url": "http://192.168.1.10/secret"}).encode(),
+                    headers={"Content-Type": "application/json"}, signed=True,
+                )
+                self.assertEqual(st_bad, 400)
+                self.assertEqual(bad["error"], "invalid_url")
+                self.assertEqual(seen_urls, [])
+
+                # Valid resolve returns sanitized whitelisted metadata only.
+                st_ok, ok = client.resolve_url("https://www.bilibili.com/video/BV1xx411c7mD")
+                self.assertEqual(st_ok, 200)
+                self.assertTrue(ok["ok"])
+                self.assertEqual(ok["title"], "示例视频")
+                self.assertEqual(ok["duration_sec"], 65)
+                self.assertEqual(ok["cover_url"], "https://i0.hdslb.com/cover.jpg")
+                self.assertEqual(len(ok["formats"]), 2)
+                self.assertEqual(ok["formats"][0]["url"], "https://cdn.example.com/1080.mp4")
+                self.assertNotIn("url", ok["formats"][1])
+                self.assertNotIn("cookie", ok)
+                self.assertNotIn("local_path", ok)
+                self.assertNotIn("private.mp4", json.dumps(ok, ensure_ascii=False))
+
+                # Resolver error codes map to clear HTTP statuses without stack traces.
+                st_unsup, unsup = client.resolve_url("https://example.com/unsupported")
+                self.assertEqual(st_unsup, 422)
+                self.assertEqual(unsup, {"ok": False, "error": "unsupported_site"})
+                st_boom, boom = client.resolve_url("https://example.com/boom")
+                self.assertEqual(st_boom, 422)
+                self.assertEqual(boom, {"ok": False, "error": "resolve_failed"})
+                self.assertNotIn("secret", json.dumps(boom))
+                st_none, none = client.resolve_url("https://example.com/none")
+                self.assertEqual(st_none, 422)
+                self.assertEqual(none["error"], "resolve_failed")
+                st_okf, okf = client.resolve_url("https://example.com/okfalse")
+                self.assertEqual(st_okf, 422)
+                self.assertEqual(okf["error"], "resolve_failed")
+
+                # Oversized body rejected with 413.
+                big = json.dumps({"url": "https://example.com/" + "a" * 20000}).encode()
+                st_big, big_res = client._request(
+                    "POST", "/v1/resolve", body=big,
+                    headers={"Content-Type": "application/json"}, signed=True,
+                )
+                self.assertEqual(st_big, 413)
+                self.assertEqual(big_res["error"], "invalid_body")
+
+                # Tampered signature rejected and nonce not consumed.
+                import secrets as _sec, time as _time
+                nonce = _sec.token_hex(16)
+                ts = str(int(_time.time()))
+                body = b'{"url":"https://example.com/a"}'
+                st_tamp, tamp = client._request(
+                    "POST", "/v1/resolve", body=body,
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Luma-Device": "phone_12345678",
+                        "X-Luma-Ts": ts, "X-Luma-Nonce": nonce,
+                        "X-Luma-Sign": "0" * 64,
+                    },
+                    signed=False,
+                )
+                self.assertEqual(st_tamp, 401)
+                self.assertEqual(tamp["error"], "bad_signature")
+                self.assertTrue(srv.replay_guard.check_and_record("phone_12345678", ts, nonce)[0])
+            finally:
+                srv.stop()
+
+            # Server without a resolver returns 503 resolver_unavailable.
+            srv2 = LanSyncServer(bind_host="127.0.0.1", port=0, receive_dir=td)
+            port2 = srv2.start()
+            try:
+                c2 = LanSyncClient("127.0.0.1", port2, device_id="phone_87654321", device_name="Phone2")
+                code2 = srv2.pairing.generate_code()["code"]
+                self.assertEqual(c2.pair(code2)[0], 200)
+                st_nr, nr = c2.resolve_url("https://example.com/a")
+                self.assertEqual(st_nr, 503)
+                self.assertEqual(nr, {"ok": False, "error": "resolver_unavailable"})
+            finally:
+                srv2.stop()
 
     def test_tls_self_signed_pinning_pair_handoff_and_mismatch_rejection(self):
         import ssl
