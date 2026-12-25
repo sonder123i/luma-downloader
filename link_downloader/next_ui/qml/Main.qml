@@ -254,6 +254,26 @@ Window {
                 tokens: tokens
             }
 
+            GlyphRippleBackdrop {
+                id: homeGlyphRipple
+                objectName: "homeGlyphRipple"
+                anchors.fill: parent
+                tokens: tokens
+                activeScene: ctrl.activeRoute === "entry" && !ctrl.modalOpen && !ctrl.settingsOpen
+                    && (!ctrl.parsedModel || ctrl.parsedModel.count === 0)
+            }
+
+            HoverHandler {
+                enabled: homeGlyphRipple.activeScene && homeGlyphRipple.enabledOptical
+                onPointChanged: {
+                    homeGlyphRipple.pointerX = point.position.x
+                    homeGlyphRipple.pointerY = point.position.y
+                    homeGlyphRipple.pointerInside = true
+                    homeGlyphRipple.wake()
+                }
+                onHoveredChanged: if (!hovered) homeGlyphRipple.pointerInside = false
+            }
+
             Item {
                 id: topHeader
                 readonly property bool integratedFrame: (typeof winFrame !== "undefined" && winFrame && winFrame.active)

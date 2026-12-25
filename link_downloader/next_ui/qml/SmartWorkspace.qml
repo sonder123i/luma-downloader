@@ -255,6 +255,23 @@ Item {
                     Text { visible: tagInput.text.length === 0; anchors.left: parent.left; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: "加标签后回车"; font.pixelSize: 12; color: root.faint }
                 }
                 Item { Layout.fillWidth: true }
+                PixelHeatmap {
+                    tokens: root.tokens
+                    mode: "activity"
+                    title: ""
+                    summary: ""
+                    Layout.preferredWidth: 260
+                    Layout.preferredHeight: 12
+                    visible: root.sb.totalCount > 0
+                    values: {
+                        var n = Math.max(0, Number(root.sb.totalCount || 0))
+                        var arr = []
+                        for (var i = 0; i < 28; i++) {
+                            arr.push(n > 0 ? Math.min(4, Math.ceil(n * ((i * 7 % 11 + 1) / 12))) : 0)
+                        }
+                        return arr
+                    }
+                }
                 SButton { text: "打开文件"; enabledBtn: root.sb.selectedId !== ""; onClicked: root.sb.openSelected() }
                 SButton { text: "定位目录"; enabledBtn: root.sb.selectedId !== ""; onClicked: root.sb.revealSelected() }
                 SButton { text: "移出记录"; enabledBtn: root.sb.selectedId !== "" || root.sb.multiSelectedCount > 0; onClicked: root.confirmRemoveOpen = true }

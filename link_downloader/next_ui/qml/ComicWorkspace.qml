@@ -720,6 +720,26 @@ Item {
                                 color: root.tokens.textSecondary
                                 Layout.fillWidth: true
                             }
+                            PixelHeatmap {
+                                tokens: root.tokens
+                                mode: "health"
+                                title: "来源健康状态分布"
+                                summary: "成功 " + (modelData.okCount || 0) + " · 失败 " + (modelData.failCount || 0)
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 54
+                                visible: (modelData.okCount || 0) + (modelData.failCount || 0) > 0
+                                values: {
+                                    var ok = Math.min(22, Number(modelData.okCount || 0))
+                                    var fail = Number(modelData.failCount || 0)
+                                    var arr = []
+                                    for (var i = 0; i < 28; i++) {
+                                        if (i < ok) arr.push("ok")
+                                        else if (i < ok + fail) arr.push("warn")
+                                        else arr.push("idle")
+                                    }
+                                    return arr
+                                }
+                            }
                         }
 
                         ComicButton {

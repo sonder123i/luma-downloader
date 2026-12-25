@@ -4,6 +4,7 @@ QtObject {
     id: tokens
 
     property string themeTier: "night"
+    property string substrate: "obsidian" // "obsidian" | "warm" | "crystal" | "alabaster"
     property bool oledPureBlack: false
     property int fontScale: 100
     property string uiFontFamily: "Microsoft YaHei UI"
@@ -11,11 +12,29 @@ QtObject {
     property string graphicsApiName: "Direct3D11"
     property real windowWidth: 1200
 
-    readonly property bool isDay: themeTier === "day"
+    // V4 optical fusion: cover-extracted / preset halo colors + whisper-subtle glyph veil
+    property color glowC1: "#F7C2E4"
+    property color glowC2: "#C6A8FC"
+    property color glowC3: "#87A8FF"
+    property real glowPower: 0.65
+    property bool glyphBackdropEnabled: true
+
+    readonly property bool isDay: themeTier === "day" || substrate === "crystal" || substrate === "alabaster"
+    readonly property bool isWarmSubstrate: substrate === "warm" || substrate === "alabaster"
     readonly property bool isContrast: themeTier === "contrast"
     readonly property bool isSafe: renderTier === "safe" || isContrast || graphicsApiName.toLowerCase().indexOf("software") !== -1
     readonly property bool isBalanced: !isSafe && renderTier === "balanced"
     readonly property bool isFull: !isSafe && renderTier === "full"
+
+    // V4 5-step tonal elevation ladder (Obsidian / Warm Charcoal / Crystal / Alabaster)
+    readonly property color tonal0: isContrast ? "#000000" : (isDay ? (isWarmSubstrate ? "#EAE4D8" : "#E6EDF7") : (oledPureBlack ? "#000000" : (isWarmSubstrate ? "#0E0D0C" : "#08090C")))
+    readonly property color tonal1: isContrast ? "#050505" : (isDay ? (isWarmSubstrate ? "#F6F4EE" : "#F4F7FB") : (oledPureBlack ? "#000000" : (isWarmSubstrate ? "#141312" : "#0D0F14")))
+    readonly property color tonal2: isContrast ? "#0A0A0A" : (isDay ? (isWarmSubstrate ? "#FFFEFB" : "#FFFFFF") : (isWarmSubstrate ? "#1B1917" : "#141418"))
+    readonly property color tonal3: isContrast ? "#141414" : (isDay ? (isWarmSubstrate ? "#EFEAE0" : "#EDF3FB") : (isWarmSubstrate ? "#23201D" : "#1C1E26"))
+    readonly property color tonal4: isContrast ? "#1C1C1C" : (isDay ? "#FFFFFF" : (isWarmSubstrate ? "#2B2723" : "#232630"))
+    readonly property color keycapBg: isContrast ? "#0A0A0A" : (isDay ? (isWarmSubstrate ? "#FFFEFB" : "#FFFFFF") : (isWarmSubstrate ? "#1B1917" : "#131418"))
+    readonly property color keycapRim: isContrast ? "#FFFFFF" : (isDay ? (isWarmSubstrate ? "#212A2014" : "#1F0F172A") : (isWarmSubstrate ? "#1FF5F0E6" : "#1CFFFFFF"))
+    readonly property color specularLip: isContrast ? "#FFFFFF" : (isDay ? "#EBFFFFFF" : (isWarmSubstrate ? "#26FFF8EC" : "#24FFFFFF"))
 
     // Media and task colors never tint the workspace.
     // Pure neutral obsidian/zinc scale in dark mode (zero blue cast); crisp neutral light mode.

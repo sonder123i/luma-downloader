@@ -1794,10 +1794,7 @@ class DesktopController(QObject):
     @Slot()
     def reopenOnboarding(self) -> None:
         self._onboarding_visible = True
-        try:
-            self.onboardingChanged.emit()
-        except Exception:
-            pass
+        self.stateChanged.emit()
 
 
 class RewardImageProvider(QQuickImageProvider):

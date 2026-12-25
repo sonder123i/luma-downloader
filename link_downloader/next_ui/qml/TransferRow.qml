@@ -300,12 +300,28 @@ Rectangle {
                 }
             }
             Action {
+                id: removeAction
+                property bool confirmPending: false
                 objectName: "queueRemove-" + task.taskKey
                 visible: task.removable
                 glyph: task.discardPartial ? "" : "dismiss"; inset: 8
-                text: task.discardPartial ? "移除并清理" : ""
-                Accessible.name: task.discardPartial ? "移除并清理未完成的下载" : "移出记录，保留成品"
-                onClicked: task.stage.removeTask(task.taskKey)
+                text: task.discardPartial ? (confirmPending ? "确认清理？" : "移除并清理") : ""
+                Accessible.name: task.discardPartial ? (confirmPending ? "再次点击确认清理未完成的下载" : "移除并清理未完成的下载") : "移出记录，保留成品"
+                onClicked: {
+                    if (task.discardPartial && !confirmPending) {
+                        confirmPending = true
+                        removeResetTimer.restart()
+                        return
+                    }
+                    confirmPending = false
+                    removeResetTimer.stop()
+                    task.stage.removeTask(task.taskKey)
+                }
+                Timer {
+                    id: removeResetTimer
+                    interval: 4000
+                    onTriggered: removeAction.confirmPending = false
+                }
             }
             Action {
                 objectName: "queueMore-" + task.taskKey
