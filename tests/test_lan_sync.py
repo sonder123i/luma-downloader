@@ -326,6 +326,64 @@ class LanSyncLoopbackTests(unittest.TestCase):
             finally:
                 srv.stop()
 
+    def test_tls_self_signed_pinning_pair_handoff_and_mismatch_rejection(self):
+        import ssl
+        from link_downloader.lan_sync.tls import generate_self_signed_cert, is_valid_tls_pin
+
+        with self.assertRaises(ValueError):
+            generate_self_signed_cert("8.8.8.8")
+        cert = generate_self_signed_cert("127.0.0.1")
+        self.assertTrue(is_valid_tls_pin(cert.fingerprint_sha256))
+
+        with tempfile.TemporaryDirectory() as td:
+            recv_dir = Path(td) / "recv"
+            srv = LanSyncServer(bind_host="127.0.0.1", port=0, receive_dir=recv_dir, use_tls=True)
+            port = srv.start()
+            tmp_dir = srv._tls_temp_dir
+            try:
+                fp = srv.tls_fingerprint
+                self.assertTrue(is_valid_tls_pin(fp))
+                code = srv.pairing.generate_code()["code"]
+                uri = srv.pairing.build_pairing_uri("127.0.0.1", port, tls_fp=fp)
+                self.assertIn(f"fp={fp}", uri)
+
+                # Invalid pin format rejected immediately at client construction.
+                with self.assertRaises(ValueError):
+                    LanSyncClient("127.0.0.1", port, device_id="tls_bad_1234", tls_pin_sha256="not-hex")
+
+                # Wrong pin MUST abort TLS handshake BEFORE any HTTP request reaches server.
+                wrong_fp = ("0" if fp[0] != "0" else "1") + fp[1:]
+                bad_client = LanSyncClient(
+                    "127.0.0.1", port, device_id="tls_evil_1234", tls_pin_sha256=wrong_fp,
+                )
+                with self.assertRaises(ssl.SSLError):
+                    bad_client.probe()
+                # Pairing code must NOT have been touched or locked.
+                self.assertTrue(srv.pairing.current_code_info()["active"])
+
+                # Exact pin succeeds over HTTPS/TLS 1.2+.
+                good_client = LanSyncClient(
+                    "127.0.0.1", port, device_id="tls_good_1234", device_name="TLS Phone",
+                    tls_pin_sha256=fp,
+                )
+                st_h, health = good_client.probe()
+                self.assertEqual(st_h, 200)
+                self.assertTrue(health["tls"])
+                self.assertIn("tls_pin", health["capabilities"])
+
+                st_p, pres = good_client.pair(code)
+                self.assertEqual(st_p, 200)
+                self.assertTrue(pres["ok"])
+                st_ho, ho = good_client.send_handoff(["https://www.bilibili.com/video/BV1xx411c7mD"], mode="video")
+                self.assertEqual(st_ho, 202)
+                self.assertEqual(ho["status"], "pending")
+            finally:
+                srv.stop()
+            # Ephemeral cert/key directory MUST be deleted on stop().
+            self.assertEqual(srv.tls_fingerprint, "")
+            self.assertIsNotNone(tmp_dir)
+            self.assertFalse(tmp_dir.exists())
+
     def test_lan_panel_qml_loads_offscreen_and_bridge_works(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PySide6.QtCore import QUrl, qInstallMessageHandler
@@ -342,10 +400,15 @@ class LanSyncLoopbackTests(unittest.TestCase):
                 self.assertFalse(bridge.running)
                 bridge.startServer("127.0.0.1")
                 self.assertTrue(bridge.running)
+                self.assertTrue(bridge.tlsEnabled)
+                self.assertEqual(len(bridge.tlsFingerprint), 64)
                 bridge.refreshPairingCode()
                 self.assertEqual(len(bridge.pairingCode), 6)
+                self.assertIn(f"fp={bridge.tlsFingerprint}", bridge.pairingUri)
                 bridge.stopServer()
                 self.assertFalse(bridge.running)
+                self.assertFalse(bridge.tlsEnabled)
+                self.assertEqual(bridge.tlsFingerprint, "")
 
                 engine = QQmlEngine()
                 comp = QQmlComponent(engine, QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] / "link_downloader/next_ui/qml/LanSyncPanel.qml")))

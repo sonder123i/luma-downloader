@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import ssl
 import threading
 import time
 import uuid
@@ -15,7 +16,6 @@ from .pairing import PairingManager, ReplayGuard
 from .protocol import (
     MAX_CONFIG_BYTES,
     MAX_HANDOFF_BYTES,
-    PROTOCOL_VERSION,
     is_lan_ip,
     scrub_config_bundle,
     sha256_hex,
@@ -23,6 +23,7 @@ from .protocol import (
     validate_handoff_payload,
     verify_signature,
 )
+from .tls import cleanup_temp_dir, create_server_ssl_context, generate_self_signed_cert
 from .transfer import DEFAULT_MAX_CHUNK_BYTES, TransferManager
 
 _TRANSFER_PATH_RE = re.compile(r"^/v1/transfer/([A-Za-z0-9_-]{8,64})$")
@@ -38,6 +39,7 @@ class LanSyncServer:
                  transfers: TransferManager | None = None,
                  on_event: Callable[[str, dict], None] | None = None,
                  allow_legacy_pair: bool = False,
+                 use_tls: bool = False,
                  clock=time.time) -> None:
         if not is_lan_ip(bind_host):
             raise ValueError("局域网服务仅允许绑定回环或 RFC 1918 内网地址。")
@@ -48,6 +50,9 @@ class LanSyncServer:
         self.transfers = transfers if transfers is not None else TransferManager(receive_dir, clock=clock)
         self._on_event = on_event
         self._allow_legacy_pair = bool(allow_legacy_pair)
+        self.use_tls = bool(use_tls)
+        self.tls_fingerprint: str = ""
+        self._tls_temp_dir: Path | None = None
         self._clock = clock
         self._lock = threading.Lock()
         self._handoff_inbox: list[dict] = []
@@ -80,7 +85,12 @@ class LanSyncServer:
                         pass
                     return
                 try:
+                    if isinstance(self.connection, ssl.SSLSocket):
+                        self.connection.settimeout(self.timeout)
+                        self.connection.do_handshake()
                     super().handle()
+                except (ssl.SSLError, OSError):
+                    return
                 finally:
                     owner._conn_sem.release()
 
@@ -156,7 +166,20 @@ class LanSyncServer:
                         "protocolVersion": 2,
                         "deviceId": owner.pairing.device_id,
                         "deviceName": owner.pairing.device_name,
-                        "capabilities": ["pair_x25519", "handoff", "transfer", "config"],
+                        "tls": bool(owner.tls_fingerprint),
+                        "capabilities": ["pair_x25519", "handoff", "transfer", "config", "discover"] + (["tls_pin"] if owner.tls_fingerprint else []),
+                    })
+                    return
+                if path == "/v1/discover":
+                    self._send_json(200, {
+                        "proto": "luma-lan-v2",
+                        "deviceId": owner.pairing.device_id,
+                        "alias": owner.pairing.device_name,
+                        "deviceType": "desktop",
+                        "port": owner.actual_port,
+                        "tls": bool(owner.tls_fingerprint),
+                        "fp": owner.tls_fingerprint,
+                        "announce": False,
                     })
                     return
                 m = _TRANSFER_PATH_RE.fullmatch(path)
@@ -388,6 +411,21 @@ class LanSyncServer:
 
         httpd = ThreadingHTTPServer((self.bind_host, self.requested_port), _Handler)
         httpd.daemon_threads = True
+        if self.use_tls:
+            try:
+                cert = generate_self_signed_cert(self.bind_host)
+                ssl_ctx, tmp_dir = create_server_ssl_context(cert)
+                httpd.socket = ssl_ctx.wrap_socket(
+                    httpd.socket, server_side=True, do_handshake_on_connect=False,
+                )
+                self._tls_temp_dir = tmp_dir
+                self.tls_fingerprint = cert.fingerprint_sha256
+            except Exception:
+                httpd.server_close()
+                cleanup_temp_dir(self._tls_temp_dir)
+                self._tls_temp_dir = None
+                self.tls_fingerprint = ""
+                raise
         self._httpd = httpd
         self.actual_port = int(httpd.server_address[1])
         t = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True, name="luma-lan-sync")
@@ -397,14 +435,18 @@ class LanSyncServer:
 
     def stop(self) -> None:
         httpd, thread = self._httpd, self._thread
+        tls_dir = self._tls_temp_dir
         self._httpd = None
         self._thread = None
+        self._tls_temp_dir = None
+        self.tls_fingerprint = ""
         self.actual_port = 0
         if httpd is not None:
             httpd.shutdown()
             httpd.server_close()
         if thread is not None:
             thread.join(timeout=2.0)
+        cleanup_temp_dir(tls_dir)
 
     def _emit(self, kind: str, payload: dict) -> None:
         cb = self._on_event

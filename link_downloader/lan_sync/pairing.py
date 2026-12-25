@@ -129,8 +129,8 @@ class PairingManager:
                 "active": active,
             }
 
-    def build_pairing_uri(self, host: str, port: int) -> str:
-        """Build a QR-encodable pairing URI containing only temporary one-time code."""
+    def build_pairing_uri(self, host: str, port: int, *, tls_fp: str = "") -> str:
+        """Build a QR-encodable pairing URI containing only temporary one-time code and optional TLS pin."""
         if not is_lan_ip(host):
             raise ValueError("仅允许局域网或回环地址生成配对二维码。")
         if not (1 <= int(port) <= 65535):
@@ -138,14 +138,20 @@ class PairingManager:
         info = self.current_code_info()
         if not info["active"]:
             raise ValueError("当前没有有效的配对码，请先生成。")
-        qs = urlencode({
+        params = {
             "v": str(PROTOCOL_VERSION),
             "host": host.strip(),
             "port": str(int(port)),
             "code": info["code"],
             "id": self.device_id,
             "name": self.device_name,
-        })
+        }
+        fp = str(tls_fp or "").strip().lower()
+        if fp:
+            if not _HEX64_RE.fullmatch(fp):
+                raise ValueError("TLS 证书指纹无效。")
+            params["fp"] = fp
+        qs = urlencode(params)
         return f"luma-lan://pair?{qs}"
 
     def init_ecdh_pair(self, peer_id: str, peer_name: str, client_pub_hex: str,

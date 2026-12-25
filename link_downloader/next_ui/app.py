@@ -126,7 +126,13 @@ def create_production_engine(
     lan_recv = Path(raw_lan_base or (Path.home() / ".luma")) / "lan-received"
     lan_bridge = LanSyncBridge(receive_dir=lan_recv)
     ctrl._lan_bridge = lan_bridge
-    lan_bridge.handoffAccepted.connect(lambda links, _mode: ctrl.appendMixedText("\n".join(links)) if hasattr(ctrl, "appendMixedText") else None)
+    def _on_lan_handoff(links, mode):
+        if hasattr(ctrl, "appendMixedText"):
+            ctrl.appendMixedText("\n".join(links))
+        mode_label = {"video": "视频", "audio": "音频", "comic": "漫画", "files": "文件"}.get(str(mode), "自动")
+        ctrl.toast.emit(f"已接收 {len(links)} 条局域网接力链接（建议模式：{mode_label}），请确认后下载。", "info")
+
+    lan_bridge.handoffAccepted.connect(_on_lan_handoff)
     engine.rootContext().setContextProperty("lan", lan_bridge)
     app_inst = QApplication.instance()
     if app_inst is not None:

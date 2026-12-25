@@ -8,11 +8,19 @@ auto-download or overwrite user settings.
 from __future__ import annotations
 
 import socket
+import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from PySide6.QtCore import QObject, Property, Qt, Signal, Slot
 
+from ..lan_sync.discovery import LanDiscoveryService, scan_lan_subnet
+from ..lan_sync.localsend_compat import (
+    LOCALSEND_DEFAULT_PORT,
+    LocalSendClient,
+    LocalSendError,
+    discover_localsend_peers,
+)
 from ..lan_sync.pairing import PairingManager
 from ..lan_sync.protocol import is_lan_ip
 from ..lan_sync.server import LanSyncServer
@@ -23,21 +31,38 @@ class LanSyncBridge(QObject):
     pairingChanged = Signal()
     inboxChanged = Signal()
     transfersChanged = Signal()
+    discoveryChanged = Signal()
+    localSendChanged = Signal()
     handoffAccepted = Signal(list, str)   # (links, mode)
     configAccepted = Signal(dict)         # scrubbed config bundle
     _serverEvent = Signal(str, object)
+    _discoveryResult = Signal(object)
+    _scanFinished = Signal(object, str)
+    _localSendPeersReady = Signal(object, str)
+    _localSendFinished = Signal(bool, str)
 
     def __init__(self, receive_dir: str | Path, *, device_name: str = "Luma Desktop", parent=None) -> None:
         super().__init__(parent)
         self._receive_dir = Path(receive_dir)
         self._pairing = PairingManager(device_name=device_name)
         self._server: LanSyncServer | None = None
+        self._discovery: LanDiscoveryService | None = None
+        self._discovered_peers: list[dict] = []
+        self._scanning = False
+        self._scan_cancel = threading.Event()
+        self._localsend_peers: list[dict] = []
+        self._localsend_busy = False
+        self._localsend_status = ""
         self._bind_host = "127.0.0.1"
         self._port = 0
         self._error_text = ""
         self._notice_text = ""
         self._pairing_uri = ""
         self._serverEvent.connect(self._on_server_event, Qt.ConnectionType.QueuedConnection)
+        self._discoveryResult.connect(self._on_discovery_update, Qt.ConnectionType.QueuedConnection)
+        self._scanFinished.connect(self._on_scan_finished, Qt.ConnectionType.QueuedConnection)
+        self._localSendPeersReady.connect(self._on_localsend_peers, Qt.ConnectionType.QueuedConnection)
+        self._localSendFinished.connect(self._on_localsend_finished, Qt.ConnectionType.QueuedConnection)
 
     @Property(bool, notify=stateChanged)
     def running(self) -> bool:
@@ -50,6 +75,14 @@ class LanSyncBridge(QObject):
     @Property(int, notify=stateChanged)
     def port(self) -> int:
         return self._port
+
+    @Property(bool, notify=stateChanged)
+    def tlsEnabled(self) -> bool:
+        return self._server is not None and bool(self._server.tls_fingerprint)
+
+    @Property(str, notify=stateChanged)
+    def tlsFingerprint(self) -> str:
+        return self._server.tls_fingerprint if self._server is not None else ""
 
     @Property(str, notify=stateChanged)
     def errorText(self) -> str:
@@ -118,6 +151,65 @@ class LanSyncBridge(QObject):
             return []
         return self._server.transfers.list_transfers()
 
+    @Property("QVariantList", notify=discoveryChanged)
+    def discoveredPeers(self) -> list:
+        return list(self._discovered_peers)
+
+    @Property(bool, notify=discoveryChanged)
+    def scanning(self) -> bool:
+        return self._scanning
+
+    @Property("QVariantList", notify=localSendChanged)
+    def localSendPeers(self) -> list:
+        return list(self._localsend_peers)
+
+    @Property(bool, notify=localSendChanged)
+    def localSendBusy(self) -> bool:
+        return self._localsend_busy
+
+    @Property(str, notify=localSendChanged)
+    def localSendStatus(self) -> str:
+        return self._localsend_status
+
+    def _on_discovery_update(self, peers: object) -> None:
+        if self._server is None:
+            return
+        self._discovered_peers = list(peers) if isinstance(peers, list) else []
+        self.discoveryChanged.emit()
+
+    def _on_scan_finished(self, found: object, err: str) -> None:
+        self._scanning = False
+        if err:
+            self._notice_text = err
+            self.stateChanged.emit()
+        elif isinstance(found, list):
+            if self._discovery is not None:
+                for p in found:
+                    self._discovery.cache.upsert(p)
+                self._discovered_peers = self._discovery.list_peers()
+            else:
+                self._discovered_peers = list(found)
+            self._notice_text = f"局域网扫描完成，发现 {len(self._discovered_peers)} 台微光设备。"
+            self.stateChanged.emit()
+        self.discoveryChanged.emit()
+
+    def _on_localsend_peers(self, peers: object, err: str) -> None:
+        self._localsend_busy = False
+        if err:
+            self._localsend_status = err
+        elif isinstance(peers, list):
+            self._localsend_peers = list(peers)
+            self._localsend_status = f"发现 {len(self._localsend_peers)} 台 LocalSend 设备。" if peers else "未发现 LocalSend 设备，可手动填写 IP。"
+        self.localSendChanged.emit()
+
+    def _on_localsend_finished(self, ok: bool, msg: str) -> None:
+        self._localsend_busy = False
+        self._localsend_status = msg
+        self.localSendChanged.emit()
+        if ok:
+            self._notice_text = msg
+            self.stateChanged.emit()
+
     def _on_server_event(self, kind: str, payload: object) -> None:
         del payload
         if self._server is None:
@@ -135,6 +227,13 @@ class LanSyncBridge(QObject):
 
     @Slot(str)
     def startServer(self, bind_host: str = "127.0.0.1") -> None:
+        self._start_server_impl(bind_host, use_tls=True)
+
+    @Slot(str, bool)
+    def startServerWithTls(self, bind_host: str = "127.0.0.1", use_tls: bool = True) -> None:
+        self._start_server_impl(bind_host, use_tls=bool(use_tls))
+
+    def _start_server_impl(self, bind_host: str = "127.0.0.1", *, use_tls: bool = True) -> None:
         host = (bind_host or "127.0.0.1").strip()
         if not is_lan_ip(host):
             self._error_text = "仅允许绑定回环或 RFC 1918 内网 IP 地址。"
@@ -149,6 +248,7 @@ class LanSyncBridge(QObject):
                 port=0,
                 receive_dir=self._receive_dir,
                 pairing=self._pairing,
+                use_tls=use_tls,
                 on_event=lambda k, p: self._serverEvent.emit(k, p),
             )
             port = srv.start()
@@ -159,13 +259,39 @@ class LanSyncBridge(QObject):
         self._server = srv
         self._bind_host = host
         self._port = port
-        self._notice_text = f"局域网协作已开启（{host}:{port}），未配对设备无法发送任务。"
+        self._discovered_peers = []
+        try:
+            disc = LanDiscoveryService(
+                bind_host=host,
+                service_port=port,
+                device_id=self._pairing.device_id,
+                alias=self._pairing.device_name,
+                device_type="desktop",
+                tls=bool(srv.tls_fingerprint),
+                fp=srv.tls_fingerprint,
+                on_change=lambda peers: self._discoveryResult.emit(peers),
+            )
+            disc.start()
+            self._discovery = disc
+        except OSError:
+            # Non-fatal: manual pairing URI / HTTP scan fallback remain available.
+            self._discovery = None
+        proto = "HTTPS/TLS" if srv.tls_fingerprint else "HTTP"
+        self._notice_text = f"局域网协作已开启（{proto} {host}:{port}），未配对设备无法发送任务。"
         self.stateChanged.emit()
         self.inboxChanged.emit()
         self.transfersChanged.emit()
+        self.discoveryChanged.emit()
 
     @Slot()
     def stopServer(self) -> None:
+        self._scan_cancel.set()
+        self._scanning = False
+        disc = self._discovery
+        self._discovery = None
+        if disc is not None:
+            disc.stop()
+        self._discovered_peers = []
         srv = self._server
         self._server = None
         self._port = 0
@@ -179,6 +305,121 @@ class LanSyncBridge(QObject):
         self.pairingChanged.emit()
         self.inboxChanged.emit()
         self.transfersChanged.emit()
+        self.discoveryChanged.emit()
+
+    @Slot()
+    def scanLan(self) -> None:
+        if self._server is None or self._scanning:
+            return
+        if self._discovery is not None:
+            self._discovery.announce()
+        self._scan_cancel = threading.Event()
+        cancel_ev = self._scan_cancel
+        host = self._bind_host
+        port = self._port
+        use_tls = bool(self._server.tls_fingerprint)
+        dev_id = self._pairing.device_id
+        fp = self._server.tls_fingerprint
+        self._scanning = True
+        self.discoveryChanged.emit()
+
+        def _worker() -> None:
+            try:
+                found = scan_lan_subnet(
+                    host,
+                    port,
+                    use_tls=use_tls,
+                    cancel_event=cancel_ev,
+                    self_device_id=dev_id,
+                    self_fp=fp,
+                )
+                self._scanFinished.emit(found, "")
+            except Exception as exc:
+                self._scanFinished.emit([], f"局域网扫描失败：{type(exc).__name__}")
+
+        threading.Thread(target=_worker, name="luma-lan-scan", daemon=True).start()
+
+    @Slot()
+    def cancelScan(self) -> None:
+        self._scan_cancel.set()
+        self._scanning = False
+        self.discoveryChanged.emit()
+
+    @Slot(str)
+    def discoverLocalSend(self, bind_host: str = "") -> None:
+        if self._localsend_busy:
+            return
+        host = (bind_host or self._bind_host or "127.0.0.1").strip()
+        if not is_lan_ip(host):
+            self._localsend_status = "请选择 RFC 1918 内网或回环地址。"
+            self.localSendChanged.emit()
+            return
+        self._localsend_busy = True
+        self._localsend_status = "正在发现附近 LocalSend 设备…"
+        self.localSendChanged.emit()
+
+        def _worker() -> None:
+            try:
+                peers = discover_localsend_peers(bind_host=host, alias=self._pairing.device_name)
+                self._localSendPeersReady.emit(peers, "")
+            except Exception as exc:
+                self._localSendPeersReady.emit([], f"发现失败：{type(exc).__name__}")
+
+        threading.Thread(target=_worker, name="luma-localsend-discover", daemon=True).start()
+
+    @Slot(str, int, str, str, str, bool)
+    def sendFileToLocalSend(
+        self,
+        host: str,
+        port: int,
+        file_path: str,
+        expected_fp: str = "",
+        pin: str = "",
+        allow_insecure_http: bool = False,
+    ) -> None:
+        if self._localsend_busy:
+            return
+        target_host = (host or "").strip()
+        target_port = int(port or LOCALSEND_DEFAULT_PORT)
+        path_str = (file_path or "").strip()
+        if not is_lan_ip(target_host):
+            self._localsend_status = "目标地址必须是 RFC 1918 内网或回环 IP。"
+            self.localSendChanged.emit()
+            return
+        if not path_str or not Path(path_str).is_file():
+            self._localsend_status = "待发送文件不存在。"
+            self.localSendChanged.emit()
+            return
+        self._localsend_busy = True
+        self._localsend_status = "正在请求对方确认接收…"
+        self.localSendChanged.emit()
+
+        def _worker() -> None:
+            try:
+                client = LocalSendClient(
+                    target_host,
+                    target_port,
+                    alias=self._pairing.device_name,
+                    use_https=not bool(allow_insecure_http),
+                    allow_insecure_http=bool(allow_insecure_http),
+                    expected_fingerprint=expected_fp,
+                )
+                prep = client.prepare_upload([path_str], pin=pin)
+                if prep.get("noFilesNeeded"):
+                    self._localSendFinished.emit(True, "对方无需重复接收。")
+                    return
+                session_id = prep["sessionId"]
+                for fid, token in prep["files"].items():
+                    fpath = prep["paths"].get(fid)
+                    if fpath is not None:
+                        client.upload_file(session_id, fid, str(token), fpath)
+                self._localSendFinished.emit(True, f"已发送到 LocalSend（{Path(path_str).name}）。")
+            except LocalSendError as exc:
+                self._localSendFinished.emit(False, str(exc))
+            except Exception as exc:
+                self._localSendFinished.emit(False, f"发送失败：{type(exc).__name__}")
+
+        threading.Thread(target=_worker, name="luma-localsend-send", daemon=True).start()
 
     @Slot()
     def refreshPairingCode(self) -> None:
@@ -188,7 +429,8 @@ class LanSyncBridge(QObject):
             return
         self._error_text = ""
         self._pairing.generate_code()
-        self._pairing_uri = self._pairing.build_pairing_uri(self._bind_host, self._port)
+        tls_fp = self._server.tls_fingerprint if self._server is not None else ""
+        self._pairing_uri = self._pairing.build_pairing_uri(self._bind_host, self._port, tls_fp=tls_fp)
         self.pairingChanged.emit()
         self.stateChanged.emit()
 

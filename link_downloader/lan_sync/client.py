@@ -6,12 +6,13 @@ import hashlib
 import http.client
 import json
 import secrets
+import socket
 import time
 from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
 
-from .crypto import X25519_BASEPOINT, compute_pair_proof, derive_pair_keys, generate_keypair, is_all_zero, x25519
+from .crypto import compute_pair_proof, derive_pair_keys, generate_keypair, is_all_zero, x25519
 from .protocol import (
     compute_signature,
     is_lan_ip,
@@ -21,6 +22,7 @@ from .protocol import (
     transfer_meta_digest,
     validate_handoff_payload,
 )
+from .tls import build_pinned_client_ssl_context, is_valid_tls_pin, verify_peer_fingerprint
 
 
 def _sha256_file(path: Path) -> tuple[int, str]:
@@ -36,19 +38,54 @@ def _sha256_file(path: Path) -> tuple[int, str]:
     return total, h.hexdigest()
 
 
+class _PinnedHTTPSConnection(http.client.HTTPConnection):
+    """HTTP/1.1 over TLS that verifies the exact leaf cert SHA-256 BEFORE sending HTTP bytes."""
+
+    def __init__(self, host: str, port: int, *, pin_sha256: str, timeout: float = 15.0) -> None:
+        super().__init__(host, port, timeout=timeout)
+        self._pin = pin_sha256
+        self._ctx = build_pinned_client_ssl_context()
+
+    def connect(self) -> None:
+        raw_sock = socket.create_connection((self.host, self.port), self.timeout, self.source_address)
+        try:
+            tls_sock = self._ctx.wrap_socket(raw_sock, server_hostname=self.host)
+        except Exception:
+            raw_sock.close()
+            raise
+        try:
+            verify_peer_fingerprint(tls_sock, self._pin)
+        except Exception:
+            tls_sock.close()
+            raise
+        self.sock = tls_sock
+
+
 class LanSyncClient:
     """Strictly LAN/loopback client — refuses to connect to public internet IPs."""
 
     def __init__(self, host: str, port: int, *, device_id: str, device_name: str = "Luma Peer",
-                 session_key_hex: str = "", timeout: float = 15.0) -> None:
+                 session_key_hex: str = "", tls_pin_sha256: str = "",
+                 timeout: float = 15.0) -> None:
         if not is_lan_ip(host):
             raise ValueError("仅允许连接回环或 RFC 1918 内网地址。")
+        pin = str(tls_pin_sha256 or "").strip().lower()
+        if pin and not is_valid_tls_pin(pin):
+            raise ValueError("TLS 证书指纹格式无效（须为 64 位十六进制 SHA-256）。")
         self.host = host.strip()
         self.port = int(port)
         self.device_id = device_id
         self.device_name = device_name
         self.session_key_hex = session_key_hex
+        self.tls_pin_sha256 = pin
         self.timeout = float(timeout)
+
+    def _open_conn(self) -> http.client.HTTPConnection:
+        if self.tls_pin_sha256:
+            return _PinnedHTTPSConnection(
+                self.host, self.port, pin_sha256=self.tls_pin_sha256, timeout=self.timeout,
+            )
+        return http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
 
     def _request(self, method: str, path: str, *, body: bytes = b"",
                  headers: dict[str, str] | None = None, signed: bool = True,
@@ -71,7 +108,7 @@ class LanSyncClient:
                 "X-Luma-Sign": sig,
             })
         req_headers["Content-Length"] = str(len(body))
-        conn = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
+        conn = self._open_conn()
         try:
             conn.request(method, path, body=body, headers=req_headers)
             resp = conn.getresponse()

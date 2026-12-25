@@ -118,11 +118,21 @@ Item {
                         }
                         Text {
                             text: root.lan.pairingUri.length > 0
-                                ? ("X25519 密钥协商已就绪（约 " + Math.ceil(root.lan.pairingExpiresInSec) + " 秒内有效，不传输会话密钥）")
-                                : "配对采用一次性 X25519 + HKDF 密钥确认，会话密钥永不经网络明文发送；绝不传 Cookie 或登录令牌。"
+                                ? ("HTTPS/TLS 指纹钉扎已就绪（约 " + Math.ceil(root.lan.pairingExpiresInSec) + " 秒内有效，不传输会话密钥）")
+                                : "配对采用一次性 X25519 + HKDF 密钥确认" + (root.lan.tlsEnabled ? "与 TLS 指纹钉扎" : "") + "，会话密钥永不经网络明文发送；绝不传 Cookie 或登录令牌。"
                             font.pixelSize: 11
                             color: root.tokens.textSecondary
                             wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        TextEdit {
+                            visible: root.lan.pairingUri.length > 0
+                            text: root.lan.pairingUri
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: TextEdit.WrapAnywhere
+                            font.pixelSize: 10
+                            color: root.tokens.textSecondary
                             Layout.fillWidth: true
                         }
                     }

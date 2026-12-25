@@ -38,9 +38,11 @@
 - **双端 UI 接线**：`SettingsOverlay.qml` 新增「局域网协作」页签（`lan` bridge 注入时懒加载 `LanSyncPanel.qml`，含内网网卡选择、域名预览、脱敏配置预览、过期清理）；Android `MainActivity.kt` / `LinkViewModel.kt` 新增 `MainTab.LAN_SYNC` 与 `LanSyncScreen.kt`（调用 `pairSecure`）。
 - **验证证据**：`tests/test_lan_sync.py` **7/7 通过**；真实 Java ⇄ Python X25519 回环 `android/tests/check_lan_sync.py` **65 checks + ServerSideAssertions**；`SettingsOverlay.qml` / `LanSyncPanel.qml` 离屏加载 **0 新增警告**；`test_qml_imports_are_in_build_portable_whitelist` 通过；`scan_leaks.py` **0 issues**。
 
-## 4. 留待下一轮（v0.7）的明确项
+## 4. v0.7 升级：零依赖自签 TLS 证书指纹钉扎与状态收口（2026-12-25）
 
-- **自签 TLS 证书指纹钉扎（写入 QR 配对 URI）**：解决 Android 真机 `usesCleartextTraffic="false"` 与活跃 MITM 防护，完成后即可做真实 Windows + Android 家庭 Wi-Fi 联调。
-- **Android 侧状态持久化与编译/真机验收**：将 `LanSyncScreen.kt` 的 `activeClient`/`deviceId` 提升到 ViewModel、改用 `JSONObject`，在 `FreeVirtualMemory ≥ 6 GB` 下单任务执行 `compileDebugKotlin` / `lintDebug`。
-- **`app.py` 接力模式透传**：将 `handoffAccepted(links, mode)` 中的 `mode` 传入工作台并切回预览页。
-- **集中封版发布**：建议择机将当前积累的 M01–M07 / E01–E08 / S01–S08 / v0.3–v0.6 统一提交归档并完成 R01 外部验收发版。
+- **纯标准库自签 TLS（`link_downloader/lan_sync/tls.py`）**：零第三方依赖（不要求 `cryptography` 或本机 `openssl`），使用 NIST P-256 + RFC 6979 确定性签名生成 RFC 5280 X.509 v3 服务端证书（`basicConstraints: cA=FALSE`、`keyUsage: digitalSignature`、`extKeyUsage: serverAuth`、`SAN: IPAddress` 仅限回环/RFC 1918）。
+- **防阻塞与发包前强校验**：`LanSyncServer(..., use_tls=True)` 设置 `do_handshake_on_connect=False`，将 TLS 握手下放至有界工作线程（防慢握手/错指纹阻塞 accept 线程），并在 `stop()` 时销毁临时私钥目录；`LanSyncClient(..., tls_pin_sha256=...)` 在 TLS 握手后立即以 `hmac.compare_digest` 校验叶子证书 DER SHA-256，不匹配即断开并抛 `SSLError`（零 HTTP 字节泄露）。
+- **双端配对 URI 与 Android 钉扎**：`build_pairing_uri(..., tls_fp=...)` 写入 `fp=<64-hex>`；`LanSyncBridge` 默认启用 `use_tls=True` 并在 `LanSyncPanel.qml` 提供可复制配对 URI；`LanSync.java` 新增 `parsePairingUri` 与 `HttpsURLConnection` 双层钉扎（`X509TrustManager` + `HostnameVerifier`），保持 `usesCleartextTraffic="false"` 不变。
+- **Android 状态提升**：新增 `LanSyncViewModel.kt`（持有 `deviceId`/`activeClient`，使用 `org.json.JSONObject`/`JSONArray`），旋转或切页不丢配对状态；`app.py` 接力通知透传建议模式。
+- **验证证据**：`tests.test_lan_sync` **8/8**（含 TLS 错指纹拒绝与临时目录清理）；真实 Java ⇄ Python X25519 + TLS 指纹钉扎回环 `android/tests/check_lan_sync.py` **80 checks + ServerSideAssertions**。
+- **待后续验证**：`compileDebugKotlin` / `lintDebug`（空闲物理内存充裕时单任务运行）及真实 Windows + Android 家庭 Wi-Fi 联调。

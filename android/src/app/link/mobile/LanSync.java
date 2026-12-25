@@ -15,10 +15,19 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
 import java.util.Locale;
 import java.util.Set;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 
 /**
  * Pure-JVM zero-cloud LAN collaboration protocol and client (v0.5 L01-L06).
@@ -414,33 +423,195 @@ public final class LanSync {
         }
     }
 
+    public static boolean isValidTlsPin(String fp) {
+        return fp != null && isHex(fp.trim(), 64, 64);
+    }
+
+    /** Parsed representation of a `luma-lan://pair?...` QR/text pairing URI. */
+    public static final class PairingUri {
+        public final String host;
+        public final int port;
+        public final String code;
+        public final String deviceId;
+        public final String deviceName;
+        public final String tlsPinSha256;
+
+        public PairingUri(String host, int port, String code, String deviceId,
+                          String deviceName, String tlsPinSha256) {
+            this.host = host;
+            this.port = port;
+            this.code = code;
+            this.deviceId = deviceId;
+            this.deviceName = deviceName;
+            this.tlsPinSha256 = tlsPinSha256;
+        }
+    }
+
+    public static PairingUri parsePairingUri(String raw) {
+        if (raw == null) throw new IllegalArgumentException("Empty pairing URI");
+        String trimmed = raw.trim();
+        URI u;
+        try {
+            u = new URI(trimmed);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Invalid pairing URI syntax");
+        }
+        if (!"luma-lan".equalsIgnoreCase(u.getScheme()) || !"pair".equalsIgnoreCase(u.getHost())) {
+            throw new IllegalArgumentException("Unsupported pairing URI scheme/host");
+        }
+        String q = u.getRawQuery();
+        if (q == null || q.isEmpty()) throw new IllegalArgumentException("Missing pairing URI query");
+        String host = "", portStr = "", code = "", devId = "", devName = "", fp = "";
+        for (String pair : q.split("&")) {
+            if (pair.isEmpty()) continue;
+            String[] kv = pair.split("=", 2);
+            String k, v;
+            try {
+                k = URLDecoder.decode(kv[0], StandardCharsets.UTF_8);
+                v = kv.length > 1 ? URLDecoder.decode(kv[1].replace("+", "%20"), StandardCharsets.UTF_8) : "";
+            } catch (Exception e) {
+                throw new IllegalArgumentException("Invalid pairing URI encoding");
+            }
+            switch (k) {
+                case "host": host = v.trim(); break;
+                case "port": portStr = v.trim(); break;
+                case "code": code = v.trim(); break;
+                case "id": devId = v.trim(); break;
+                case "name": devName = v.trim(); break;
+                case "fp": fp = v.trim().toLowerCase(Locale.ROOT); break;
+                default: break;
+            }
+        }
+        if (!isLanIp(host)) throw new IllegalArgumentException("Only RFC 1918 LAN or loopback IP allowed");
+        int port;
+        try {
+            port = Integer.parseInt(portStr);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid pairing port");
+        }
+        if (port < 1 || port > 65535) throw new IllegalArgumentException("Pairing port out of range");
+        if (code.length() != 6) throw new IllegalArgumentException("Invalid pairing code");
+        for (int i = 0; i < 6; i++) {
+            char c = code.charAt(i);
+            if (c < '0' || c > '9') throw new IllegalArgumentException("Invalid pairing code");
+        }
+        if (!fp.isEmpty() && !isValidTlsPin(fp)) {
+            throw new IllegalArgumentException("Invalid TLS certificate fingerprint");
+        }
+        return new PairingUri(host, port, code, devId, devName, fp);
+    }
+
+    private static SSLSocketFactory buildPinnedSocketFactory(final byte[] expectedPinBytes) throws Exception {
+        TrustManager[] tms = new TrustManager[]{
+                new X509TrustManager() {
+                    @Override
+                    public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                        throw new CertificateException("client_auth_not_supported");
+                    }
+
+                    @Override
+                    public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                        if (chain == null || chain.length == 0 || chain[0] == null) {
+                            throw new CertificateException("missing_peer_certificate");
+                        }
+                        chain[0].checkValidity();
+                        byte[] digest;
+                        try {
+                            digest = MessageDigest.getInstance("SHA-256").digest(chain[0].getEncoded());
+                        } catch (Exception e) {
+                            throw new CertificateException("cert_hash_failed", e);
+                        }
+                        if (!MessageDigest.isEqual(digest, expectedPinBytes)) {
+                            throw new CertificateException("tls_pin_mismatch");
+                        }
+                    }
+
+                    @Override
+                    public X509Certificate[] getAcceptedIssuers() {
+                        return new X509Certificate[0];
+                    }
+                }
+        };
+        SSLContext ctx = SSLContext.getInstance("TLS");
+        ctx.init(null, tms, RNG);
+        return ctx.getSocketFactory();
+    }
+
+    private static HostnameVerifier buildPinnedHostnameVerifier(final byte[] expectedPinBytes) {
+        return (hostname, session) -> {
+            try {
+                Certificate[] certs = session.getPeerCertificates();
+                if (certs == null || certs.length == 0 || !(certs[0] instanceof X509Certificate)) {
+                    return false;
+                }
+                byte[] digest = MessageDigest.getInstance("SHA-256").digest(certs[0].getEncoded());
+                return MessageDigest.isEqual(digest, expectedPinBytes);
+            } catch (Exception e) {
+                return false;
+            }
+        };
+    }
+
     /** Strictly LAN/loopback client mirroring link_downloader/lan_sync/client.py. */
     public static final class Client {
         private final String host;
         private final int port;
         private final String deviceId;
         private final String deviceName;
+        private final String tlsPinSha256;
+        private final SSLSocketFactory pinnedSocketFactory;
+        private final HostnameVerifier pinnedHostnameVerifier;
         private volatile String sessionKeyHex;
 
         public Client(String host, int port, String deviceId, String deviceName, String sessionKeyHex) {
+            this(host, port, deviceId, deviceName, sessionKeyHex, "");
+        }
+
+        public Client(String host, int port, String deviceId, String deviceName,
+                      String sessionKeyHex, String tlsPinSha256) {
             if (!isLanIp(host)) throw new IllegalArgumentException("Only RFC 1918 LAN or loopback IP allowed");
+            String pin = tlsPinSha256 == null ? "" : tlsPinSha256.trim().toLowerCase(Locale.ROOT);
+            if (!pin.isEmpty() && !isValidTlsPin(pin)) {
+                throw new IllegalArgumentException("Invalid TLS certificate fingerprint (expected 64 hex chars)");
+            }
             this.host = host.trim();
             this.port = port;
             this.deviceId = deviceId;
             this.deviceName = deviceName;
             this.sessionKeyHex = sessionKeyHex == null ? "" : sessionKeyHex;
+            this.tlsPinSha256 = pin;
+            if (!pin.isEmpty()) {
+                try {
+                    byte[] pinBytes = fromHex(pin);
+                    this.pinnedSocketFactory = buildPinnedSocketFactory(pinBytes);
+                    this.pinnedHostnameVerifier = buildPinnedHostnameVerifier(pinBytes);
+                } catch (Exception e) {
+                    throw new IllegalStateException("Failed to initialize pinned TLS context", e);
+                }
+            } else {
+                this.pinnedSocketFactory = null;
+                this.pinnedHostnameVerifier = null;
+            }
         }
 
         public void setSessionKeyHex(String hex) { this.sessionKeyHex = hex == null ? "" : hex; }
         public String getSessionKeyHex() { return sessionKeyHex; }
+        public String getTlsPinSha256() { return tlsPinSha256; }
+        public boolean isTlsEnabled() { return !tlsPinSha256.isEmpty(); }
 
         public HttpResult request(String method, String path, byte[] body, String contentType,
                                   boolean signed, String nonceOverride, String tsOverride,
                                   String metaDigest, String[][] extraHeaders) throws Exception {
             byte[] payload = body == null ? new byte[0] : body;
             String hostPart = host.contains(":") && !host.startsWith("[") ? "[" + host + "]" : host;
-            URL url = new URL("http://" + hostPart + ":" + port + path);
+            String scheme = isTlsEnabled() ? "https" : "http";
+            URL url = new URL(scheme + "://" + hostPart + ":" + port + path);
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            if (isTlsEnabled()) {
+                HttpsURLConnection https = (HttpsURLConnection) conn;
+                https.setSSLSocketFactory(pinnedSocketFactory);
+                https.setHostnameVerifier(pinnedHostnameVerifier);
+            }
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(15000);
             conn.setRequestMethod(method);

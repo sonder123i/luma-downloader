@@ -44,6 +44,9 @@ public class LanSyncChecks {
         String host = args[2];
         int port = Integer.parseInt(args[3]);
         String pairCode = args[4];
+        int tlsPort = Integer.parseInt(args[5]);
+        String tlsCode = args[6];
+        String tlsFp = args[7];
 
         // 1. Shared LAN IP cases
         Matcher mIp = Pattern.compile("\\{\"ip\":\\s*\"([^\"]+)\",\\s*\"allowed\":\\s*(true|false)\\}").matcher(rawFx);
@@ -149,7 +152,50 @@ public class LanSyncChecks {
         eq(200, client.putChunk("tr_jvm_cancel", "tmp.cbz", 0, 100, sha, part1).status, "cancel chunk 1");
         eq(200, client.cancelTransfer("tr_jvm_cancel").status, "cancel transfer");
 
-        System.out.println("PASS LanSyncChecks " + checks + " checks (real Java<->Python X25519 loopback)");
+        // 6. PairingUri parsing + Real HTTPS/TLS certificate fingerprint pinning (v0.7)
+        LanSync.PairingUri pUri = LanSync.parsePairingUri(
+                "luma-lan://pair?v=2&host=192.168.1.20&port=54321&code=654321&id=desk_12345678&name=Luma%20PC&fp=" + tlsFp);
+        eq("192.168.1.20", pUri.host, "uri host");
+        eq(54321, pUri.port, "uri port");
+        eq("654321", pUri.code, "uri code");
+        eq("Luma PC", pUri.deviceName, "uri name");
+        eq(tlsFp, pUri.tlsPinSha256, "uri fp");
+        boolean rejectedBadUri = false;
+        try { LanSync.parsePairingUri("luma-lan://pair?host=8.8.8.8&port=443&code=123456"); }
+        catch (IllegalArgumentException ex) { rejectedBadUri = true; }
+        ok(rejectedBadUri, "parsePairingUri rejects public IP");
+        boolean rejectedBadFp = false;
+        try { LanSync.parsePairingUri("luma-lan://pair?host=127.0.0.1&port=443&code=123456&fp=deadbeef"); }
+        catch (IllegalArgumentException ex) { rejectedBadFp = true; }
+        ok(rejectedBadFp, "parsePairingUri rejects short fp");
+
+        // Wrong fingerprint MUST fail TLS handshake before sending HTTP bytes
+        String badFp = (tlsFp.charAt(0) == '0' ? "1" : "0") + tlsFp.substring(1);
+        LanSync.Client badTlsClient = new LanSync.Client(host, tlsPort, "android_tls_bad", "Bad Pin", "", badFp);
+        boolean rejectedPin = false;
+        try {
+            badTlsClient.request("GET", "/v1/health", new byte[0], null, false, null, null, "", null);
+        } catch (javax.net.ssl.SSLException ex) {
+            rejectedPin = true;
+        }
+        ok(rejectedPin, "Java X509TrustManager rejects mismatched TLS pin");
+
+        // Matching fingerprint succeeds over real HTTPS/TLS with X25519 + handoff + chunk upload
+        LanSync.Client tlsClient = new LanSync.Client(host, tlsPort, "android_tls_ok01", "TLS Android", "", tlsFp);
+        ok(tlsClient.isTlsEnabled(), "tlsClient enabled");
+        LanSync.HttpResult tlsHealth = tlsClient.request("GET", "/v1/health", new byte[0], null, false, null, null, "", null);
+        eq(200, tlsHealth.status, "TLS health 200");
+        ok(tlsHealth.body.contains("\"tls\": true") || tlsHealth.body.contains("\"tls\":true"), "TLS health reports tls=true");
+        LanSync.HttpResult tlsPair = tlsClient.pairSecure(tlsCode);
+        eq(200, tlsPair.status, "TLS X25519 pair: " + tlsPair.body);
+        eq(202, tlsClient.sendHandoffJson(
+                "{\"links\":[\"https://www.bilibili.com/video/BV1xx411c7mD\"],\"mode\":\"video\"}",
+                null, null).status, "TLS handoff accepted");
+        LanSync.HttpResult tlsUp = tlsClient.putChunk("tr_tls_001", "tls_ok.cbz", 0, full.length, sha, full);
+        eq(200, tlsUp.status, "TLS upload completed");
+        ok(tlsUp.body.contains("\"completed\""), "TLS upload status completed: " + tlsUp.body);
+
+        System.out.println("PASS LanSyncChecks " + checks + " checks (real Java<->Python X25519 + pinned TLS loopback)");
     }
 
     private static byte[] hexToBytes(String h) {
@@ -184,9 +230,14 @@ def main() -> int:
         td = Path(tmp)
         recv_dir = td / "recv"
         srv = LanSyncServer(bind_host="127.0.0.1", port=0, receive_dir=recv_dir)
+        tls_recv_dir = td / "tls_recv"
+        tls_srv = LanSyncServer(bind_host="127.0.0.1", port=0, receive_dir=tls_recv_dir, use_tls=True)
         port = srv.start()
+        tls_port = tls_srv.start()
         try:
             code = srv.pairing.generate_code()["code"]
+            tls_code = tls_srv.pairing.generate_code()["code"]
+            tls_fp = tls_srv.tls_fingerprint
             harness_file = td / "LanSyncChecks.java"
             harness_file.write_text(HARNESS, encoding="utf-8")
             out_dir = td / "classes"
@@ -197,7 +248,8 @@ def main() -> int:
             )
             res = subprocess.run(
                 [java, "-Xmx256m", "-cp", str(out_dir), "LanSyncChecks",
-                 str(FIXTURE), py_sig, "127.0.0.1", str(port), code],
+                 str(FIXTURE), py_sig, "127.0.0.1", str(port), code,
+                 str(tls_port), tls_code, tls_fp],
                 check=True, timeout=60, text=True, capture_output=True,
             )
             print(res.stdout.strip())
@@ -210,8 +262,12 @@ def main() -> int:
             assert not (recv_dir / ".luma-lan-tr_jvm_cancel.part").exists(), "cancelled .part leaked"
             cfg_inbox = srv.list_config_inbox()
             assert len(cfg_inbox) == 1 and cfg_inbox[0]["bundle"] == {"name": "PresetA"}, cfg_inbox
-            print("PASS ServerSideAssertions (file SHA-256, scrubbed config, temp cleanup)")
+            tls_saved = tls_recv_dir / "tls_ok.cbz"
+            assert tls_saved.is_file() and tls_saved.read_bytes() == expected, "TLS uploaded file mismatch"
+            assert len(tls_srv.list_handoff_inbox()) == 1, "TLS handoff missing"
+            print("PASS ServerSideAssertions (HTTP+TLS file SHA-256, scrubbed config, temp cleanup)")
         finally:
+            tls_srv.stop()
             srv.stop()
     return 0
 

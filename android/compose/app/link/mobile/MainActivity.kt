@@ -352,8 +352,9 @@ private fun LinkAppShell(
                     SmartLibraryScreen(controller = smartLibVm)
                 }
             } else if (isExpanded && uiState.tab == MainTab.LAN_SYNC) {
+                val lanSyncVm: LanSyncViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
                 Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                    LanSyncScreen(onBack = { viewModel.navigate(MainTab.CREATE) })
+                    LanSyncScreen(vm = lanSyncVm, onBack = { viewModel.navigate(MainTab.CREATE) })
                 }
             } else if (isExpanded) {
                 Row(
@@ -481,7 +482,8 @@ private fun LinkAppShell(
                         }
 
                         MainTab.LAN_SYNC -> {
-                            LanSyncScreen(onBack = { viewModel.navigate(MainTab.CREATE) })
+                            val lanSyncVm: LanSyncViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                            LanSyncScreen(vm = lanSyncVm, onBack = { viewModel.navigate(MainTab.CREATE) })
                         }
 
                         MainTab.TASKS -> {
