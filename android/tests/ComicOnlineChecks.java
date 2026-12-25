@@ -167,6 +167,7 @@ public class ComicOnlineChecks {
         testSameNameConflict(work);
         testImageValidationAndRetry(work);
         testSelectionEpubAndCacheReuse(work);
+        testReceiptWriteFailureReported(work);
 
         System.out.println("PASS ComicOnlineChecks " + checks + " checks");
     }
@@ -293,6 +294,30 @@ public class ComicOnlineChecks {
         check(ft.imageRequests.get() > imgBefore, "tampered cache re-fetched from source");
     }
 
+    static void testReceiptWriteFailureReported(File root) throws Exception {
+        File dir = new File(root, "t-receipt-fail"); deleteTree(dir); dir.mkdirs();
+        File stateDir = new File(dir, "state"); stateDir.mkdirs();
+        File blockingTmp = new File(stateDir, ".comic-receipts.tmp");
+        blockingTmp.mkdirs();
+        Files.write(new File(blockingTmp, "keep").toPath(), new byte[]{1});
+        FakeTransport ft = new FakeTransport();
+        ComicMangaDex src = new ComicMangaDex(ft, 0);
+        ComicPlan.Work book = src.getCatalog(WORK_UUID, null);
+        List<String> keys = Collections.singletonList("lang:zh/" + CH1_UUID);
+        ComicDownloadJob job = new ComicDownloadJob(src, book, keys, "cbz", "chapter", "ltr",
+                new File(dir, "out"), new File(dir, "cache"), stateDir, null);
+        job.run();
+        ComicDownloadJob.Snapshot fin = job.snapshot();
+        check("completed".equals(fin.status), "receipt write failure must not fail published chapter, status=" + fin.status);
+        check(fin.products.size() == 1 && new File(fin.products.get(0)).isFile(), "published product retained");
+        boolean foundWarn = false;
+        for (String f : fin.failures) {
+            if (f.contains("回执写入失败")) foundWarn = true;
+            check(!f.contains(dir.getAbsolutePath()), "receipt failure message sanitized without absolute path");
+        }
+        check(foundWarn, "receipt write failure surfaced in failures");
+    }
+
     private static File cacheDirOf(File dir) { return new File(dir, "cache"); }
 
     static void testForgedIdentityRefused(File root) throws Exception {
@@ -369,8 +394,10 @@ public class ComicOnlineChecks {
                 new File(dir, "out"), new File(dir, "cache"), new File(dir, "state"),
                 s -> {
                     statuses.add(s);
-                    // Once chapter 1 is done and chapter 2 starts fetching images, gate image transport.
-                    if ("downloading".equals(s.status) && s.doneChapterKeys.size() == 1 && s.completedPages >= 3) {
+                    // Gate at chapter 2 manifest accounting (totalPages becomes 5) BEFORE any
+                    // chapter 2 worker is submitted; gating after a page finished raced with
+                    // the 4-thread page pool where pages 2-3 had already passed the gate check.
+                    if ("downloading".equals(s.status) && s.doneChapterKeys.size() == 1 && s.totalPages >= 5) {
                         ft.gateImages = true;
                     }
                 });

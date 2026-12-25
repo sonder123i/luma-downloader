@@ -155,12 +155,15 @@ final class ComicDownloadJob {
     }
 
     public void run() {
-        receipts.addAll(recoverRecords());
+        List<Map<String, String>> recovered = recoverRecords();
+        synchronized (lock) { receipts.addAll(recovered); }
         try {
             emit();
             if (selectedKeys.isEmpty()) {
-                failures.add("未选择任何章节");
-                status = "failed";
+                synchronized (lock) {
+                    failures.add("未选择任何章节");
+                    status = "failed";
+                }
                 return;
             }
             Map<String, ComicPlan.Chapter> byKey = new LinkedHashMap<>();
@@ -173,7 +176,7 @@ final class ComicDownloadJob {
             }
             orderedKeys.addAll(wanted);
 
-            totalPages = 0;
+            synchronized (lock) { totalPages = 0; }
             List<ComicPlan.Chapter> readyChapters = new ArrayList<>();
             List<String> readyKeys = new ArrayList<>();
             Set<String> failedKeys = new HashSet<>();
@@ -185,67 +188,99 @@ final class ComicDownloadJob {
                 if (ch != null) {
                     groupId = ch.groupId;
                     chapterId = ch.chapterId;
-                    currentChapter = ch.title;
                 } else {
                     int slash = key.indexOf('/');
                     if (slash < 0) {
-                        failures.add("章节键无效: " + key);
+                        synchronized (lock) {
+                            failures.add("章节键无效: " + key);
+                        }
                         failedKeys.add(key);
                         continue;
                     }
                     groupId = key.substring(0, slash);
                     chapterId = key.substring(slash + 1);
-                    currentChapter = chapterId;
                 }
-                status = "downloading";
+                final String chapterLabel = ch != null ? ch.title : chapterId;
+                synchronized (lock) {
+                    currentChapter = chapterLabel;
+                    status = "downloading";
+                }
                 emit();
                 try {
                     List<ComicPlan.Page> pages = downloadChapter(groupId, chapterId);
                     ComicPlan.Chapter completeCh = new ComicPlan.Chapter(
                             chapterId, groupId,
-                            ch != null ? ch.title : currentChapter,
+                            chapterLabel,
                             ch != null ? ch.order : readyChapters.size() + 1, pages, 0);
                     readyChapters.add(completeCh);
                     readyKeys.add(completeCh.key());
                     if ("chapter".equals(unitMode)) {
                         packageAndPublish(Collections.singletonList(completeCh), completeCh.key());
-                        doneChapterKeys.add(completeCh.key());
+                        synchronized (lock) { doneChapterKeys.add(completeCh.key()); }
                     }
                 } catch (CancelledException e) {
                     throw e;
                 } catch (Exception e) {
-                    synchronized (lock) { failedPages++; }
                     String code = e instanceof ComicSourceException ? ((ComicSourceException) e).code : "network_failed";
-                    failures.add(key + ": " + code + " - " + safeMsg(e));
+                    synchronized (lock) {
+                        failedPages++;
+                        failures.add(key + ": " + code + " - " + safeMsg(e));
+                    }
                     failedKeys.add(key);
                 }
                 emit();
             }
 
-            if (cancelled || token.isCancelled()) {
-                status = "cancelled";
-            } else if ("selection".equals(unitMode)) {
-                if (failedKeys.isEmpty() && !readyChapters.isEmpty()) {
-                    status = "packaging";
-                    emit();
-                    packageAndPublish(readyChapters, String.join(",", readyKeys));
-                    doneChapterKeys.addAll(readyKeys);
+            synchronized (lock) {
+                if (cancelled || token.isCancelled()) {
+                    status = "cancelled";
+                } else if ("selection".equals(unitMode)) {
+                    if (failedKeys.isEmpty() && !readyChapters.isEmpty()) {
+                        status = "packaging";
+                    }
                 }
-                if (failedKeys.isEmpty() && !readyChapters.isEmpty()) status = "completed";
-                else status = products.isEmpty() ? "failed" : "partial_failed";
-            } else {
-                if (failedKeys.isEmpty() && !readyChapters.isEmpty()) status = "completed";
-                else if (!doneChapterKeys.isEmpty()) status = "partial_failed";
-                else status = "failed";
+            }
+            if (!cancelled && !token.isCancelled() && "selection".equals(unitMode)
+                    && failedKeys.isEmpty() && !readyChapters.isEmpty()) {
+                emit();
+                packageAndPublish(readyChapters, String.join(",", readyKeys));
+                synchronized (lock) { doneChapterKeys.addAll(readyKeys); }
+            }
+            synchronized (lock) {
+                if (cancelled || token.isCancelled()) {
+                    status = "cancelled";
+                } else if ("selection".equals(unitMode)) {
+                    if (failedKeys.isEmpty() && !readyChapters.isEmpty()) status = "completed";
+                    else status = products.isEmpty() ? "failed" : "partial_failed";
+                } else {
+                    if (failedKeys.isEmpty() && !readyChapters.isEmpty()) status = "completed";
+                    else if (!doneChapterKeys.isEmpty()) status = "partial_failed";
+                    else status = "failed";
+                }
             }
         } catch (CancelledException e) {
-            status = "cancelled";
+            synchronized (lock) { status = "cancelled"; }
         } catch (Exception e) {
-            failures.add(safeMsg(e));
-            status = doneChapterKeys.isEmpty() && products.isEmpty() ? "failed" : "partial_failed";
+            synchronized (lock) {
+                failures.add(safeMsg(e));
+                status = doneChapterKeys.isEmpty() && products.isEmpty() ? "failed" : "partial_failed";
+            }
         } finally {
             emit();
-            try { writeReceipts(); } catch (IOException ignored) {}
+            persistReceiptsQuietly();
+        }
+    }
+
+    /** Never throws: receipt persistence failure is recorded as a sanitized failure entry. */
+    private void persistReceiptsQuietly() {
+        try {
+            writeReceipts();
+        } catch (IOException e) {
+            synchronized (lock) {
+                String msg = "回执写入失败（" + e.getClass().getSimpleName() + "），重启后已下载标记可能需核对成品文件";
+                if (!failures.contains(msg)) failures.add(msg);
+            }
+            emit();
         }
     }
 
@@ -428,8 +463,11 @@ final class ComicDownloadJob {
 
     private void packageAndPublish(List<ComicPlan.Chapter> chapters, String chapterKeyForReceipt) throws Exception {
         checkpoint();
-        String prevStatus = status;
-        status = "packaging";
+        String prevStatus;
+        synchronized (lock) {
+            prevStatus = status;
+            status = "packaging";
+        }
         emit();
         String stem = ComicPlan.cleanStem(chapters.size() == 1
                 ? book.title + "_" + chapters.get(0).title
@@ -449,7 +487,7 @@ final class ComicDownloadJob {
         try {
             if ("cbz".equals(format)) ComicArchive.writeCbz(chapters, stage, cancelCheck, progressCb);
             else ComicArchive.writeEpub(chapters, book.title, book.author, book.language, direction, stage, cancelCheck, progressCb);
-            status = "verifying";
+            synchronized (lock) { status = "verifying"; }
             emit();
             if ("cbz".equals(format)) ComicArchive.verifyCbz(stage);
             else ComicArchive.verifyEpub(stage);
@@ -468,9 +506,8 @@ final class ComicDownloadJob {
                 }
             }
             if (published == null) throw new IOException("too many filename conflicts");
-            status = prevStatus.equals("packaging") ? "downloading" : prevStatus;
-            products.add(published.getAbsolutePath());
             String sha = ComicPlan.sha256File(published);
+            List<Map<String, String>> newReceipts = new ArrayList<>();
             for (ComicPlan.Chapter ch : chapters) {
                 Map<String, String> rec = new LinkedHashMap<>();
                 rec.put("chapterKey", ch.key());
@@ -480,9 +517,16 @@ final class ComicDownloadJob {
                 rec.put("fileName", published.getName());
                 rec.put("path", published.getAbsolutePath());
                 rec.put("sha256", sha);
-                receipts.add(rec);
+                newReceipts.add(rec);
             }
-            writeReceipts();
+            synchronized (lock) {
+                status = prevStatus.equals("packaging") ? "downloading" : prevStatus;
+                products.add(published.getAbsolutePath());
+                receipts.addAll(newReceipts);
+            }
+            // Published products already exist on disk: receipt write failure must not
+            // misclassify them as failed chapters; record a sanitized warning instead.
+            persistReceiptsQuietly();
             emit();
             if (listener != null) listener.chapterCompleted(chapterKeyForReceipt, published);
         } catch (Exception e) {
@@ -498,7 +542,11 @@ final class ComicDownloadJob {
         }
     }
 
-    private synchronized void writeReceipts() throws IOException {
+    private void writeReceipts() throws IOException {
+        synchronized (lock) { writeReceiptsLocked(); }
+    }
+
+    private void writeReceiptsLocked() throws IOException {
         if (!stateDir.isDirectory() && !stateDir.mkdirs() && !stateDir.isDirectory()) {
             throw new IOException("cannot create state dir");
         }
@@ -516,12 +564,17 @@ final class ComicDownloadJob {
         }
         sb.append("]}");
         File tmp = new File(stateDir, ".comic-receipts.tmp");
-        Files.write(tmp.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
         try {
-            Files.move(tmp.toPath(), new File(stateDir, "comic-receipts.json").toPath(),
-                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(tmp.toPath(), new File(stateDir, "comic-receipts.json").toPath(), StandardCopyOption.REPLACE_EXISTING);
+            Files.write(tmp.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
+            try {
+                Files.move(tmp.toPath(), new File(stateDir, "comic-receipts.json").toPath(),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp.toPath(), new File(stateDir, "comic-receipts.json").toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException failure) {
+            try { Files.deleteIfExists(tmp.toPath()); } catch (IOException ignored) {}
+            throw failure;
         }
     }
 
