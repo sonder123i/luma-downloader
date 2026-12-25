@@ -2,8 +2,8 @@ package app.link.mobile
 
 import android.Manifest
 import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -16,43 +16,58 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AddLink
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Queue
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,15 +77,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.link.mobile.ui.theme.LinkExpressiveTheme
-import app.link.mobile.AboutSheet
+import app.link.mobile.ui.theme.LumaMotion
+import app.link.mobile.ui.theme.LumaSpace
+import app.link.mobile.ui.theme.LumaTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: LinkViewModel by viewModels()
@@ -185,7 +212,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun LinkAppShell(
     uiState: LinkUiState,
@@ -204,12 +231,22 @@ private fun LinkAppShell(
     val generalController = remember {
         GeneralDownloadController(context)
     }
+    val p = LumaTheme.palette
+    val imeVisible = WindowInsets.isImeVisible
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 840.dp
 
         BackHandler(enabled = showAbout) { showAbout = false }
-        BackHandler(enabled = !isExpanded && (uiState.tab == MainTab.TASKS || uiState.tab == MainTab.COMICS || uiState.tab == MainTab.FILES || uiState.tab == MainTab.SMART_LIBRARY || uiState.tab == MainTab.LAN_SYNC) && !showAbout) {
+        BackHandler(
+            enabled = !isExpanded && (
+                uiState.tab == MainTab.TASKS ||
+                    uiState.tab == MainTab.COMICS ||
+                    uiState.tab == MainTab.FILES ||
+                    uiState.tab == MainTab.SMART_LIBRARY ||
+                    uiState.tab == MainTab.LAN_SYNC
+                ) && !showAbout
+        ) {
             viewModel.navigate(MainTab.CREATE)
         }
 
@@ -217,110 +254,112 @@ private fun LinkAppShell(
             modifier = Modifier
                 .fillMaxSize()
                 .imePadding(),
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = p.bg,
             topBar = {
-                val titleContent: @Composable () -> Unit = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_luma_mark),
-                            contentDescription = null,
-                            tint = androidx.compose.ui.graphics.Color.Unspecified,
-                            modifier = Modifier.size(28.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Luma",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "微光下载器",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                val actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
-                    androidx.compose.material3.TextButton(onClick = { viewModel.navigate(MainTab.SMART_LIBRARY) }) {
-                        Text("资源库", style = MaterialTheme.typography.labelLarge)
-                    }
-                    androidx.compose.material3.TextButton(onClick = { viewModel.navigate(MainTab.LAN_SYNC) }) {
-                        Text("局域网", style = MaterialTheme.typography.labelLarge)
-                    }
-                    androidx.compose.material3.TextButton(onClick = { viewModel.navigate(MainTab.FILES) }) {
-                        Text("文件", style = MaterialTheme.typography.labelLarge)
-                    }
-                    if (isExpanded && comicUiState.enabled) {
-                        androidx.compose.material3.TextButton(onClick = { viewModel.navigate(MainTab.COMICS) }) {
-                            Text("漫画", style = MaterialTheme.typography.labelLarge)
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_luma_mark),
+                                contentDescription = null,
+                                tint = Color.Unspecified,
+                                modifier = Modifier.size(26.dp),
+                            )
+                            Spacer(Modifier.width(LumaSpace.Sm))
+                            Text(
+                                text = "Luma",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.textPrimary,
+                            )
+                            if (isExpanded) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "微光下载器",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = p.textMuted,
+                                )
+                            }
                         }
-                    }
-                    IconButton(onClick = { showAbout = true }) {
-                        Icon(
-                            Icons.Rounded.Info,
-                            contentDescription = "关于、权限与开源许可",
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-                if (isExpanded) {
-                    TopAppBar(
-                        title = titleContent,
-                        actions = actions,
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                        ),
-                    )
-                } else {
-                    CenterAlignedTopAppBar(
-                        title = titleContent,
-                        actions = actions,
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                        ),
-                    )
-                }
+                    },
+                    actions = {
+                        if (isExpanded) {
+                            TextButton(onClick = { viewModel.navigate(MainTab.SMART_LIBRARY) }) {
+                                Text(
+                                    "资源库",
+                                    color = if (uiState.tab == MainTab.SMART_LIBRARY) p.textPrimary else p.textSecondary,
+                                )
+                            }
+                            TextButton(onClick = { viewModel.navigate(MainTab.LAN_SYNC) }) {
+                                Text(
+                                    "局域网",
+                                    color = if (uiState.tab == MainTab.LAN_SYNC) p.textPrimary else p.textSecondary,
+                                )
+                            }
+                            TextButton(onClick = { viewModel.navigate(MainTab.FILES) }) {
+                                Text(
+                                    "文件",
+                                    color = if (uiState.tab == MainTab.FILES) p.textPrimary else p.textSecondary,
+                                )
+                            }
+                            if (comicUiState.enabled) {
+                                TextButton(onClick = { viewModel.navigate(MainTab.COMICS) }) {
+                                    Text(
+                                        "漫画",
+                                        color = if (uiState.tab == MainTab.COMICS) p.textPrimary else p.textSecondary,
+                                    )
+                                }
+                            }
+                        } else {
+                            // Clean icon-only actions on phones (48dp touch targets, zero title clash)
+                            IconButton(
+                                onClick = { viewModel.navigate(MainTab.SMART_LIBRARY) },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.FolderCopy,
+                                    contentDescription = "资源库",
+                                    tint = if (uiState.tab == MainTab.SMART_LIBRARY) p.accent else p.textSecondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.navigate(MainTab.LAN_SYNC) },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Wifi,
+                                    contentDescription = "局域网协作",
+                                    tint = if (uiState.tab == MainTab.LAN_SYNC) p.accent else p.textSecondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { showAbout = true },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Info,
+                                contentDescription = "关于、权限与开源许可",
+                                tint = p.textSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = p.bg,
+                        scrolledContainerColor = p.chromeSurface,
+                    ),
+                )
             },
             bottomBar = {
-                if (!isExpanded) {
-                    NavigationBar {
-                        NavigationBarItem(
-                            selected = uiState.tab == MainTab.CREATE,
-                            onClick = { viewModel.navigate(MainTab.CREATE) },
-                            icon = { Icon(Icons.Rounded.AddLink, contentDescription = null) },
-                            label = { Text("新建下载") },
-                        )
-                        NavigationBarItem(
-                            selected = uiState.tab == MainTab.FILES,
-                            onClick = { viewModel.navigate(MainTab.FILES) },
-                            icon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                            label = { Text("文件") },
-                        )
-                        NavigationBarItem(
-                            selected = uiState.tab == MainTab.COMICS,
-                            onClick = { viewModel.navigate(MainTab.COMICS) },
-                            icon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null) },
-                            label = { Text("漫画") },
-                        )
-                        NavigationBarItem(
-                            selected = uiState.tab == MainTab.TASKS,
-                            onClick = { viewModel.navigate(MainTab.TASKS) },
-                            icon = {
-                                BadgedBox(
-                                    badge = {
-                                        if (uiState.activeQueueBadgeCount > 0) {
-                                            Badge { Text("${uiState.activeQueueBadgeCount}") }
-                                        }
-                                    }
-                                ) {
-                                    Icon(Icons.Rounded.Queue, contentDescription = null)
-                                }
-                            },
-                            label = { Text("下载任务") },
-                        )
-                    }
+                if (!isExpanded && !imeVisible) {
+                    LumaFloatingBottomDock(
+                        currentTab = uiState.tab,
+                        activeBadgeCount = uiState.activeQueueBadgeCount,
+                        onSelect = viewModel::navigate,
+                    )
                 }
             },
         ) { innerPadding ->
@@ -330,14 +369,33 @@ private fun LinkAppShell(
                         .fillMaxSize()
                         .padding(innerPadding),
                 ) {
-                    Column(modifier = Modifier.width(220.dp).fillMaxHeight().padding(12.dp)) {
-                        Text("漫画工作台", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = { viewModel.navigate(MainTab.CREATE) }, modifier = Modifier.fillMaxWidth()) { Text("返回新建下载") }
-                        Spacer(Modifier.height(12.dp))
-                        Text("任务 ${comicUiState.tasks.size} · 成品库 ${comicUiState.library.size}", style = MaterialTheme.typography.bodySmall)
+                    Column(
+                        modifier = Modifier
+                            .width(220.dp)
+                            .fillMaxHeight()
+                            .padding(LumaSpace.Lg),
+                    ) {
+                        Text(
+                            "漫画工作台",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = p.textPrimary,
+                        )
+                        Spacer(Modifier.height(LumaSpace.Md))
+                        OutlinedButton(
+                            onClick = { viewModel.navigate(MainTab.CREATE) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text("返回新建下载")
+                        }
+                        Spacer(Modifier.height(LumaSpace.Md))
+                        Text(
+                            "任务 ${comicUiState.tasks.size} · 成品库 ${comicUiState.library.size}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.textSecondary,
+                        )
                     }
-                    VerticalDivider()
+                    VerticalDivider(thickness = 0.5.dp, color = p.separator)
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         ComicScreen(controller = comicController)
                     }
@@ -384,8 +442,8 @@ private fun LinkAppShell(
                             onCancelBili = viewModel::cancelBiliInspect,
                             onOpenBiliPartPicker = viewModel::openBiliPartPicker,
                             onOpenBiliMultiPicker = viewModel::openBiliMultiPicker,
-                                onConfirmBiliMulti = viewModel::confirmBiliMultiEnqueue,
-                                onCancelBiliBatch = viewModel::cancelBiliBatchEnqueue,
+                            onConfirmBiliMulti = viewModel::confirmBiliMultiEnqueue,
+                            onCancelBiliBatch = viewModel::cancelBiliBatchEnqueue,
                             onOpenBiliQualityPicker = viewModel::openBiliQualityPicker,
                             onLoadBiliStream = viewModel::loadBiliStream,
                             onCancelBiliStream = viewModel::cancelBiliStream,
@@ -398,7 +456,8 @@ private fun LinkAppShell(
                         )
                     }
                     VerticalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        thickness = 0.5.dp,
+                        color = p.separator,
                         modifier = Modifier.fillMaxHeight(),
                     )
                     Box(
@@ -430,6 +489,10 @@ private fun LinkAppShell(
             } else {
                 AnimatedContent(
                     targetState = uiState.tab,
+                    transitionSpec = {
+                        fadeIn(tween(LumaMotion.TabMs, easing = LumaMotion.EaseOut)) togetherWith
+                            fadeOut(tween(110, easing = LumaMotion.EaseIn))
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
@@ -455,7 +518,7 @@ private fun LinkAppShell(
                                 onOpenBiliPartPicker = viewModel::openBiliPartPicker,
                                 onOpenBiliMultiPicker = viewModel::openBiliMultiPicker,
                                 onConfirmBiliMulti = viewModel::confirmBiliMultiEnqueue,
-                                    onCancelBiliBatch = viewModel::cancelBiliBatchEnqueue,
+                                onCancelBiliBatch = viewModel::cancelBiliBatchEnqueue,
                                 onOpenBiliQualityPicker = viewModel::openBiliQualityPicker,
                                 onLoadBiliStream = viewModel::loadBiliStream,
                                 onCancelBiliStream = viewModel::cancelBiliStream,
@@ -558,5 +621,164 @@ private fun LinkAppShell(
         if (showAbout) {
             AboutSheet(onDismiss = { showAbout = false })
         }
+    }
+}
+
+/**
+ * Restrained floating capsule bottom dock inspired by Apple tab bars,
+ * retaining native Android ripple, 48dp+ touch targets and TalkBack semantics.
+ */
+@Composable
+private fun LumaFloatingBottomDock(
+    currentTab: MainTab,
+    activeBadgeCount: Int,
+    onSelect: (MainTab) -> Unit,
+) {
+    val p = LumaTheme.palette
+    val compact = LocalConfiguration.current.screenHeightDp < 520
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = LumaSpace.Lg, vertical = if (compact) 6.dp else 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth(),
+            shape = CircleShape,
+            color = p.chromeSurface,
+            border = BorderStroke(0.5.dp, p.chromeBorder),
+            shadowElevation = if (p.isDark) 6.dp else 10.dp,
+            tonalElevation = 0.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = if (compact) 4.dp else 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LumaDockItem(
+                    label = "下载",
+                    icon = Icons.Rounded.AddLink,
+                    selected = currentTab == MainTab.CREATE,
+                    badgeCount = 0,
+                    onClick = { onSelect(MainTab.CREATE) },
+                    itemHeight = if (compact) 44.dp else 50.dp,
+                    modifier = Modifier.weight(1f),
+                )
+                LumaDockItem(
+                    label = "文件",
+                    icon = Icons.Rounded.Download,
+                    selected = currentTab == MainTab.FILES,
+                    badgeCount = 0,
+                    onClick = { onSelect(MainTab.FILES) },
+                    itemHeight = if (compact) 44.dp else 50.dp,
+                    modifier = Modifier.weight(1f),
+                )
+                LumaDockItem(
+                    label = "漫画",
+                    icon = Icons.AutoMirrored.Rounded.MenuBook,
+                    selected = currentTab == MainTab.COMICS,
+                    badgeCount = 0,
+                    onClick = { onSelect(MainTab.COMICS) },
+                    itemHeight = if (compact) 44.dp else 50.dp,
+                    modifier = Modifier.weight(1f),
+                )
+                LumaDockItem(
+                    label = "任务",
+                    icon = Icons.Rounded.Queue,
+                    selected = currentTab == MainTab.TASKS,
+                    badgeCount = activeBadgeCount,
+                    onClick = { onSelect(MainTab.TASKS) },
+                    itemHeight = if (compact) 44.dp else 50.dp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LumaDockItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    badgeCount: Int,
+    onClick: () -> Unit,
+    itemHeight: Dp = 50.dp,
+    modifier: Modifier = Modifier,
+) {
+    val p = LumaTheme.palette
+    val pillColor by animateColorAsState(
+        targetValue = if (selected) p.activePill else Color.Transparent,
+        animationSpec = tween(LumaMotion.StateMs, easing = LumaMotion.EaseOut),
+        label = "dockPill",
+    )
+    val tint by animateColorAsState(
+        targetValue = if (selected) p.textPrimary else p.textMuted,
+        animationSpec = tween(LumaMotion.StateMs, easing = LumaMotion.EaseOut),
+        label = "dockTint",
+    )
+    val interaction = remember { MutableInteractionSource() }
+
+    Column(
+        modifier = modifier
+            .height(itemHeight)
+            .clip(CircleShape)
+            .background(pillColor)
+            .semantics {
+                this.selected = selected
+                if (badgeCount > 0) contentDescription = "$label，$badgeCount 个进行中"
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(bounded = true, color = p.textPrimary),
+                role = Role.Tab,
+                onClick = onClick,
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(contentAlignment = Alignment.TopEnd) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp),
+            )
+            if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 8.dp, y = (-4).dp)
+                        .height(15.dp)
+                        .clip(CircleShape)
+                        .background(p.accent)
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (badgeCount > 99) "99+" else "$badgeCount",
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum",
+                            lineHeight = 11.sp,
+                        ),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = tint,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }

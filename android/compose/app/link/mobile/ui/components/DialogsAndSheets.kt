@@ -1,49 +1,56 @@
 package app.link.mobile
 
 import android.text.format.Formatter
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.link.mobile.BatchConfirmModal
-import app.link.mobile.BiliPickerModal
-import app.link.mobile.DirectBatch
-import app.link.mobile.DocProposal
+import app.link.mobile.ui.theme.LumaTheme
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -76,31 +83,44 @@ internal fun LinkDialogsAndSheets(
     onConfirmBiliMulti: (rowKey: Int) -> Unit,
 ) {
     val context = LocalContext.current
+    val p = LumaTheme.palette
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = p.surface,
+        unfocusedContainerColor = p.surface,
+        disabledContainerColor = p.surface.copy(alpha = 0.6f),
+        focusedBorderColor = p.accent,
+        unfocusedBorderColor = p.separator,
+        disabledBorderColor = p.separator,
+        focusedTextColor = p.textPrimary,
+        unfocusedTextColor = p.textPrimary,
+        disabledTextColor = p.textMuted,
+        focusedLabelColor = p.accent,
+        unfocusedLabelColor = p.textSecondary,
+        cursorColor = p.accent,
+    )
 
     when (batchModal) {
         is BatchConfirmModal.Empty -> {
-            AlertDialog(
+            LumaAlertDialog(
                 onDismissRequest = { onDismissBatchModal(false) },
-                title = { Text("没有可新增的文件") },
-                text = { Text("${batchModal.summary}\n\n不会改变任务。") },
+                title = "没有可新增的文件",
+                text = "${batchModal.summary}\n\n不会改变任务。",
                 confirmButton = {
-                    TextButton(onClick = { onDismissBatchModal(false) }) { Text("关闭") }
+                    LumaDialogAction(text = "关闭", onClick = { onDismissBatchModal(false) }, emphasized = true)
                 },
             )
         }
 
         is BatchConfirmModal.Confirm -> {
-            AlertDialog(
+            LumaAlertDialog(
                 onDismissRequest = { onDismissBatchModal(true) },
-                title = { Text("加入下载队列？") },
-                text = {
-                    Text("${batchModal.summary}\n${batchModal.settings}\n\n确认后只新增有效且不重复的项。")
-                },
+                title = "加入下载队列？",
+                text = "${batchModal.summary}\n${batchModal.settings}\n\n确认后只新增有效且不重复的项。",
                 dismissButton = {
-                    TextButton(onClick = { onDismissBatchModal(true) }) { Text("取消") }
+                    LumaDialogAction(text = "取消", onClick = { onDismissBatchModal(true) })
                 },
                 confirmButton = {
-                    TextButton(onClick = { onConfirmBatchQueue(batchModal.added) }) { Text("加入队列") }
+                    LumaDialogAction(text = "加入队列", onClick = { onConfirmBatchQueue(batchModal.added) }, emphasized = true)
                 },
             )
         }
@@ -117,86 +137,98 @@ internal fun LinkDialogsAndSheets(
             }
             append("\n共 ").append(docModal.size).append(" 个文件，网盘读取可能使用流量。暂停后需从头读取。")
         }
-        AlertDialog(
+        LumaAlertDialog(
             onDismissRequest = onDismissDocModal,
-            title = { Text("保存到 Download / Link") },
-            text = { Text(listText) },
+            title = "保存到 Download / Link",
+            text = listText,
             dismissButton = {
-                TextButton(onClick = onDismissDocModal) { Text("取消") }
+                LumaDialogAction(text = "取消", onClick = onDismissDocModal)
             },
             confirmButton = {
-                TextButton(onClick = { onConfirmDocModal(docModal) }) { Text("保存") }
+                LumaDialogAction(text = "保存", onClick = { onConfirmDocModal(docModal) }, emphasized = true)
             },
         )
     }
 
     if (discardTarget != null) {
-        AlertDialog(
+        LumaAlertDialog(
             onDismissRequest = { onConfirmDiscard(false) },
-            title = { Text("移除未完成任务？") },
-            text = { Text("${discardTarget.second}\n将清除此任务的临时文件和断点。原文件不受影响。") },
+            title = "移除未完成任务？",
+            text = "${discardTarget.second}\n将清除此任务的临时文件和断点。原文件不受影响。",
             dismissButton = {
-                TextButton(onClick = { onConfirmDiscard(false) }) { Text("取消") }
+                LumaDialogAction(text = "取消", onClick = { onConfirmDiscard(false) })
             },
             confirmButton = {
-                TextButton(onClick = { onConfirmDiscard(true) }) { Text("移除") }
+                LumaDialogAction(text = "移除", onClick = { onConfirmDiscard(true) }, destructive = true)
             },
         )
     }
 
     if (forgetTarget != null) {
-        AlertDialog(
+        LumaAlertDialog(
             onDismissRequest = { onConfirmForget(false) },
-            title = { Text("移除下载记录？") },
-            text = { Text("已保存的文件会保留在 Download / Link。") },
+            title = "移除下载记录？",
+            text = "已保存的文件会保留在 Download / Link。",
             dismissButton = {
-                TextButton(onClick = { onConfirmForget(false) }) { Text("取消") }
+                LumaDialogAction(text = "取消", onClick = { onConfirmForget(false) })
             },
             confirmButton = {
-                TextButton(onClick = { onConfirmForget(true) }) { Text("移除记录") }
+                LumaDialogAction(text = "移除记录", onClick = { onConfirmForget(true) }, destructive = true)
             },
         )
     }
 
     if (showRemoveIdleConfirm) {
-        AlertDialog(
+        LumaAlertDialog(
             onDismissRequest = { onConfirmRemoveIdle(false) },
-            title = { Text("移除排队中与已暂停任务？") },
-            text = { Text("只清除未开始或已暂停的任务及其临时文件。已完成的文件、传输中的任务和旧版系统下载不受影响。") },
+            title = "移除排队中与已暂停任务？",
+            text = "只清除未开始或已暂停的任务及其临时文件。已完成的文件、传输中的任务和旧版系统下载不受影响。",
             dismissButton = {
-                TextButton(onClick = { onConfirmRemoveIdle(false) }) { Text("取消") }
+                LumaDialogAction(text = "取消", onClick = { onConfirmRemoveIdle(false) })
             },
             confirmButton = {
-                TextButton(onClick = { onConfirmRemoveIdle(true) }) { Text("移除") }
+                LumaDialogAction(text = "移除", onClick = { onConfirmRemoveIdle(true) }, destructive = true)
             },
         )
     }
 
     biliMultiConfirm?.let { dlg ->
-        AlertDialog(
+        LumaAlertDialog(
             onDismissRequest = { onConfirmBiliMultiDialog(false) },
-            title = { Text("加入 ${dlg.labels.size} 集到下载队列？") },
-            text = {
-                Text(
-                    "将下载：${dlg.labels.joinToString("、")}\n" +
-                        "目标画质：${dlg.qualityLabel}\n\n" +
-                        "每个分集作为独立任务排队下载；已在队列或已完成的会自动跳过。点取消不会发起解析或下载。",
-                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                )
-            },
+            title = "加入 ${dlg.labels.size} 集到下载队列？",
+            text = "将下载：${dlg.labels.joinToString("、")}\n" +
+                "目标画质：${dlg.qualityLabel}\n\n" +
+                "每个分集作为独立任务排队下载；已在队列或已完成的会自动跳过。点取消不会发起解析或下载。",
+            scrollableText = true,
             dismissButton = {
-                TextButton(onClick = { onConfirmBiliMultiDialog(false) }) { Text("取消") }
+                LumaDialogAction(text = "取消", onClick = { onConfirmBiliMultiDialog(false) })
             },
             confirmButton = {
-                Button(onClick = { onConfirmBiliMultiDialog(true) }) { Text("确认下载") }
+                Button(
+                    onClick = { onConfirmBiliMultiDialog(true) },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("确认下载", maxLines = 1, softWrap = false)
+                }
             },
         )
     }
 
     if (biliPickerModal != null) {
+        val pickerSheetState = rememberBottomSheetState(
+            SheetValue.Hidden,
+            setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
         ModalBottomSheet(
             onDismissRequest = onDismissBiliPicker,
-            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = pickerSheetState,
+            containerColor = p.bg,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         ) {
             Column(
                 modifier = Modifier
@@ -218,12 +250,14 @@ internal fun LinkDialogsAndSheets(
                         val selected = curCard?.checkedPartCids ?: emptySet()
                         val sum = BiliMultiSelect.summary(selected, allCids, visCids)
 
-                        Text("多选分集", style = MaterialTheme.typography.titleLarge)
+                        Text("多选分集", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
                         OutlinedTextField(
                             value = biliPickerModal.query,
                             onValueChange = { onBiliMultiQuery(biliPickerModal.rowKey, it) },
-                            placeholder = { Text("筛选预览（如 8、完结）—不改勾选") },
+                            placeholder = { Text("筛选预览（如 8、完结）—不改勾选", color = p.textMuted) },
                             singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = fieldColors,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row(
@@ -234,17 +268,20 @@ internal fun LinkDialogsAndSheets(
                             OutlinedTextField(
                                 value = biliPickerModal.rangeInput,
                                 onValueChange = { onBiliMultiRangeInput(biliPickerModal.rowKey, it) },
-                                placeholder = { Text("范围勾选 如 1-3,8") },
+                                placeholder = { Text("范围勾选 如 1-3,8", color = p.textMuted) },
                                 singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = fieldColors,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(
+                            LumaDialogAction(
+                                text = "加入勾选",
                                 onClick = { onBiliMultiApplyRange(biliPickerModal.rowKey) },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                            ) { Text("加入勾选") }
+                                emphasized = true,
+                            )
                         }
                         biliPickerModal.rangeHint?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = p.accent)
                         }
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
@@ -252,12 +289,12 @@ internal fun LinkDialogsAndSheets(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             val tq = curCard?.multiTargetQuality ?: 0
-                            Text("批量画质:", style = MaterialTheme.typography.bodySmall)
+                            Text("批量画质:", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
                             listOf(0 to "自动", 80 to "1080P", 64 to "720P", 32 to "480P").forEach { (q, label) ->
-                                FilterChip(
+                                LumaPickerChip(
                                     selected = tq == q,
+                                    label = label,
                                     onClick = { onBiliMultiTargetQuality(biliPickerModal.rowKey, q) },
-                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                                 )
                             }
                         }
@@ -266,15 +303,20 @@ internal fun LinkDialogsAndSheets(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(0.dp),
                         ) {
-                            TextButton(onClick = { onBiliMultiToggleVisible(biliPickerModal.rowKey, visCids, true) }) {
-                                Text("勾选当前可见 ${visCids.size} 集")
-                            }
-                            TextButton(onClick = { onBiliMultiToggleVisible(biliPickerModal.rowKey, visCids, false) }) {
-                                Text("取消可见")
-                            }
-                            TextButton(onClick = { onBiliMultiToggleVisible(biliPickerModal.rowKey, allCids, false) }) {
-                                Text("清空全部")
-                            }
+                            LumaDialogAction(
+                                text = "勾选当前可见 ${visCids.size} 集",
+                                onClick = { onBiliMultiToggleVisible(biliPickerModal.rowKey, visCids, true) },
+                                emphasized = true,
+                            )
+                            LumaDialogAction(
+                                text = "取消可见",
+                                onClick = { onBiliMultiToggleVisible(biliPickerModal.rowKey, visCids, false) },
+                            )
+                            LumaDialogAction(
+                                text = "清空全部",
+                                onClick = { onBiliMultiToggleVisible(biliPickerModal.rowKey, allCids, false) },
+                                destructive = true,
+                            )
                         }
                         LazyColumn(
                             modifier = Modifier.weight(1f),
@@ -284,8 +326,8 @@ internal fun LinkDialogsAndSheets(
                                 val part = biliPickerModal.video.parts[partIdx]
                                 val checked = part.cid in selected
                                 Surface(
-                                    color = if (checked) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    color = if (checked) p.accentSoft else p.surface,
+                                    border = BorderStroke(0.5.dp, if (checked) p.accent.copy(alpha = 0.45f) else p.separator),
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -304,39 +346,73 @@ internal fun LinkDialogsAndSheets(
                                         Checkbox(
                                             checked = checked,
                                             onCheckedChange = null,
+                                            colors = CheckboxDefaults.colors(
+                                                checkedColor = MaterialTheme.colorScheme.primary,
+                                                checkmarkColor = MaterialTheme.colorScheme.onPrimary,
+                                                uncheckedColor = p.textMuted,
+                                            ),
                                         )
                                         Spacer(Modifier.width(8.dp))
-                                        Text(part.toString(), style = MaterialTheme.typography.bodyLarge)
+                                        Text(
+                                            part.toString(),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = p.textPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }
                             if (indices.isEmpty()) {
-                                item { Text("没有符合筛选的分集。已勾选的分集仍会保留。") }
+                                item {
+                                    Text(
+                                        "没有符合筛选的分集。已勾选的分集仍会保留。",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = p.textMuted,
+                                    )
+                                }
                             }
                         }
-                        Text(sum.label(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            sum.label(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.accent,
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TextButton(
+                            LumaDialogAction(
+                                text = "取消",
                                 onClick = onDismissBiliPicker,
-                                modifier = Modifier.weight(1f),
-                            ) { Text("取消") }
+                            )
                             Button(
                                 onClick = { onConfirmBiliMulti(biliPickerModal.rowKey) },
                                 enabled = sum.selectedCount > 0,
-                                modifier = Modifier.weight(2f).defaultMinSize(minHeight = 48.dp),
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text(if (sum.hiddenSelectedCount > 0)
-                                    "下载全部已选 ${sum.selectedCount} 集（含隐藏 ${sum.hiddenSelectedCount} 集）"
-                                    else "下载已选 ${sum.selectedCount} 集")
+                                Text(
+                                    if (sum.hiddenSelectedCount > 0)
+                                        "下载全部已选 ${sum.selectedCount} 集（含隐藏 ${sum.hiddenSelectedCount} 集）"
+                                    else "下载已选 ${sum.selectedCount} 集",
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                )
                             }
                         }
                     }
 
                     is BiliPickerModal.Parts -> {
-                        Text("选择分集", style = MaterialTheme.typography.titleLarge)
+                        Text("选择分集", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
                         LazyColumn(
                             modifier = Modifier.heightIn(max = 360.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -353,7 +429,7 @@ internal fun LinkDialogsAndSheets(
                     }
 
                     is BiliPickerModal.Qualities -> {
-                        Text("选择画质", style = MaterialTheme.typography.titleLarge)
+                        Text("选择画质", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
                         val entries = biliPickerModal.stream.choices.entries.toList()
                         LazyColumn(
                             modifier = Modifier.heightIn(max = 320.dp),
@@ -383,15 +459,110 @@ internal fun LinkDialogsAndSheets(
 }
 
 @Composable
+private fun LumaAlertDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    text: String,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    scrollableText: Boolean = false,
+) {
+    val p = LumaTheme.palette
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        containerColor = p.surface,
+        titleContentColor = p.textPrimary,
+        textContentColor = p.textSecondary,
+        shape = RoundedCornerShape(20.dp),
+        tonalElevation = 0.dp,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = p.textPrimary,
+            )
+        },
+        text = {
+            if (scrollableText) {
+                Text(text, modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()))
+            } else {
+                Text(text)
+            }
+        },
+        confirmButton = confirmButton,
+        dismissButton = dismissButton,
+    )
+}
+
+@Composable
+private fun LumaDialogAction(
+    text: String,
+    onClick: () -> Unit,
+    emphasized: Boolean = false,
+    destructive: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val p = LumaTheme.palette
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.defaultMinSize(minHeight = 48.dp),
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = when {
+                destructive -> p.danger
+                emphasized -> p.accent
+                else -> p.textSecondary
+            },
+        ),
+    ) {
+        Text(
+            text = text,
+            maxLines = 1,
+            softWrap = false,
+            fontWeight = if (emphasized || destructive) FontWeight.SemiBold else FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun LumaPickerChip(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+) {
+    val p = LumaTheme.palette
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) p.activePill else p.surface,
+        border = BorderStroke(0.5.dp, if (selected) p.accent.copy(alpha = 0.55f) else p.separator),
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) p.textPrimary else p.textSecondary,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
 private fun PickerChoiceRow(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val p = LumaTheme.palette
     Surface(
         onClick = onClick,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (selected) p.activePill else p.surface,
+        border = BorderStroke(0.5.dp, if (selected) p.accent.copy(alpha = 0.5f) else p.separator),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -404,15 +575,14 @@ private fun PickerChoiceRow(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                else MaterialTheme.colorScheme.onSurface,
+                color = p.textPrimary,
                 modifier = Modifier.weight(1f),
             )
             if (selected) {
                 Icon(
                     Icons.Rounded.Check,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = p.accent,
                 )
             }
         }

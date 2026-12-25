@@ -1,10 +1,7 @@
-# 当前 Luma Downloader · 微光下载器（2026-12-25）
+# 当前 Luma Downloader · 微光下载器（2026-12-26）
 
-- **产物与工作树安全**：`dist/` 未覆盖/未重签（zip `eee96a85…`、exe `9d143501…`、release APK `4165bb16…` 未变）；远端基线 `a609d01`（含 M01–M07/E01–E08/S01–S08/R01/v0.3–v0.7 扩展 Host 与局域网 X25519+TLS 指纹钉扎）。
-- **V4 前端大升级 · 原型已锁定**：`Luma-V4.html`（黄金档柔和字符波纹 + 四套冷暖基底 + 光学切面 + 28 天热力图 + 4 个新模块视图；V1/V2/V3 保留，源码在 `.tmp/luma-glass-v4/`）。
-- **V4 正式 Windows QML 落地（批次 1–3，当前未提交）**：
-  - **P0/P1 交互修复**：`TransferRow.qml` 清理未完成任务改为二次确认（4s 复位）；`SettingsOverlay.qml` 云盘备份页常显未启用限制 + Tab/Shift+Tab 焦点约束；`desktop_parity.py` `reopenOnboarding` 改发 `stateChanged`。
-  - **光学底座与首页接线**：`StageTokens.qml` 新增四套基底（`obsidian`/`warm`/`crystal`/`alabaster`）+ 5 阶 tonal 层级 + `specularLip`/`keycap`/`glow` 令牌；新增 `cover_palette.py`（`QImage` 72×48 3 色提取+缓存）、`GlyphRippleBackdrop.qml`（黄金档、`0fps` 休眠、仅 `Main.qml` 首页空态开启）、`PixelHeatmap.qml`；`SettingsOverlay.qml` 常规页接入基底/波纹/光晕强度控制。
-- **验证通过**：6/6 QML 离屏编译 `QML_READY`（`StageTokens`/`SettingsOverlay`/`TransferRow`/`GlyphRippleBackdrop`/`PixelHeatmap`/`Main`）；`cover_palette` 通过；`workspace_audit.ps1` 0 issues（185 文档）。
-- **未验证（待后续）**：真实 GPU/桌面观感、将 `PixelHeatmap.qml` 接入 `ComicWorkspace`/`SmartWorkspace`、V4 离屏截图回归；Android `compileDebugKotlin`/`lintDebug`、真机 Wi-Fi/SAF/123 联测、R01 公网抽测、Inno Setup 6、正式签名与 `dist/` 覆盖。
-- **下一步**：① 可先 `git commit/push` 当前 V4 QML 批次；② 继续把 `PixelHeatmap.qml` 与 `cover_palette` 接进工作区页面并做离屏截图核验。
+- **产物与工作树安全**：`dist/` 未覆盖/未重签；未改桌面端 QML、局域网 Python 后端与 `android/src/*.java`；未提交。
+- **Android 任务包 B 回归修复（真机 L07 复验通过）**：`MainActivity.kt` 悬浮胶囊改为 `widthIn(max=420.dp).fillMaxWidth()` 居中限宽，紧凑高度收紧内边距/项高；`GeminiWorkspace.kt` 快捷胶囊在 `fontScale >= 1.2` 时自适应 `FlowRow`（1.0 保持三等分），紧凑高度收紧输入胶囊；`ComicScreen.kt`「选话」页改为整页 `LazyColumn`（状态卡/操作区/章节/输出汇总均入列表），竖屏保留底部固定主按钮，紧凑横屏主按钮随列表滚动可达。
+- **真机验证**：`assembleDebug` BUILD SUCCESSFUL（0 error、Kotlin 0 警告）；realme RMX2176 安装最新 debug APK；常规字体竖屏首页/漫画页无退化；系统滑块「超大」`font_scale=1.6`（高于 1.35 目标）下「123 云盘」完整显示、漫画页所有内容可滚无裁切；横屏（2400x1080，h307dp）胶囊居中 ≤420dp，漫画页可滚至底部汇总与按钮。
+- **证据与收尾**：截图存 `.tmp/android-pkg-c/`；`workspace_audit.ps1` 0 issues；设备已恢复 `font_scale=1.0`、`accelerometer_rotation=1`、`ROTATION_0`、USER_ROTATION_FREE；无残留 Java/Python 子进程。
+- **未验证（待后续）**：TalkBack、>4 GiB、123 云盘人工目检、`PanBrowserSheet` 真机人工目检（SecureOn 防截屏）、桌面 QML 视觉预览目检、URI 配对路径单独回归。

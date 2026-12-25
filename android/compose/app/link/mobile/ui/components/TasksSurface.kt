@@ -1,8 +1,12 @@
 package app.link.mobile
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,32 +36,41 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.link.mobile.LegacyTaskItem
 import app.link.mobile.LinkUiState
 import app.link.mobile.TaskSnapshot
-import app.link.mobile.ui.theme.LinkSuccessGreenDark
-import app.link.mobile.ui.theme.LinkSuccessGreenLight
+import app.link.mobile.ui.components.LumaEmptyState
+import app.link.mobile.ui.components.LumaInsetGroup
+import app.link.mobile.ui.components.LumaStatusPill
+import app.link.mobile.ui.theme.LumaMotion
+import app.link.mobile.ui.theme.LumaSpace
+import app.link.mobile.ui.theme.LumaTheme
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TasksSurface(
     uiState: LinkUiState,
@@ -79,6 +92,7 @@ internal fun TasksSurface(
     onGoToCreate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val p = LumaTheme.palette
     val filterNames = listOf("全部", "未完成", "已完成")
 
     Box(
@@ -89,69 +103,69 @@ internal fun TasksSurface(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 760.dp)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = LumaSpace.Lg),
         ) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "共 ${uiState.totalCount} 项     未完成 ${uiState.totalCount - uiState.finishedCount}     已完成 ${uiState.finishedCount}",
-                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(10.dp))
-
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                filterNames.forEachIndexed { index, title ->
-                    SegmentedButton(
-                        selected = uiState.taskFilter == index,
-                        onClick = { onSelectFilter(index) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = filterNames.size),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text(title)
-                    }
-                }
+            Spacer(Modifier.height(LumaSpace.Sm))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "任务队列",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = p.textPrimary,
+                )
+                Text(
+                    text = "${uiState.totalCount} 项 · 已完成 ${uiState.finishedCount}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = p.textSecondary,
+                )
             }
+            Spacer(Modifier.height(LumaSpace.Md))
+
+            LumaSegmentedFilter(
+                items = filterNames,
+                selectedIndex = uiState.taskFilter,
+                onSelect = onSelectFilter,
+            )
 
             val showQueueBar = (uiState.runningCount + uiState.queuedCount + uiState.pausedCount) > 0
             val showBulkRestore = uiState.restorableSealedCount > 1
             if (showQueueBar || showBulkRestore) {
-                Spacer(Modifier.height(10.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                Spacer(Modifier.height(LumaSpace.Md))
+                LumaInsetGroup(cornerRadius = 16.dp, containerColor = p.surface) {
                     Column(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
                     ) {
                         if (showQueueBar) {
                             Text(
-                                text = "队列 · 传输中 ${uiState.runningCount}   排队 ${uiState.queuedCount}   已暂停 ${uiState.pausedCount}",
+                                text = "传输中 ${uiState.runningCount} · 排队 ${uiState.queuedCount} · 已暂停 ${uiState.pausedCount}",
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = p.textPrimary,
                             )
                             FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 if (uiState.runningCount + uiState.queuedCount > 0) {
-                                    FilledTonalButton(
+                                    TextButton(
                                         onClick = onPauseAll,
-                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                    ) { Text("全部暂停") }
+                                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                    ) { Text("全部暂停", color = p.textPrimary) }
                                 }
                                 if (uiState.pausedCount > 0) {
-                                    FilledTonalButton(
+                                    TextButton(
                                         onClick = onResumeAll,
-                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                    ) { Text("全部继续") }
+                                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                    ) { Text("全部继续", color = p.accent) }
                                 }
                                 if (uiState.queuedCount > 0 || uiState.pausedCount > 0) {
-                                    OutlinedButton(
+                                    TextButton(
                                         onClick = onRemoveIdle,
-                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                    ) { Text("移除空闲任务") }
+                                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                    ) { Text("移除空闲任务", color = p.textSecondary) }
                                 }
                             }
                         }
@@ -159,13 +173,14 @@ internal fun TasksSurface(
                             Button(
                                 onClick = { if (!uiState.bulkRestoring) onRestoreAllSealed() },
                                 enabled = !uiState.bulkRestoring,
+                                shape = CircleShape,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp),
+                                    .defaultMinSize(minHeight = 46.dp),
                             ) {
                                 Text(
                                     if (uiState.bulkRestoring) "正在解密恢复…"
-                                    else "全部恢复已加密链接（${uiState.restorableSealedCount} 项）"
+                                    else "恢复已加密链接（${uiState.restorableSealedCount} 项）"
                                 )
                             }
                         }
@@ -173,7 +188,7 @@ internal fun TasksSurface(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(LumaSpace.Md))
 
             if (uiState.taskCards.isEmpty() && uiState.legacyCards.isEmpty() && !uiState.legacyError) {
                 Box(
@@ -182,38 +197,17 @@ internal fun TasksSurface(
                         .fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = CircleShape,
-                            modifier = Modifier.size(56.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (uiState.totalCount == 0) Icons.Rounded.AutoAwesomeMotion else Icons.Rounded.DoneAll,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(28.dp),
-                                )
-                            }
-                        }
-                        Text(
-                            text = if (uiState.totalCount == 0) "还没有下载任务" else "当前分类暂无任务",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (showGoToCreate && uiState.totalCount == 0) {
-                            FilledTonalButton(
-                                onClick = onGoToCreate,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                            ) {
-                                Text("去新建下载")
-                            }
-                        }
-                    }
+                    LumaEmptyState(
+                        icon = if (uiState.totalCount == 0) Icons.Rounded.AutoAwesomeMotion else Icons.Rounded.DoneAll,
+                        title = if (uiState.totalCount == 0) "还没有下载任务" else "当前分类暂无任务",
+                        message = if (uiState.totalCount == 0) {
+                            "粘贴视频、网盘或文件直链后，任务会出现在这里。"
+                        } else {
+                            "切换上方分类即可查看其他任务。"
+                        },
+                        actionLabel = if (showGoToCreate && uiState.totalCount == 0) "去新建下载" else null,
+                        onAction = if (showGoToCreate && uiState.totalCount == 0) onGoToCreate else null,
+                    )
                 }
             } else {
                 LazyColumn(
@@ -226,14 +220,14 @@ internal fun TasksSurface(
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(
                         items = uiState.taskCards,
                         key = { it.id },
                     ) { card ->
-                        ExpressiveTaskCard(
+                        LumaTaskCard(
                             card = card,
                             onPause = { onPauseTask(card.id) },
                             onResume = { onResumeTask(card.id) },
@@ -261,8 +255,8 @@ internal fun TasksSurface(
                             Text(
                                 text = "暂时无法读取系统下载任务。",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 8.dp),
+                                color = p.textSecondary,
+                                modifier = Modifier.padding(vertical = LumaSpace.Sm),
                             )
                         }
                     }
@@ -271,11 +265,13 @@ internal fun TasksSurface(
                         item(key = "load_more") {
                             OutlinedButton(
                                 onClick = onLoadMore,
+                                shape = CircleShape,
+                                border = BorderStroke(0.5.dp, p.separator),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("显示更多 · 还有 ${uiState.shownCount - uiState.taskLimit} 项")
+                                Text("显示更多 · 还有 ${uiState.shownCount - uiState.taskLimit} 项", color = p.textPrimary)
                             }
                         }
                     }
@@ -285,9 +281,69 @@ internal fun TasksSurface(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ExpressiveTaskCard(
+private fun LumaSegmentedFilter(
+    items: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val p = LumaTheme.palette
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CircleShape,
+        color = p.surface,
+        border = BorderStroke(0.5.dp, p.separator),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            items.forEachIndexed { index, title ->
+                val isSelected = selectedIndex == index
+                val bg by animateColorAsState(
+                    targetValue = if (isSelected) p.activePill else Color.Transparent,
+                    animationSpec = tween(LumaMotion.StateMs, easing = LumaMotion.EaseOut),
+                    label = "segBg",
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) p.textPrimary else p.textSecondary,
+                    animationSpec = tween(LumaMotion.StateMs, easing = LumaMotion.EaseOut),
+                    label = "segText",
+                )
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(CircleShape)
+                        .background(bg)
+                        .semantics { selected = isSelected }
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = ripple(bounded = true, color = p.textPrimary),
+                            role = Role.Tab,
+                            onClick = { onSelect(index) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = textColor,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LumaTaskCard(
     card: TaskSnapshot.Card,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -297,82 +353,81 @@ private fun ExpressiveTaskCard(
     onOpen: () -> Unit,
     onForget: () -> Unit,
 ) {
-    val isDark = isSystemInDarkTheme()
-    val successColor = if (isDark) LinkSuccessGreenDark else LinkSuccessGreenLight
-    val active = card.phase == TaskSnapshot.Phase.RUNNING
-    val containerColor = when (card.phase) {
-        TaskSnapshot.Phase.RUNNING -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-        TaskSnapshot.Phase.DONE -> MaterialTheme.colorScheme.surfaceContainerLow
-        else -> MaterialTheme.colorScheme.surfaceContainerLowest
-    }
-    val statusColor = when (card.phase) {
-        TaskSnapshot.Phase.DONE -> successColor
-        TaskSnapshot.Phase.RUNNING, TaskSnapshot.Phase.QUEUED, TaskSnapshot.Phase.PAUSED -> MaterialTheme.colorScheme.primary
-        TaskSnapshot.Phase.INTERRUPTED -> MaterialTheme.colorScheme.onSurfaceVariant
+    val p = LumaTheme.palette
+    val (phaseLabel, phaseColor) = when (card.phase) {
+        TaskSnapshot.Phase.RUNNING -> "传输中" to p.accent
+        TaskSnapshot.Phase.QUEUED -> "排队中" to p.textSecondary
+        TaskSnapshot.Phase.PAUSED -> "已暂停" to p.warning
+        TaskSnapshot.Phase.DONE -> "已完成" to p.success
+        TaskSnapshot.Phase.INTERRUPTED -> "已中断" to p.danger
     }
 
     Surface(
-        color = containerColor,
-        shape = RoundedCornerShape(22.dp),
+        color = p.surface,
+        shape = RoundedCornerShape(18.dp),
         border = BorderStroke(
-            width = 1.dp,
-            color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            width = 0.5.dp,
+            color = if (card.phase == TaskSnapshot.Phase.RUNNING) p.accent.copy(alpha = 0.45f) else p.separator,
         ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(LumaSpace.Lg),
+            verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(8.dp),
-                ) {
-                    Text(
-                        text = card.sourceLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
+                Text(
+                    text = card.sourceLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = p.textMuted,
+                )
+                LumaStatusPill(label = phaseLabel, tint = phaseColor)
             }
 
             Text(
                 text = card.name,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = p.textPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
 
             Text(
                 text = card.statusText,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                color = statusColor,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = p.textSecondary,
             )
 
             if (card.phase == TaskSnapshot.Phase.RUNNING || card.phase == TaskSnapshot.Phase.QUEUED) {
                 if (card.progressPercent >= 0) {
                     val animProgress by animateFloatAsState(
                         targetValue = (card.progressPercent / 100f).coerceIn(0f, 1f),
+                        animationSpec = tween(LumaMotion.StateMs, easing = LumaMotion.EaseOut),
                         label = "taskProgress",
                     )
-                    LinearWavyProgressIndicator(
+                    LinearProgressIndicator(
                         progress = { animProgress },
+                        color = p.accent,
+                        trackColor = p.separator,
+                        strokeCap = StrokeCap.Round,
+                        drawStopIndicator = {},
+                        gapSize = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 2.dp),
+                            .height(3.dp),
                     )
                 } else {
-                    LinearWavyProgressIndicator(
+                    LinearProgressIndicator(
+                        color = p.accent,
+                        trackColor = p.separator,
+                        strokeCap = StrokeCap.Round,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 2.dp),
+                            .height(3.dp),
                     )
                 }
             }
@@ -381,81 +436,100 @@ private fun ExpressiveTaskCard(
                 Text(
                     text = "上一个写入者正在退出，稍后可继续。",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = p.textMuted,
                 )
             }
 
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (card.canOpen) {
-                    FilledTonalButton(
+                    Button(
                         onClick = onOpen,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
                     ) {
-                        Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("打开文件")
+                        Text("打开文件", style = MaterialTheme.typography.labelLarge)
                     }
                 }
                 if (card.canPause) {
-                    FilledTonalButton(
+                    OutlinedButton(
                         onClick = onPause,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        shape = CircleShape,
+                        border = BorderStroke(0.5.dp, p.separator),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
                     ) {
-                        Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("暂停")
+                        Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(16.dp), tint = p.textPrimary)
+                        Spacer(Modifier.width(5.dp))
+                        Text("暂停", color = p.textPrimary)
                     }
                 }
                 if (card.canResume) {
                     if (card.phase == TaskSnapshot.Phase.PAUSED) {
                         Button(
                             onClick = onResume,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 42.dp),
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text("继续")
                         }
                     } else {
-                        FilledTonalButton(
+                        OutlinedButton(
                             onClick = onResume,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            shape = CircleShape,
+                            border = BorderStroke(0.5.dp, p.separator),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 42.dp),
                         ) {
-                            Text(if (card.document) "从头重新读取" else "继续下载")
+                            Text(if (card.document) "从头重新读取" else "继续下载", color = p.textPrimary)
                         }
                     }
                 }
                 if (card.canRestoreSealed) {
                     Button(
                         onClick = onRestoreSealed,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
                     ) {
-                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text("恢复下载")
                     }
                 }
                 if (card.canReconnectPan) {
-                    FilledTonalButton(
+                    OutlinedButton(
                         onClick = onReconnectPan,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) { Text("重新连接 123 云盘") }
+                        shape = CircleShape,
+                        border = BorderStroke(0.5.dp, p.separator),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
+                    ) { Text("重新连接 123 云盘", color = p.textPrimary) }
                 }
                 if (card.canDiscard) {
-                    OutlinedButton(
+                    TextButton(
                         onClick = onDiscard,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) { Text("移除任务和临时文件") }
+                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
+                    ) { Text("移除任务和临时文件", color = p.textMuted) }
                 }
                 if (card.canForget) {
-                    OutlinedButton(
+                    TextButton(
                         onClick = onForget,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) { Text("移除记录") }
+                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
+                    ) { Text("移除记录", color = p.textMuted) }
                 }
             }
         }
@@ -468,31 +542,31 @@ private fun LegacyTaskCard(
     onOpen: () -> Unit,
     onForget: () -> Unit,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    val p = LumaTheme.palette
+    LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(LumaSpace.Lg),
+            verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
         ) {
-            Text("系统下载 · 旧版", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(item.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("系统下载 · 旧版", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+            Text(item.title, style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+            Text(item.detail, style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm)) {
                 if (item.state == android.app.DownloadManager.STATUS_SUCCESSFUL) {
-                    FilledTonalButton(onClick = onOpen, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                        Text("打开文件")
-                    }
+                    OutlinedButton(
+                        onClick = onOpen,
+                        shape = CircleShape,
+                        border = BorderStroke(0.5.dp, p.separator),
+                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
+                    ) { Text("打开文件", color = p.textPrimary) }
                 }
                 if ((item.state == android.app.DownloadManager.STATUS_SUCCESSFUL || item.state == android.app.DownloadManager.STATUS_FAILED)
                     && item.prefKey != null
                 ) {
-                    OutlinedButton(onClick = onForget, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                        Text("移除记录")
-                    }
+                    TextButton(
+                        onClick = onForget,
+                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
+                    ) { Text("移除记录", color = p.textMuted) }
                 }
             }
         }

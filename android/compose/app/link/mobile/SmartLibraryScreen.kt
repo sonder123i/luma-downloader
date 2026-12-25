@@ -5,9 +5,10 @@ package app.link.mobile
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,33 +32,33 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,7 +72,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.link.mobile.ui.components.LumaEmptyState
+import app.link.mobile.ui.components.LumaHairline
+import app.link.mobile.ui.components.LumaInsetGroup
+import app.link.mobile.ui.components.LumaSectionHeader
+import app.link.mobile.ui.components.LumaStatusPill
 import app.link.mobile.ui.theme.LinkExpressiveTheme
+import app.link.mobile.ui.theme.LumaSpace
+import app.link.mobile.ui.theme.LumaTheme
 
 private val CategoryChips = listOf(
     "all" to "全部",
@@ -162,6 +171,112 @@ private class SmartLibraryActions(
 )
 
 @Composable
+private fun lumaFieldColors(): TextFieldColors {
+    val p = LumaTheme.palette
+    return OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = p.surface,
+        unfocusedContainerColor = p.surface,
+        disabledContainerColor = p.surface.copy(alpha = 0.6f),
+        focusedBorderColor = p.accent,
+        unfocusedBorderColor = p.separator,
+        disabledBorderColor = p.separator,
+        focusedTextColor = p.textPrimary,
+        unfocusedTextColor = p.textPrimary,
+        disabledTextColor = p.textMuted,
+        focusedLabelColor = p.accent,
+        unfocusedLabelColor = p.textSecondary,
+        cursorColor = p.accent,
+    )
+}
+
+@Composable
+private fun LumaPillChip(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+) {
+    val p = LumaTheme.palette
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primary else p.surface,
+        border = if (selected) null else BorderStroke(0.5.dp, p.separator),
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else p.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LumaDialogAction(
+    text: String,
+    onClick: () -> Unit,
+    emphasized: Boolean = false,
+    destructive: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val p = LumaTheme.palette
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.defaultMinSize(minHeight = 48.dp),
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = when {
+                destructive -> p.danger
+                emphasized -> p.accent
+                else -> p.textSecondary
+            },
+        ),
+    ) {
+        Text(
+            text = text,
+            maxLines = 1,
+            softWrap = false,
+            fontWeight = if (emphasized || destructive) FontWeight.SemiBold else FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun LumaAlertDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    text: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+) {
+    val p = LumaTheme.palette
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        containerColor = p.surface,
+        titleContentColor = p.textPrimary,
+        textContentColor = p.textSecondary,
+        shape = RoundedCornerShape(20.dp),
+        tonalElevation = 0.dp,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = p.textPrimary,
+            )
+        },
+        text = text,
+        confirmButton = confirmButton,
+        dismissButton = dismissButton,
+    )
+}
+
+@Composable
 private fun SmartLibraryScreenContent(
     uiState: SmartLibraryUiState,
     modifier: Modifier = Modifier,
@@ -181,23 +296,62 @@ private fun SmartLibraryScreenContent(
     var addSubDialogOpen by remember { mutableStateOf(false) }
     val pendingAutoSubId = remember { mutableStateOf<String?>(null) }
 
-    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        PrimaryScrollableTabRow(selectedTabIndex = uiState.pageTab) {
-            Tab(selected = uiState.pageTab == 0, onClick = { actions.setPageTab(0) }, text = { Text("资源库") })
-            Tab(selected = uiState.pageTab == 1, onClick = { actions.setPageTab(1) }, text = { Text("书架") })
-            Tab(selected = uiState.pageTab == 2, onClick = { actions.setPageTab(2) }, text = { Text("订阅与规则") })
+    val p = LumaTheme.palette
+    Column(modifier = modifier.fillMaxSize().background(p.bg)) {
+        // Unified segmented tab bar matching TasksSurface / GeneralDownloadScreen / ComicScreen
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = LumaSpace.Lg, vertical = 6.dp),
+            shape = CircleShape,
+            color = p.surface,
+            border = BorderStroke(0.5.dp, p.separator),
+        ) {
+            Row(
+                modifier = Modifier.padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                listOf(0 to "资源库", 1 to "书架", 2 to "订阅与规则").forEach { (idx, label) ->
+                    val selected = uiState.pageTab == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) p.activePill else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable { actions.setPageTab(idx) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) p.textPrimary else p.textSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
         }
 
         if (!uiState.statusBanner.isNullOrBlank()) {
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            LumaInsetGroup(
+                modifier = Modifier.padding(horizontal = LumaSpace.Lg, vertical = 4.dp),
+                cornerRadius = 14.dp,
+                containerColor = p.surface,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         uiState.statusBanner,
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = p.textSecondary,
                     )
-                    TextButton(onClick = { actions.clearBanner() }) { Text("知道了") }
+                    LumaDialogAction(text = "知道了", onClick = { actions.clearBanner() }, emphasized = true)
                 }
             }
         }
@@ -216,85 +370,114 @@ private fun SmartLibraryScreenContent(
     // Detail bottom sheet
     val detail = uiState.detail
     if (detail != null) {
-        ModalBottomSheet(onDismissRequest = { actions.closeDetail() }) {
+        ModalBottomSheet(
+            onDismissRequest = { actions.closeDetail() },
+            containerColor = p.bg,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        ) {
             DetailSheetContent(detail, actions)
         }
     }
 
     // Confirm remove (index only, never disk files)
     if (showRemoveConfirm) {
-        AlertDialog(
+        LumaAlertDialog(
             onDismissRequest = { showRemoveConfirm = false },
-            title = { Text("移出资源库？") },
+            title = "移出资源库？",
             text = { Text("仅从列表移除，不删除文件。设备上的 ${uiState.selectedIds.size} 个文件仍会保留在原目录中。") },
             confirmButton = {
-                TextButton(onClick = { showRemoveConfirm = false; actions.removeSelectedFromLibrary() }) { Text("仅从列表移除") }
+                LumaDialogAction(
+                    text = "仅从列表移除",
+                    onClick = { showRemoveConfirm = false; actions.removeSelectedFromLibrary() },
+                    destructive = true,
+                )
             },
-            dismissButton = { TextButton(onClick = { showRemoveConfirm = false }) { Text("取消") } },
+            dismissButton = { LumaDialogAction(text = "取消", onClick = { showRemoveConfirm = false }) },
         )
     }
 
     // Tag add dialog
     if (tagDialogOpen) {
         var tagInput by remember { mutableStateOf("") }
-        AlertDialog(
+        LumaAlertDialog(
             onDismissRequest = { tagDialogOpen = false },
-            title = { Text("批量添加标签") },
+            title = "批量添加标签",
             text = {
                 OutlinedTextField(
                     value = tagInput,
                     onValueChange = { tagInput = it },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = lumaFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
                     label = { Text("标签名称") },
-                    placeholder = { Text("例如：待看、精选") },
+                    placeholder = { Text("例如：待看、精选", color = p.textMuted) },
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (tagInput.isNotBlank()) actions.applyTagToSelected(tagInput)
-                    tagDialogOpen = false
-                }) { Text("添加") }
+                LumaDialogAction(
+                    text = "添加",
+                    emphasized = true,
+                    onClick = {
+                        if (tagInput.isNotBlank()) actions.applyTagToSelected(tagInput)
+                        tagDialogOpen = false
+                    },
+                )
             },
-            dismissButton = { TextButton(onClick = { tagDialogOpen = false }) { Text("取消") } },
+            dismissButton = { LumaDialogAction(text = "取消", onClick = { tagDialogOpen = false }) },
         )
     }
 
     // Global automation enable explicit confirm
     if (showAutoEnableConfirm) {
-        AlertDialog(
+        LumaAlertDialog(
             onDismissRequest = { showAutoEnableConfirm = false },
-            title = { Text("开启自动化规则？") },
+            title = "开启自动化规则？",
             text = { Text("开启后，已配置为自动动作的订阅仍需单独确认规则才会执行。规则绝不删除文件、绝不执行脚本或命令，也不会覆盖已有文件。") },
             confirmButton = {
-                TextButton(onClick = {
-                    showAutoEnableConfirm = false
-                    actions.setAutomationEnabled(true, false)
-                }) { Text("我已了解，开启") }
+                LumaDialogAction(
+                    text = "我已了解，开启",
+                    emphasized = true,
+                    onClick = {
+                        showAutoEnableConfirm = false
+                        actions.setAutomationEnabled(true, false)
+                    },
+                )
             },
-            dismissButton = { TextButton(onClick = { showAutoEnableConfirm = false }) { Text("取消") } },
+            dismissButton = { LumaDialogAction(text = "取消", onClick = { showAutoEnableConfirm = false }) },
         )
     }
 
     // Subscription auto-action confirmation before auto-download
     val autoSubId = pendingAutoSubId.value
     if (autoSubId != null) {
-        AlertDialog(
+        LumaAlertDialog(
             onDismissRequest = { pendingAutoSubId.value = null },
-            title = { Text("确认本次自动下载？") },
+            title = "确认本次自动下载？",
             text = { Text("仅当全局自动化已开启且该订阅设置为「自动」时，本次检查才会自动排队新内容。规则绝不删除文件。是否确认执行？") },
             confirmButton = {
-                TextButton(onClick = {
-                    actions.checkSubscription(autoSubId, true)
-                    pendingAutoSubId.value = null
-                }) { Text("确认并检查") }
+                LumaDialogAction(
+                    text = "确认并检查",
+                    emphasized = true,
+                    onClick = {
+                        actions.checkSubscription(autoSubId, true)
+                        pendingAutoSubId.value = null
+                    },
+                )
             },
             dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        actions.checkSubscription(autoSubId, false)
-                        pendingAutoSubId.value = null
-                    }) { Text("只看不下载") }
-                    TextButton(onClick = { pendingAutoSubId.value = null }) { Text("取消") }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LumaDialogAction(
+                        text = "只看不下载",
+                        onClick = {
+                            actions.checkSubscription(autoSubId, false)
+                            pendingAutoSubId.value = null
+                        },
+                    )
+                    LumaDialogAction(text = "取消", onClick = { pendingAutoSubId.value = null })
                 }
             },
         )
@@ -304,29 +487,61 @@ private fun SmartLibraryScreenContent(
         var name by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("") }
         var includeExisting by remember { mutableStateOf(false) }
-        AlertDialog(
+        LumaAlertDialog(
             onDismissRequest = { addSubDialogOpen = false },
-            title = { Text("添加订阅") },
+            title = "添加订阅",
             text = {
                 Column {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("订阅名称") })
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = lumaFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("订阅名称") },
+                    )
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = url, onValueChange = { url = it }, singleLine = true, label = { Text("来源标识或 https 链接") })
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = lumaFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("来源标识或 https 链接") },
+                    )
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = includeExisting, onCheckedChange = { includeExisting = it })
+                        Switch(
+                            checked = includeExisting,
+                            onCheckedChange = { includeExisting = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                            ),
+                        )
                         Spacer(Modifier.width(8.dp))
-                        Text("首次纳入已有内容（默认仅跟踪未来更新）", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "首次纳入已有内容（默认仅跟踪未来更新）",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.textPrimary,
+                        )
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    actions.saveSubscription(name, url, if (includeExisting) "include_existing" else "future_only")
-                    addSubDialogOpen = false
-                }) { Text("保存") }
+                LumaDialogAction(
+                    text = "保存",
+                    emphasized = true,
+                    onClick = {
+                        actions.saveSubscription(name, url, if (includeExisting) "include_existing" else "future_only")
+                        addSubDialogOpen = false
+                    },
+                )
             },
-            dismissButton = { TextButton(onClick = { addSubDialogOpen = false }) { Text("取消") } },
+            dismissButton = { LumaDialogAction(text = "取消", onClick = { addSubDialogOpen = false }) },
         )
     }
 }
@@ -338,106 +553,134 @@ private fun ResourceTab(
     onRequestRemove: () -> Unit,
     onRequestTag: () -> Unit,
 ) {
+    val p = LumaTheme.palette
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = LumaSpace.Lg, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             OutlinedTextField(
                 value = uiState.query,
                 onValueChange = { actions.setQuery(it) },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = lumaFieldColors(),
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("搜索标题、作者、标签…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "搜索") },
+                placeholder = { Text("搜索标题、作者、标签…", maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.textMuted) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = p.textMuted) },
                 trailingIcon = {
                     if (uiState.query.isNotEmpty()) {
-                        IconButton(onClick = { actions.setQuery("") }) { Icon(Icons.Rounded.Close, contentDescription = "清空搜索") }
+                        IconButton(onClick = { actions.setQuery("") }) { Icon(Icons.Rounded.Close, contentDescription = "清空搜索", tint = p.textMuted) }
                     }
                 },
             )
-            IconButton(onClick = { actions.setViewMode(if (uiState.viewMode == SmartLibraryViewMode.GRID) SmartLibraryViewMode.LIST else SmartLibraryViewMode.GRID) }) {
+            IconButton(
+                onClick = { actions.setViewMode(if (uiState.viewMode == SmartLibraryViewMode.GRID) SmartLibraryViewMode.LIST else SmartLibraryViewMode.GRID) },
+                modifier = Modifier.size(48.dp),
+            ) {
                 Icon(
                     if (uiState.viewMode == SmartLibraryViewMode.GRID) Icons.AutoMirrored.Rounded.List else Icons.Rounded.Menu,
                     contentDescription = if (uiState.viewMode == SmartLibraryViewMode.GRID) "切换为列表" else "切换为网格",
+                    tint = p.textPrimary,
                 )
             }
-            IconButton(onClick = { if (uiState.totalCount == 0 && !uiState.busy) actions.syncSources() else actions.refresh() }) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "刷新列表")
+            IconButton(
+                onClick = { if (uiState.totalCount == 0 && !uiState.busy) actions.syncSources() else actions.refresh() },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = "刷新列表", tint = p.textPrimary)
             }
         }
 
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(horizontal = LumaSpace.Lg, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(CategoryChips.size) { i ->
                 val (key, label) = CategoryChips[i]
-                FilterChip(selected = uiState.category == key, onClick = { actions.setCategory(key) }, label = { Text(label) })
+                LumaPillChip(
+                    selected = uiState.category == key,
+                    label = label,
+                    onClick = { actions.setCategory(key) },
+                )
             }
         }
 
         if (uiState.selectionMode) {
-            Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+            LumaInsetGroup(
+                modifier = Modifier.padding(horizontal = LumaSpace.Lg, vertical = 6.dp),
+                cornerRadius = 14.dp,
+                containerColor = p.surface,
+            ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text("已选 ${uiState.selectedIds.size} 项", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { actions.selectAllVisible() }) { Text("全选当前") }
-                        TextButton(onClick = { actions.clearSelection() }) { Text("取消选择") }
+                        Text(
+                            "已选 ${uiState.selectedIds.size} 项",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = p.textPrimary,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        LumaDialogAction(text = "全选当前", onClick = { actions.selectAllVisible() }, emphasized = true)
+                        LumaDialogAction(text = "取消选择", onClick = { actions.clearSelection() })
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item {
-                            TextButton(onClick = { actions.toggleFavoriteForSelected() }) {
-                                Text(if (uiState.selectedAllFavorite) "取消收藏" else "收藏")
-                            }
-                        }
-                        item { TextButton(onClick = onRequestTag) { Text("加标签") } }
-                        item { TextButton(onClick = onRequestRemove) { Text("移出资源库") } }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LumaDialogAction(
+                            text = if (uiState.selectedAllFavorite) "取消收藏" else "收藏",
+                            onClick = { actions.toggleFavoriteForSelected() },
+                            emphasized = true,
+                        )
+                        LumaDialogAction(text = "加标签", onClick = onRequestTag)
+                        LumaDialogAction(text = "移出资源库", onClick = onRequestRemove, destructive = true)
                     }
                 }
             }
         } else {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     "共 ${uiState.totalCount} 项 · 点击卡片看详情，长按多选",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = p.textSecondary,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { actions.syncSources() }, enabled = !uiState.busy) {
-                    Text(if (uiState.busy) "同步中…" else "同步下载记录")
+                TextButton(
+                    onClick = { actions.syncSources() },
+                    enabled = !uiState.busy,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = if (uiState.busy) p.textMuted else p.accent,
+                    ),
+                ) {
+                    Text(if (uiState.busy) "同步中…" else "同步下载记录", maxLines = 1, softWrap = false)
                 }
             }
         }
 
         if (uiState.resources.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("当前筛选下暂无资源", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "可点击下方按钮读取本机已完成的下载记录，或将文件从其他应用分享导入。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(16.dp))
-                Button(onClick = { actions.syncSources() }, enabled = !uiState.busy) {
-                    Text(if (uiState.busy) "正在同步…" else "同步本地下载记录")
-                }
-            }
+            LumaEmptyState(
+                icon = Icons.AutoMirrored.Rounded.List,
+                title = "当前筛选下暂无资源",
+                message = "可点击下方按钮读取本机已完成的下载记录，或将文件从其他应用分享导入。",
+                actionLabel = if (uiState.busy) "正在同步…" else "同步本地下载记录",
+                onAction = { if (!uiState.busy) actions.syncSources() },
+                modifier = Modifier.weight(1f),
+            )
             return@Column
         }
 
         if (uiState.viewMode == SmartLibraryViewMode.GRID) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 160.dp),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = LumaSpace.Lg, end = LumaSpace.Lg, top = LumaSpace.Sm, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -453,8 +696,8 @@ private fun ResourceTab(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(start = LumaSpace.Lg, end = LumaSpace.Lg, top = LumaSpace.Sm, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(uiState.resources, key = { it.id }) { item ->
                     ResourceListRow(
@@ -472,6 +715,7 @@ private fun ResourceTab(
 
 @Composable
 private fun CoverGlyphBox(contentType: String, modifier: Modifier = Modifier, labelSize: Int = 24) {
+    val p = LumaTheme.palette
     val glyph = when (contentType) {
         "video" -> "视"
         "audio" -> "音"
@@ -480,34 +724,29 @@ private fun CoverGlyphBox(contentType: String, modifier: Modifier = Modifier, la
         "pan" -> "盘"
         else -> "件"
     }
-    val bg = when (contentType) {
-        "video" -> MaterialTheme.colorScheme.primaryContainer
-        "audio" -> MaterialTheme.colorScheme.tertiaryContainer
-        "image" -> MaterialTheme.colorScheme.secondaryContainer
-        "comic" -> MaterialTheme.colorScheme.surfaceVariant
-        else -> MaterialTheme.colorScheme.surfaceContainerHighest
+    val (bg, fg) = when (contentType) {
+        "video" -> p.accentSoft to p.accent
+        "audio" -> p.success.copy(alpha = 0.14f) to p.success
+        "image" -> p.warning.copy(alpha = 0.14f) to p.warning
+        "comic" -> p.activePill to p.textSecondary
+        else -> p.activePill to p.textMuted
     }
     Box(
         modifier = modifier.clip(RoundedCornerShape(12.dp)).background(bg),
         contentAlignment = Alignment.Center,
     ) {
-        Text(glyph, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(glyph, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = fg)
     }
 }
 
 @Composable
 private fun StateBadge(card: LibraryResourceUi) {
+    val p = LumaTheme.palette
     val isOk = card.stateCode == "ok"
-    val bg = if (isOk) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer
-    val fg = if (isOk) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onErrorContainer
-    Surface(color = bg, shape = RoundedCornerShape(6.dp)) {
-        Text(
-            card.stateLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = fg,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-        )
-    }
+    LumaStatusPill(
+        label = card.stateLabel,
+        tint = if (isOk) p.success else p.danger,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -519,34 +758,44 @@ private fun ResourceGridCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    Card(
+    val p = LumaTheme.palette
+    val shape = RoundedCornerShape(18.dp)
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                shape = RoundedCornerShape(16.dp),
-            )
+            .clip(shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface,
-        ),
+        shape = shape,
+        color = if (selected) p.accentSoft else p.surface,
+        border = BorderStroke(if (selected) 1.5.dp else 0.5.dp, if (selected) p.accent else p.separator),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
                 CoverGlyphBox(card.contentType, modifier = Modifier.fillMaxWidth().height(88.dp))
                 if (card.favorite) {
-                    Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), shape = RoundedCornerShape(50), modifier = Modifier.padding(6.dp)) {
-                        Icon(Icons.Rounded.Favorite, contentDescription = "已收藏", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(4.dp).size(16.dp))
+                    Surface(
+                        color = p.surface.copy(alpha = 0.92f),
+                        shape = CircleShape,
+                        border = BorderStroke(0.5.dp, p.separator),
+                        modifier = Modifier.padding(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Favorite,
+                            contentDescription = "已收藏",
+                            tint = p.accent,
+                            modifier = Modifier.padding(5.dp).size(16.dp),
+                        )
                     }
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text(card.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(card.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(card.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = p.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(card.subtitle, style = MaterialTheme.typography.bodySmall, color = p.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(card.format, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(card.format, style = MaterialTheme.typography.labelSmall, color = p.textMuted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 StateBadge(card)
             }
         }
@@ -562,22 +811,29 @@ private fun ResourceListRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
+    val p = LumaTheme.palette
+    val shape = RoundedCornerShape(16.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 68.dp)
+            .clip(shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        shape = shape,
+        color = if (selected) p.accentSoft else p.surface,
+        border = BorderStroke(if (selected) 1.5.dp else 0.5.dp, if (selected) p.accent else p.separator),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
     ) {
-        Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverGlyphBox(card.contentType, modifier = Modifier.size(52.dp))
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(card.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(card.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "${card.subtitle} · ${card.format}${if (card.favorite) " · 已收藏" else ""}${if (card.tags.isNotEmpty()) " · " + card.tags.joinToString("/") else ""}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = p.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -590,116 +846,170 @@ private fun ResourceListRow(
 
 @Composable
 private fun DetailSheetContent(card: LibraryResourceUi, actions: SmartLibraryActions) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).padding(bottom = 32.dp)) {
+    val p = LumaTheme.palette
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 8.dp)
+            .padding(bottom = 32.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CoverGlyphBox(card.contentType, modifier = Modifier.size(64.dp))
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(card.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(card.workTitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(card.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = p.textPrimary)
+                Text(card.workTitle, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
             }
-            IconButton(onClick = { actions.toggleFavorite(card.id) }) {
+            IconButton(onClick = { actions.toggleFavorite(card.id) }, modifier = Modifier.size(48.dp)) {
                 Icon(
                     Icons.Rounded.Favorite,
                     contentDescription = if (card.favorite) "取消收藏" else "收藏",
-                    tint = if (card.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    tint = if (card.favorite) p.accent else p.textMuted,
                 )
             }
         }
         Spacer(Modifier.height(12.dp))
-        HorizontalDivider()
+        LumaHairline()
         Spacer(Modifier.height(12.dp))
         DetailRow("来源", card.sourceId.ifBlank { "本机" })
         if (card.author.isNotBlank()) DetailRow("作者", card.author)
         DetailRow("格式 / 画质", "${card.format} · ${card.qualityLabel}")
         DetailRow("大小", formatSize(card.sizeBytes))
         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("文件状态", modifier = Modifier.width(88.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("文件状态", modifier = Modifier.width(88.dp), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
             StateBadge(card)
         }
         if (card.tags.isNotEmpty()) DetailRow("标签", card.tags.joinToString("、"))
         DetailRow("位置", card.locator)
 
         Spacer(Modifier.height(16.dp))
-        Button(onClick = { actions.openResource(card.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text("打开")
-        }
+        Button(
+            onClick = { actions.openResource(card.id) },
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) { Text("打开", maxLines = 1, softWrap = false) }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = { actions.pickRelocate(card.id) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Text("重新定位")
-            }
-            OutlinedButton(onClick = { actions.toggleFavorite(card.id) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Text(if (card.favorite) "取消收藏" else "收藏")
-            }
+            OutlinedButton(
+                onClick = { actions.pickRelocate(card.id) },
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                shape = CircleShape,
+                border = BorderStroke(0.5.dp, p.separator),
+            ) { Text("重新定位", color = p.textPrimary, maxLines = 1, softWrap = false) }
+            OutlinedButton(
+                onClick = { actions.toggleFavorite(card.id) },
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                shape = CircleShape,
+                border = BorderStroke(0.5.dp, p.separator),
+            ) { Text(if (card.favorite) "取消收藏" else "收藏", color = p.textPrimary, maxLines = 1, softWrap = false) }
         }
         if (card.sourceUrl.startsWith("https://") || card.sourceUrl.startsWith("http://")) {
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = { actions.openSourcePage(card.id) }, modifier = Modifier.fillMaxWidth()) {
-                Text("打开来源网页")
-            }
+            Spacer(Modifier.height(4.dp))
+            TextButton(
+                onClick = { actions.openSourcePage(card.id) },
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+            ) { Text("打开来源网页", color = p.accent, maxLines = 1, softWrap = false) }
         }
-        TextButton(onClick = { actions.removeSingleFromLibrary(card.id) }, modifier = Modifier.fillMaxWidth()) {
-            Text("仅从列表移出（不删除文件）")
-        }
+        TextButton(
+            onClick = { actions.removeSingleFromLibrary(card.id) },
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+        ) { Text("仅从列表移出（不删除文件）", color = p.danger, maxLines = 1, softWrap = false) }
     }
 }
 
 @Composable
 private fun DetailRow(label: String, value: String) {
+    val p = LumaTheme.palette
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(label, modifier = Modifier.width(88.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(label, modifier = Modifier.width(88.dp), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+        Text(value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
     }
 }
 
 @Composable
 private fun BookshelfTab(uiState: SmartLibraryUiState, actions: SmartLibraryActions) {
+    val p = LumaTheme.palette
     Column(modifier = Modifier.fillMaxSize()) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("all" to "全部", "favorite" to "收藏", "following" to "追更", "local" to "本地").forEach { (k, label) ->
-                item { FilterChip(selected = uiState.bookshelfFilter == k, onClick = { actions.setBookshelfFilter(k) }, label = { Text(label) }) }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = LumaSpace.Lg, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val filters = listOf("all" to "全部", "favorite" to "收藏", "following" to "追更", "local" to "本地")
+            items(filters.size) { i ->
+                val (k, label) = filters[i]
+                LumaPillChip(
+                    selected = uiState.bookshelfFilter == k,
+                    label = label,
+                    onClick = { actions.setBookshelfFilter(k) },
+                )
             }
         }
         if (uiState.visibleBookshelf.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text("书架暂无漫画，下载漫画成品后会自动出现在这里。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            LumaEmptyState(
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                title = "书架暂无漫画",
+                message = "下载漫画成品后会自动出现在这里。",
+                modifier = Modifier.weight(1f),
+            )
             return@Column
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = LumaSpace.Lg, end = LumaSpace.Lg, top = LumaSpace.Sm, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(LumaSpace.Md),
+        ) {
             items(uiState.visibleBookshelf, key = { it.workId }) { work ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+                LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
+                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
                         CoverGlyphBox("comic", modifier = Modifier.size(72.dp))
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(work.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(work.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = p.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 "作者：${work.author.ifBlank { "未知" }} · 已下载 ${work.downloadedCount} 项",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = p.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Text("最新：${work.latestTitle}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                when {
+                            Text("最新：${work.latestTitle}", style = MaterialTheme.typography.bodySmall, color = p.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(6.dp))
+                            LumaStatusPill(
+                                label = when {
                                     work.following -> "追更状态：追更中"
                                     work.isLocal -> "追更状态：本地作品（不自动联网）"
                                     else -> "追更状态：未开启追更"
                                 },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
+                                tint = when {
+                                    work.following -> p.accent
+                                    work.isLocal -> p.textMuted
+                                    else -> p.textSecondary
+                                },
                             )
-                            Spacer(Modifier.height(6.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                item {
-                                    OutlinedButton(onClick = { actions.toggleFollowWork(work.workId) }) {
-                                        Text(if (work.following) "暂停追更" else "开启追更")
-                                    }
-                                }
-                                item {
-                                    OutlinedButton(onClick = { actions.checkBookshelfUpdates(work.workId) }) { Text("检查更新") }
-                                }
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedButton(
+                                    onClick = { actions.toggleFollowWork(work.workId) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                    shape = CircleShape,
+                                    border = BorderStroke(0.5.dp, p.separator),
+                                ) { Text(if (work.following) "暂停追更" else "开启追更", color = p.textPrimary, maxLines = 1, softWrap = false) }
+                                OutlinedButton(
+                                    onClick = { actions.checkBookshelfUpdates(work.workId) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                    shape = CircleShape,
+                                    border = BorderStroke(0.5.dp, p.separator),
+                                ) { Text("检查更新", color = p.textPrimary, maxLines = 1, softWrap = false) }
                             }
                         }
                     }
@@ -717,34 +1027,81 @@ private fun SubscriptionAutomationTab(
     onRequestAutoCheck: (String) -> Unit,
     onAddSubscription: () -> Unit,
 ) {
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+    val p = LumaTheme.palette
+    LazyColumn(
+        contentPadding = PaddingValues(start = LumaSpace.Lg, end = LumaSpace.Lg, top = LumaSpace.Sm, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(LumaSpace.Md),
+        modifier = Modifier.fillMaxSize(),
+    ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text("订阅与追更", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = onAddSubscription) { Text("添加订阅") }
+                Text("订阅与追更", style = MaterialTheme.typography.titleMedium, color = p.textPrimary, modifier = Modifier.weight(1f))
+                OutlinedButton(
+                    onClick = onAddSubscription,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    shape = CircleShape,
+                    border = BorderStroke(0.5.dp, p.separator),
+                ) { Text("添加订阅", color = p.textPrimary, maxLines = 1, softWrap = false) }
             }
         }
         if (uiState.subscriptions.isEmpty()) {
             item {
-                Text("暂无订阅。订阅首次检查只建立基线，不会自动批量下载已有内容。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LumaEmptyState(
+                    icon = Icons.AutoMirrored.Rounded.List,
+                    title = "暂无订阅",
+                    message = "订阅首次检查只建立基线，不会自动批量下载已有内容。",
+                    actionLabel = "添加订阅",
+                    onAction = onAddSubscription,
+                )
             }
         } else {
             items(uiState.subscriptions.size) { i ->
                 val sub = uiState.subscriptions[i]
                 val subId = sub["subId"]?.toString().orEmpty()
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(sub["title"]?.toString() ?: "未命名订阅", style = MaterialTheme.typography.titleSmall)
+                val paused = sub["paused"] == true
+                LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                sub["title"]?.toString() ?: "未命名订阅",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            LumaStatusPill(
+                                label = "状态：${sub["statusText"]?.toString() ?: "未知"}",
+                                tint = if (paused) p.warning else p.success,
+                            )
+                        }
                         Spacer(Modifier.height(4.dp))
-                        Text("状态：${sub["statusText"]?.toString() ?: "未知"}", style = MaterialTheme.typography.bodySmall)
-                        Text("模式：${sub["mode"]?.toString() ?: "future_only"} · 已记录 ${sub["seenCount"]?.toString() ?: "0"} 项", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("提示：移动端检查由系统调度或手动触发，非精确到点执行。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "模式：${sub["mode"]?.toString() ?: "future_only"} · 已记录 ${sub["seenCount"]?.toString() ?: "0"} 项",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = p.textSecondary,
+                        )
+                        Text(
+                            "提示：移动端检查由系统调度或手动触发，非精确到点执行。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = p.textMuted,
+                        )
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { actions.toggleSubscriptionPaused(subId) }) {
-                                Text(if (sub["paused"] == true) "恢复" else "暂停")
-                            }
-                            OutlinedButton(onClick = { onRequestAutoCheck(subId) }) { Text("手动检查") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                onClick = { actions.toggleSubscriptionPaused(subId) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                shape = CircleShape,
+                                border = BorderStroke(0.5.dp, p.separator),
+                            ) { Text(if (paused) "恢复" else "暂停", color = p.textPrimary, maxLines = 1, softWrap = false) }
+                            OutlinedButton(
+                                onClick = { onRequestAutoCheck(subId) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                shape = CircleShape,
+                                border = BorderStroke(0.5.dp, p.separator),
+                            ) { Text("手动检查", color = p.textPrimary, maxLines = 1, softWrap = false) }
                         }
                     }
                 }
@@ -752,42 +1109,48 @@ private fun SubscriptionAutomationTab(
         }
 
         item {
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            LumaHairline(modifier = Modifier.padding(vertical = 4.dp))
+            LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
+                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("全局自动化", style = MaterialTheme.typography.titleMedium)
+                        Text("全局自动化", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             if (uiState.automationEnabled) "已开启（${if (uiState.automationPaused) "已暂停动作" else "运行中"}）" else "已关闭。开启前需明确确认；规则绝不删除文件或运行脚本。",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = p.textSecondary,
                         )
                     }
+                    Spacer(Modifier.width(12.dp))
                     Switch(
                         checked = uiState.automationEnabled,
                         onCheckedChange = { checked ->
                             if (checked) onRequestAutoEnable() else actions.setAutomationEnabled(false, false)
                         },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        ),
                     )
                 }
             }
         }
 
         item {
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-            Text("下载预设（内置方案摘要）", style = MaterialTheme.typography.titleMedium)
+            LumaHairline(modifier = Modifier.padding(vertical = 4.dp))
+            LumaSectionHeader("下载预设（内置方案摘要）")
         }
         items(uiState.presets, key = { it.id }) { preset ->
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(preset.name, style = MaterialTheme.typography.titleSmall)
+            LumaInsetGroup(cornerRadius = 16.dp, containerColor = p.surface) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(preset.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
                     Spacer(Modifier.height(4.dp))
-                    Text(preset.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(preset.summary, style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
                 }
             }
         }
         item {
-            Text(uiState.customPresetSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(uiState.customPresetSummary, style = MaterialTheme.typography.bodySmall, color = p.textMuted)
         }
     }
 }
