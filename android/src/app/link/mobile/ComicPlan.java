@@ -78,8 +78,10 @@ final class ComicPlan {
 
     static final class Work {
         String workId, title, author = "", description = "", statusText = "未知";
+        String coverUrl = "", updatedAt = "";
         String language = "zh", direction = "ltr";
         String sourceId = "local", sourceVersion = "1.0.0";
+        final List<String> tags = new ArrayList<>();
         final List<Group> groups = new ArrayList<>();
         final List<Chapter> chapters = new ArrayList<>();
     }

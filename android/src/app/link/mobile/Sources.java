@@ -26,6 +26,17 @@ final class Sources {
         return "https".equals(u.getScheme()) && host!=null && (host.equals(domain)||host.endsWith("."+domain))
             && u.getRawUserInfo()==null && u.getPort()==-1 && u.getRawFragment()==null;
     }
+    /** Allows official Bilibili CDN domains (including mcdn.bilivideo.cn on high HTTPS ports). */
+    static boolean trustedBiliCdn(URI u) {
+        if(u==null)return false;
+        String host=u.getHost();
+        int port=u.getPort();
+        boolean validPort=port==-1 || port==443 || (port>=1024 && port<=65535);
+        return "https".equalsIgnoreCase(u.getScheme()) && host!=null
+            && (host.equals("bilivideo.com") || host.endsWith(".bilivideo.com")
+                || host.equals("bilivideo.cn") || host.endsWith(".bilivideo.cn"))
+            && u.getRawUserInfo()==null && validPort && u.getRawFragment()==null;
+    }
     static boolean direct123(String input) {
         URI u=URI.create(input);
         return trusted(u,"vip.123pan.cn") && "vip.123pan.cn".equals(u.getHost())

@@ -401,7 +401,7 @@ public final class TransferService extends Service {
     }
 
     HttpURLConnection openConnection(Network network,URI uri,String ref,boolean followAuto,boolean afterBiliRedirect)throws IOException {
-        boolean officialCdn=uri!=null && (Sources.trusted(uri,"bilivideo.com") || Sources.trusted(uri,"bilivideo.cn"));
+        boolean officialCdn=Sources.trustedBiliCdn(uri);
         if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null || uri.getRawUserInfo()!=null)
             throw new RangeFile.Invalid();
         // Initial requests carrying a Bilibili Referer must target official bilivideo domains. After a
@@ -447,7 +447,7 @@ public final class TransferService extends Service {
             Network network=waitForNetwork(id,name,handle);
             boundNetwork[0]=network;
             URI uri=URI.create(raw);
-            if(ref!=null && !Sources.trusted(uri,"bilivideo.com") && !Sources.trusted(uri,"bilivideo.cn"))
+            if(ref!=null && !Sources.trustedBiliCdn(uri))
                 throw new RangeFile.Invalid();
             // Always handle redirects in RangeFile when referer is set so Bilibili CDN 302
             // preserves Range/If-Range over HTTPS and never downgrades to HTTP.

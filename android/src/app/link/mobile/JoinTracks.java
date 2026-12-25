@@ -91,6 +91,13 @@ final class JoinTracks {
         } finally {reader.unselectTrack(index);}
         return last+33333L;
     }
+    private static int findVideoTrack(MediaExtractor reader)throws IOException {
+        for(int i=0;i<reader.getTrackCount();i++) {
+            String mime=reader.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+            if("video/avc".equals(mime) || "video/hevc".equals(mime))return i;
+        }
+        throw new IOException("Expected video/avc or video/hevc");
+    }
     static void join(File video,File sound,File target)throws IOException {
         join(video,sound,target,()->false);
     }
@@ -100,7 +107,7 @@ final class JoinTracks {
         boolean ok=false;
         try {
             v.setDataSource(video.getPath()); a.setDataSource(sound.getPath());
-            int vi=find(v,"video/avc"),ai=find(a,"audio/mp4a-latm");
+            int vi=findVideoTrack(v),ai=find(a,"audio/mp4a-latm");
             long srcVideoUs=trackDurationUs(v,vi),srcAudioUs=trackDurationUs(a,ai);
             v.selectTrack(vi);a.selectTrack(ai);
             // AAC priming (encoder-delay) commonly gives the first audio sample a small negative PTS;
@@ -153,7 +160,7 @@ final class JoinTracks {
             MediaExtractor check=new MediaExtractor();
             try {
                 check.setDataSource(target.getPath());
-                int cvi=find(check,"video/avc"),cai=find(check,"audio/mp4a-latm");
+                int cvi=findVideoTrack(check),cai=find(check,"audio/mp4a-latm");
                 long outVideoUs=trackDurationUs(check,cvi),outAudioUs=trackDurationUs(check,cai);
                 if(!durationsMatch(srcVideoUs,srcAudioUs,outVideoUs,outAudioUs))
                     throw new IOException("Merged duration mismatch: video "+outVideoUs+"/"+srcVideoUs

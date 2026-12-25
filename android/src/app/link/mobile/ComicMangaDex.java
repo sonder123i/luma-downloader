@@ -240,10 +240,61 @@ final class ComicMangaDex implements ComicSource {
             String title = pickLocalized(attrs.get("title"), id.substring(0, 8));
             String desc = pickLocalized(attrs.get("description"), "");
             if (desc.length() > 300) desc = desc.substring(0, 300);
-            String coverUrl = coverFile != null ? "https://" + UPLOADS_HOST + "/covers/" + id + "/" + coverFile : null;
+        String coverUrl = coverFile != null ? "https://" + UPLOADS_HOST + "/covers/" + id + "/" + coverFile + ".512.jpg" : null;
             out.add(new SearchItem(id, title, author, statusZh(str(attrs.get("status"))), desc, coverUrl, id()));
         }
         if (out.isEmpty()) throw new ComicSourceException("no_results", "没有找到相关漫画，可尝试其他关键词");
+        return out;
+    }
+
+    @Override
+    public List<SearchItem> browse(String mode, CancelToken cancel) throws ComicSourceException {
+        String orderParam;
+        switch (mode == null ? "update" : mode) {
+            case "ranking":
+                orderParam = "order[followedCount]=desc";
+                break;
+            case "category":
+                orderParam = "order[rating]=desc";
+                break;
+            default:
+                orderParam = "order[latestUploadedChapter]=desc";
+                break;
+        }
+        String qs = "/manga?limit=24&contentRating[]=safe&includes[]=cover_art&includes[]=author&" + orderParam;
+        Map<String, Object> payload;
+        try {
+            payload = obj(parseJson(getJson(qs, "browse", cancel)));
+        } catch (ComicSourceException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new ComicSourceException("source_unavailable", "来源返回了无法解析的响应。", true, e);
+        }
+        ensureOk(payload);
+        List<SearchItem> out = new ArrayList<>();
+        for (Object item : arr(payload.get("data"))) {
+            Map<String, Object> m = obj(item);
+            if (!"manga".equals(str(m.get("type")))) continue;
+            String id = str(m.get("id"));
+            if (id == null) continue;
+            id = id.toLowerCase(Locale.ROOT);
+            Map<String, Object> attrs = obj(m.get("attributes"));
+            String coverFile = null, author = "";
+            for (Object rel : arr(m.get("relationships"))) {
+                Map<String, Object> rm = obj(rel);
+                if ("cover_art".equals(str(rm.get("type")))) {
+                    coverFile = str(obj(rm.get("attributes")).get("fileName"));
+                } else if ("author".equals(str(rm.get("type"))) && author.isEmpty()) {
+                    String n = str(obj(rm.get("attributes")).get("name"));
+                    if (n != null) author = n;
+                }
+            }
+            String title = pickLocalized(attrs.get("title"), id.substring(0, 8));
+            String desc = pickLocalized(attrs.get("description"), "");
+            if (desc.length() > 300) desc = desc.substring(0, 300);
+            String coverUrl = coverFile != null ? "https://" + UPLOADS_HOST + "/covers/" + id + "/" + coverFile + ".512.jpg" : null;
+            out.add(new SearchItem(id, title, author, statusZh(str(attrs.get("status"))), desc, coverUrl, id()));
+        }
         return out;
     }
 
@@ -273,11 +324,29 @@ final class ComicMangaDex implements ComicSource {
             if (s != null) langs.add(s.toLowerCase(Locale.ROOT));
         }
         w.language = pickPreferredLang(langs).replace('-', '_');
+        String updatedRaw = str(attrs.get("updatedAt"));
+        if (updatedRaw != null && updatedRaw.length() >= 19) {
+            w.updatedAt = updatedRaw.substring(0, 19).replace('T', ' ');
+        } else if (updatedRaw != null) {
+            w.updatedAt = updatedRaw;
+        }
+        for (Object tagObj : arr(attrs.get("tags"))) {
+            Map<String, Object> tagAttrs = obj(obj(tagObj).get("attributes"));
+            String tagName = pickLocalized(tagAttrs.get("name"), "");
+            if (!tagName.isEmpty() && w.tags.size() < 8) {
+                w.tags.add(tagName);
+            }
+        }
         for (Object rel : arr(data.get("relationships"))) {
             Map<String, Object> rm = obj(rel);
             if ("author".equals(str(rm.get("type")))) {
                 String n = str(obj(rm.get("attributes")).get("name"));
-                if (n != null) w.author = n;
+                if (n != null && w.author.isEmpty()) w.author = n;
+            } else if ("cover_art".equals(str(rm.get("type")))) {
+                String cf = str(obj(rm.get("attributes")).get("fileName"));
+                if (cf != null && !cf.isEmpty()) {
+                    w.coverUrl = "https://" + UPLOADS_HOST + "/covers/" + id + "/" + cf + ".512.jpg";
+                }
             }
         }
         return w;

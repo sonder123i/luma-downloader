@@ -1,6 +1,7 @@
 package app.link.mobile;
 
 import java.util.List;
+import java.util.Collections;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -15,6 +16,9 @@ interface ComicSource {
     boolean canHandle(String urlOrId);
 
     List<SearchItem> search(String query, CancelToken cancel) throws ComicSourceException;
+    default List<SearchItem> browse(String mode, CancelToken cancel) throws ComicSourceException {
+        return Collections.emptyList();
+    }
     ComicPlan.Work getCatalog(String workId, CancelToken cancel) throws ComicSourceException;
     List<PageSpec> getPages(String workId, String groupId, String chapterId, CancelToken cancel)
             throws ComicSourceException;

@@ -88,11 +88,18 @@ final class PublicMedia {
         @Override public String toString(){return "P"+number+"  "+title;}
     }
     static final class Video {
-        final String bv,title;
+        final String bv,title,author,coverUrl;
+        final long durationSec;
         final List<Part> parts=new ArrayList<>();
         int index=-1;
         Video(JSONObject data,String id,int page)throws Exception {
             bv=data.getString("bvid"); title=data.getString("title");
+            JSONObject owner=data.optJSONObject("owner");
+            author=owner==null?"":owner.optString("name","");
+            String rawPic=data.optString("pic","");
+            if(rawPic.startsWith("http://"))rawPic="https://"+rawPic.substring(7);
+            coverUrl=(rawPic.startsWith("https://") && rawPic.contains("hdslb.com"))?rawPic:"";
+            durationSec=Math.max(0L,data.optLong("duration",0L));
             if(!bv.matches("BV[A-Za-z0-9]{10}") || !id.equals(id.startsWith("BV")?bv:"av"+data.getLong("aid")))
                 throw new Problem("视频编号与请求不一致。");
             JSONArray list=data.getJSONArray("pages");
@@ -133,18 +140,28 @@ final class PublicMedia {
             if(!choices.containsKey(reported))choices.put(reported,"画质 "+reported);
             JSONObject dash=data.optJSONObject("dash");
             if(dash!=null) {
-                Map<Integer,String> videos=new LinkedHashMap<>();
+                Map<Integer,String> avcVideos=new LinkedHashMap<>();
+                Map<Integer,String> hevcVideos=new LinkedHashMap<>();
                 JSONArray tracks=dash.getJSONArray("video");
                 for(int i=0;i<tracks.length();i++) {
                     JSONObject t=tracks.getJSONObject(i);
-                    if(t.optString("codecs").startsWith("avc1") && t.optInt("id")>0) {
-                        String address=trackUrl(t);
-                        if(address!=null)videos.putIfAbsent(t.getInt("id"),address);
+                    String codecs=t.optString("codecs");
+                    int id=t.optInt("id");
+                    if(id<=0)continue;
+                    String address=trackUrl(t);
+                    if(address==null)continue;
+                    if(codecs.startsWith("avc1")) {
+                        avcVideos.putIfAbsent(id,address);
+                    } else if(codecs.startsWith("hev1") || codecs.startsWith("hvc1")) {
+                        hevcVideos.putIfAbsent(id,address);
                     }
                 }
+                // Prefer H.264/AVC for widest compatibility; fall back to H.265/HEVC when AVC is absent
+                // (Android 10+ MediaExtractor/MediaMuxer natively supports both video/avc and video/hevc).
+                Map<Integer,String> videos=!avcVideos.isEmpty()?avcVideos:hevcVideos;
                 choices.keySet().retainAll(videos.keySet());
                 for(int q:videos.keySet())choices.putIfAbsent(q,"画质 "+q);
-                if(videos.isEmpty())throw new Problem("当前没有兼容的 H.264 视频轨道。");
+                if(videos.isEmpty())throw new Problem("当前没有兼容的 H.264 / H.265 视频轨道。");
                 quality=videos.containsKey(requested)?requested:videos.containsKey(reported)?reported:Collections.max(videos.keySet());
                 url=videos.get(quality);
                 size=-1;
@@ -157,24 +174,37 @@ final class PublicMedia {
                         audio=trackUrl(t); best=bitrate;
                     }
                 }
-                if(url==null || audio==null)throw new Problem("此画质缺少兼容的 H.264 视频或 AAC 音轨。");
+                if(url==null || audio==null)throw new Problem("此画质缺少兼容的 H.264/H.265 视频或 AAC 音轨。");
                 return;
             }
             quality=reported;
             JSONArray d=data.optJSONArray("durl");
             String fmt=data.optString("format");
-            if(d==null || d.length()!=1 || !("mp4".equals(fmt) || "hdmp4".equals(fmt)))
+            if(d==null || d.length()!=1 || !(fmt!=null && (fmt.equals("mp4") || fmt.equals("hdmp4") || fmt.startsWith("mp4"))))
                 throw new Problem("此分集未提供可用的单文件 MP4 或兼容音画轨道。");
             JSONObject file=d.getJSONObject(0);
             url=file.getString("url");size=file.optLong("size",-1);
-            if(!Sources.trusted(URI.create(url),"bilivideo.com"))
+            if(!Sources.trustedBiliCdn(URI.create(url)))
                 throw new Problem("媒体地址不是支持的 HTTPS 视频源。");
         }
         private String trackUrl(JSONObject track) {
             for(String key:new String[]{"baseUrl","base_url"}) {
                 String raw=track.optString(key);
-                try {if(Sources.trusted(URI.create(raw),"bilivideo.com"))return raw;}
-                catch(IllegalArgumentException ignored){}
+                if(raw!=null && !raw.isEmpty()) {
+                    try {if(Sources.trustedBiliCdn(URI.create(raw)))return raw;}
+                    catch(IllegalArgumentException ignored){}
+                }
+            }
+            for(String key:new String[]{"backupUrl","backup_url"}) {
+                JSONArray arr=track.optJSONArray(key);
+                if(arr==null)continue;
+                for(int i=0;i<arr.length();i++) {
+                    String raw=arr.optString(i);
+                    if(raw!=null && !raw.isEmpty()) {
+                        try {if(Sources.trustedBiliCdn(URI.create(raw)))return raw;}
+                        catch(IllegalArgumentException ignored){}
+                    }
+                }
             }
             return null;
         }
@@ -199,6 +229,12 @@ final class PublicMedia {
             single=new Stream(request(query+"0",v.ref(p)));
         } catch(Problem | JSONException ignored){}
         if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+        if(single==null) {
+            try {
+                single=new Stream(request(query+"1",v.ref(p)));
+            } catch(Problem | JSONException ignored){}
+            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+        }
         try {
             Stream dash=new Stream(request(query+"16",v.ref(p)),requested);
             return combine(single,dash,requested);

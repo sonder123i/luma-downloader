@@ -5,6 +5,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Pure-JVM online comic download job with pause/resume/cancel, verified caching,
@@ -306,39 +308,77 @@ final class ComicDownloadJob {
         synchronized (lock) { totalPages += specs.size(); }
         emit();
 
-        List<ComicPlan.Page> result = new ArrayList<>();
-        for (int i = 0; i < specs.size(); i++) {
-            checkpoint();
-            ComicSource.PageSpec spec = specs.get(i);
-            File cached = findValidCachedPage(chCache, spec.ordinal);
-            ComicImage.Info info = null;
-            if (cached != null) {
+        ComicPlan.Page[] ordered = new ComicPlan.Page[specs.size()];
+        int workers = Math.min(4, Math.max(1, specs.size()));
+        ExecutorService pool = Executors.newFixedThreadPool(workers, r -> {
+            Thread t = new Thread(r, "comic-page-dl");
+            t.setDaemon(true);
+            return t;
+        });
+        AtomicReference<Exception> firstError = new AtomicReference<>();
+        List<Future<?>> futures = new ArrayList<>(specs.size());
+        try {
+            for (int i = 0; i < specs.size(); i++) {
+                final int idx = i;
+                final ComicSource.PageSpec spec = specs.get(i);
+                futures.add(pool.submit(() -> {
+                    try {
+                        if (firstError.get() != null) return;
+                        checkpoint();
+                        File cached = findValidCachedPage(chCache, spec.ordinal);
+                        ComicImage.Info info = null;
+                        if (cached != null) {
+                            try {
+                                info = ComicImage.inspect(cached, 50_000_000L);
+                            } catch (Exception e) {
+                                cached = null;
+                            }
+                        }
+                        if (cached == null) {
+                            byte[] bytes = fetchWithRetry(spec);
+                            checkpoint();
+                            File tmp = new File(chCache, String.format(Locale.ROOT, ".part-%04d-%s.tmp", spec.ordinal, UUID.randomUUID()));
+                            try {
+                                Files.write(tmp.toPath(), bytes);
+                                info = ComicImage.inspect(tmp, 50_000_000L);
+                                File dst = new File(chCache, String.format(Locale.ROOT, "%04d%s", spec.ordinal, info.ext));
+                                Files.move(tmp.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                                cached = dst;
+                            } catch (ComicImage.BadImage e) {
+                                throw new ComicSourceException("page_invalid", "图片校验失败（" + e.reason + "）", false);
+                            } finally {
+                                if (tmp.exists()) tmp.delete();
+                            }
+                        }
+                        ordered[idx] = new ComicPlan.Page(spec.pageId, spec.ordinal, cached.getAbsolutePath(),
+                                info.ext, info.width, info.height, info.size, info.sha256);
+                        synchronized (lock) { completedPages++; }
+                        emit();
+                    } catch (Exception e) {
+                        firstError.compareAndSet(null, e);
+                    }
+                }));
+            }
+            for (Future<?> f : futures) {
                 try {
-                    info = ComicImage.inspect(cached, 50_000_000L);
-                } catch (Exception e) {
-                    cached = null;
+                    f.get();
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new CancelledException();
+                } catch (ExecutionException ee) {
+                    Throwable c = ee.getCause();
+                    if (c instanceof Exception) firstError.compareAndSet(null, (Exception) c);
                 }
             }
-            if (cached == null) {
-                byte[] bytes = fetchWithRetry(spec);
-                checkpoint();
-                File tmp = new File(chCache, String.format(Locale.ROOT, ".part-%04d-%s.tmp", spec.ordinal, UUID.randomUUID()));
-                try {
-                    Files.write(tmp.toPath(), bytes);
-                    info = ComicImage.inspect(tmp, 50_000_000L);
-                    File dst = new File(chCache, String.format(Locale.ROOT, "%04d%s", spec.ordinal, info.ext));
-                    Files.move(tmp.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                    cached = dst;
-                } catch (ComicImage.BadImage e) {
-                    throw new ComicSourceException("page_invalid", "图片校验失败（" + e.reason + "）", false);
-                } finally {
-                    if (tmp.exists()) tmp.delete();
-                }
-            }
-            result.add(new ComicPlan.Page(spec.pageId, spec.ordinal, cached.getAbsolutePath(),
-                    info.ext, info.width, info.height, info.size, info.sha256));
-            synchronized (lock) { completedPages++; }
-            emit();
+        } finally {
+            pool.shutdownNow();
+        }
+        Exception err = firstError.get();
+        if (err != null) throw err;
+        List<ComicPlan.Page> result = new ArrayList<>(ordered.length);
+        for (ComicPlan.Page p : ordered) {
+            if (p == null) throw new ComicSourceException("missing_pages", "章节部分页面未能完成下载", true);
+            result.add(p);
         }
         return result;
     }
