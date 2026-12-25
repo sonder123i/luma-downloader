@@ -1,0 +1,2160 @@
+{
+  "audit": {
+    "project": "Luma Downloader / 微光下载器",
+    "repo": "E:\\link",
+    "branch": "main",
+    "head": "7349831460df991b769a8d0bcbab0643299b51ed",
+    "tag": "v0.1.0 -> 22bd813 (from AUDIT-BRIEF.md)",
+    "audit_date": "2026-12-24",
+    "known_dirty": [
+      "docs/NEXT.md (M)",
+      "docs/README.md (M)",
+      "docs/plans/ANDROID-OSS-RESEARCH.md (??)"
+    ],
+    "tracked_files": 754,
+    "tracked_bytes_total_including_assets": 17421998
+  },
+  "methodology": {
+    "file_list": "git ls-files -z (754 tracked files @ 7349831)",
+    "line_counting": "total = splitlines(); blank; comment (Python: tokenize COMMENT tokens; others: leading //,#,/*,*,<!-- heuristic); code = total - blank - comment; binary/image excluded from line totals",
+    "python_ast": "ast.parse over 428 tracked .py files (utf-8-sig); 9,715 function/method defs total; 3,489 in link_downloader.*; branch count = count of If/For/While/Try/With/BoolOp/IfExp/comprehension/ExceptHandler nodes in AST walk (contains nested defs)",
+    "kotlin_java": "approximate regex+brace scan of 23 Android main source files (216 method-like spans); NOT a compiler-grade parser; unsupported/expression bodies/lambdas omitted; line counts from raw text",
+    "duplication": "normalized AST dump (docstring stripped, no identifiers renamed) grouped by SHA1 for functions >=6 lines; near-duplicate LinkPage functions measured with difflib.SequenceMatcher on raw and identifier-normalized text",
+    "exclusions": "tracked files only; untracked/ignored dirs excluded from line stats: .git .venv .tools .tmp build dist archives node_modules __pycache__ android/.gradle android/build design binaries test assets uv.lock full text excluded from business source; ui_next_poc counted separately as offline prototype (build_portable.py does not package it)"
+  },
+  "excluded_dirs_approx_size": [
+    {
+      "path": ".tmp",
+      "size": "7.8G",
+      "reason": "临时/构建验收数据（含审计输出）"
+    },
+    {
+      "path": "build",
+      "size": "7.5G",
+      "reason": "构建与验收副本"
+    },
+    {
+      "path": ".tools",
+      "size": "978M",
+      "reason": "本地工具/引擎二进制"
+    },
+    {
+      "path": "dist",
+      "size": "342M",
+      "reason": "已验收发布产物"
+    },
+    {
+      "path": ".venv",
+      "size": "265M",
+      "reason": "项目虚拟环境"
+    },
+    {
+      "path": "android/build",
+      "size": "92M",
+      "reason": "Gradle 构建产物"
+    },
+    {
+      "path": "design",
+      "size": "27M (73 tracked files)",
+      "reason": "设计/预览图片（tracked，未计入业务源码）"
+    },
+    {
+      "path": ".git",
+      "size": "20M",
+      "reason": "版本库"
+    },
+    {
+      "path": "archives",
+      "size": "18M",
+      "reason": "归档"
+    },
+    {
+      "path": "android/.gradle",
+      "size": "2.6M",
+      "reason": "Gradle 缓存"
+    },
+    {
+      "path": "third_party",
+      "size": "80K (5 tracked license texts)",
+      "reason": "第三方许可证文本"
+    },
+    {
+      "path": "网盘验收",
+      "size": "128K",
+      "reason": "本地验收材料（untracked）"
+    },
+    {
+      "path": "__pycache__ / .pytest_cache",
+      "size": "11K+",
+      "reason": "字节码/测试缓存"
+    }
+  ],
+  "category_stats": {
+    "android_misc": {
+      "files": 12,
+      "lines_total": 194,
+      "lines_code": 147,
+      "lang_files": {
+        "md": 1,
+        "json": 1,
+        "image": 10
+      }
+    },
+    "android_src": {
+      "files": 39,
+      "lines_total": 6468,
+      "lines_code": 5988,
+      "lang_files": {
+        "xml": 11,
+        "kts": 2,
+        "py": 1,
+        "kt": 7,
+        "properties": 1,
+        "pro": 1,
+        "java": 16
+      }
+    },
+    "android_test": {
+      "files": 15,
+      "lines_total": 1555,
+      "lines_code": 1332,
+      "lang_files": {
+        "java": 9,
+        "py": 6
+      }
+    },
+    "ci": {
+      "files": 11,
+      "lines_total": 804,
+      "lines_code": 719,
+      "lang_files": {
+        "yaml": 9,
+        "md": 2
+      }
+    },
+    "config": {
+      "files": 7,
+      "lines_total": 366,
+      "lines_code": 323,
+      "lang_files": {
+        "editorconfig": 1,
+        "gitattributes": 1,
+        "gitignore": 1,
+        "python-version": 1,
+        "json": 1,
+        "toml": 1,
+        "lock": 1
+      }
+    },
+    "design": {
+      "files": 73,
+      "lines_total": 2858,
+      "lines_code": 2136,
+      "lang_files": {
+        "md": 8,
+        "image": 62,
+        "qml": 2,
+        "py": 1
+      }
+    },
+    "docs": {
+      "files": 68,
+      "lines_total": 5743,
+      "lines_code": 3535,
+      "lang_files": {
+        "md": 67,
+        "html": 1
+      }
+    },
+    "extension": {
+      "files": 5,
+      "lines_total": 125,
+      "lines_code": 118,
+      "lang_files": {
+        "js": 3,
+        "json": 1,
+        "html": 1
+      }
+    },
+    "prototype_ui": {
+      "files": 32,
+      "lines_total": 10494,
+      "lines_code": 9350,
+      "lang_files": {
+        "py": 10,
+        "json": 8,
+        "qml": 14
+      }
+    },
+    "root_other": {
+      "files": 1,
+      "lines_total": 674,
+      "lines_code": 553,
+      "lang_files": {
+        "other": 1
+      }
+    },
+    "scripts": {
+      "files": 42,
+      "lines_total": 13275,
+      "lines_code": 11765,
+      "lang_files": {
+        "cmd": 3,
+        "csharp": 4,
+        "py": 26,
+        "powershell": 7,
+        "json": 1,
+        "inno": 1
+      }
+    },
+    "test_asset": {
+      "files": 8,
+      "lines_total": 0,
+      "lines_code": 0,
+      "lang_files": {
+        "binary": 6,
+        "image": 2
+      }
+    },
+    "third_party": {
+      "files": 5,
+      "lines_total": 1373,
+      "lines_code": 1113,
+      "lang_files": {
+        "txt": 4,
+        "md": 1
+      }
+    },
+    "windows_app": {
+      "files": 211,
+      "lines_total": 82169,
+      "lines_code": 72804,
+      "lang_files": {
+        "py": 165,
+        "qml": 43,
+        "js": 1,
+        "frag": 1,
+        "binary": 1
+      }
+    },
+    "windows_asset": {
+      "files": 8,
+      "lines_total": 10,
+      "lines_code": 10,
+      "lang_files": {
+        "svg": 6,
+        "image": 1,
+        "json": 1
+      }
+    },
+    "windows_test": {
+      "files": 217,
+      "lines_total": 91349,
+      "lines_code": 77654,
+      "lang_files": {
+        "csharp": 1,
+        "json": 1,
+        "binary": 1,
+        "py": 213,
+        "cnf": 1
+      }
+    }
+  },
+  "totals": {
+    "windows_app": {
+      "files": 210,
+      "lines_total": 82169,
+      "lines_code": 72804,
+      "py_files": 165,
+      "qml_files": 43,
+      "py_code": 59836,
+      "qml_code": 12894
+    },
+    "windows_tests": {
+      "test_py_files": 213,
+      "lines_total": 91260,
+      "lines_code": 77567,
+      "other_test_files": 4
+    },
+    "android": {
+      "src_java_kt_files": 23,
+      "src_java_files": 16,
+      "src_kt_files": 7,
+      "src_lines_total": 6064,
+      "src_lines_code": 5616,
+      "test_files": 15,
+      "test_lines": 1555
+    },
+    "scripts": {
+      "files": 42,
+      "lines_total": 13275,
+      "lines_code": 11765,
+      "lang_files": {
+        "cmd": 3,
+        "csharp": 4,
+        "py": 26,
+        "powershell": 7,
+        "json": 1,
+        "inno": 1
+      }
+    },
+    "prototype_ui_next_poc": {
+      "files": 32,
+      "lines_total": 10494,
+      "lines_code": 9350,
+      "lang_files": {
+        "py": 10,
+        "json": 8,
+        "qml": 14
+      }
+    },
+    "extension": {
+      "files": 5,
+      "lines_total": 125,
+      "lines_code": 118,
+      "lang_files": {
+        "js": 3,
+        "json": 1,
+        "html": 1
+      }
+    },
+    "docs_markdown": {
+      "files": 68,
+      "lines_total": 5743,
+      "lines_code": 3535,
+      "lang_files": {
+        "md": 67,
+        "html": 1
+      }
+    }
+  },
+  "windows_core_modules": [
+    {
+      "path": "link_downloader/__main__.py",
+      "lines": 835,
+      "role": "入口/经典 VideoWindow 装配/错误脱敏"
+    },
+    {
+      "path": "link_downloader/next_ui/app.py",
+      "lines": 285,
+      "role": "工作台 QML 应用装配/单实例/离线抓图"
+    },
+    {
+      "path": "link_downloader/next_ui/controller.py",
+      "lines": 7704,
+      "role": "RealStageController：QML 属性/槽 与全部业务编排"
+    },
+    {
+      "path": "link_downloader/next_ui/models.py",
+      "lines": 2966,
+      "role": "QAbstractListModel 系列：条目/选集/网盘/队列/历史/阶段"
+    },
+    {
+      "path": "link_downloader/next_ui/desktop_parity.py",
+      "lines": 1818,
+      "role": "桌面生命周期：托盘/热键/通知/主题/目录/退出/更新检查"
+    },
+    {
+      "path": "link_downloader/next_ui/preview_bridge.py",
+      "lines": 585,
+      "role": "异步解析/预览任务桥与元数据归一化"
+    },
+    {
+      "path": "link_downloader/next_ui/attachment_parity.py",
+      "lines": 1421,
+      "role": "附件/分集/图集输出计划与入队参数"
+    },
+    {
+      "path": "link_downloader/next_ui/pan_parity.py",
+      "lines": 1163,
+      "role": "网盘打开流程、设置回滚、目录路由"
+    },
+    {
+      "path": "link_downloader/next_ui/batch_parity.py",
+      "lines": 575,
+      "role": "批量选集/输出确认预览/命名"
+    },
+    {
+      "path": "link_downloader/next_ui/updater_bridge.py",
+      "lines": 943,
+      "role": "应用内更新桥（下载/验签/安装）"
+    },
+    {
+      "path": "link_downloader/video_queue.py",
+      "lines": 1756,
+      "role": "视频/直链任务队列：持久化、调度、恢复、发布对账"
+    },
+    {
+      "path": "link_downloader/download_job.py",
+      "lines": 443,
+      "role": "worker 子进程包装与成品发布"
+    },
+    {
+      "path": "link_downloader/worker.py",
+      "lines": 1732,
+      "role": "解析/下载子进程：yt-dlp/站点/图集/直链操作"
+    },
+    {
+      "path": "link_downloader/download_queue.py",
+      "lines": 845,
+      "role": "经典界面统一队列视图（QWidget，合并视频+网盘任务）"
+    },
+    {
+      "path": "link_downloader/pan_engine.py",
+      "lines": 397,
+      "role": "pan-engine 进程 JSON-lines IPC"
+    },
+    {
+      "path": "link_downloader/storage.py",
+      "lines": 22,
+      "role": "pan tasks.json 校验/错误分类"
+    },
+    {
+      "path": "link_downloader/settings.py",
+      "lines": 395,
+      "role": "settings.json 持久化与校验"
+    },
+    {
+      "path": "link_downloader/history.py",
+      "lines": 768,
+      "role": "历史 SQLite schema/查询/重开规则"
+    },
+    {
+      "path": "link_downloader/history_bridge.py",
+      "lines": 204,
+      "role": "历史写入桥与任务观察"
+    },
+    {
+      "path": "link_downloader/link_page.py",
+      "lines": 4152,
+      "role": "经典界面统一入口页（解析/选集/图集/输出确认/入队）"
+    },
+    {
+      "path": "link_downloader/pan_page.py",
+      "lines": 869,
+      "role": "经典网盘页"
+    },
+    {
+      "path": "link_downloader/web_media.py",
+      "lines": 1353,
+      "role": "网页/公开媒体解析与直链下载"
+    },
+    {
+      "path": "link_downloader/next_ui/qml/Main.qml",
+      "lines": 1113,
+      "role": "工作台主窗口/键盘事件入口/布局"
+    },
+    {
+      "path": "link_downloader/next_ui/qml/PosterStage.qml",
+      "lines": 1475,
+      "role": "结果舞台 UI"
+    },
+    {
+      "path": "link_downloader/next_ui/qml/SettingsOverlay.qml",
+      "lines": 1287,
+      "role": "设置覆盖层 UI"
+    }
+  ],
+  "android_core_modules": [
+    {
+      "path": "android/compose/app/link/mobile/MainActivity.kt",
+      "lines": 424,
+      "role": "Compose 宿主、权限/生命周期、布局与回调绑定"
+    },
+    {
+      "path": "android/compose/app/link/mobile/LinkViewModel.kt",
+      "lines": 1438,
+      "role": "唯一 ViewModel：解析/面板/批量/文档/队列/任务操作"
+    },
+    {
+      "path": "android/compose/app/link/mobile/ui/components/GeminiWorkspace.kt",
+      "lines": 902,
+      "role": "新建页工作台 UI"
+    },
+    {
+      "path": "android/compose/app/link/mobile/ui/components/TasksSurface.kt",
+      "lines": 500,
+      "role": "任务列表 UI 与操作"
+    },
+    {
+      "path": "android/compose/app/link/mobile/ui/components/DialogsAndSheets.kt",
+      "lines": 244,
+      "role": "确认弹窗与选择器"
+    },
+    {
+      "path": "android/compose/app/link/mobile/ui/components/PanBrowserSheet.kt",
+      "lines": 303,
+      "role": "123 网盘浏览/确认底部抽屉"
+    },
+    {
+      "path": "android/src/app/link/mobile/TransferService.java",
+      "lines": 510,
+      "role": "前台服务：串行下载、暂停/恢复、MediaStore 发布"
+    },
+    {
+      "path": "android/src/app/link/mobile/TransferQueue.java",
+      "lines": 139,
+      "role": "进程内队列与单写者令牌"
+    },
+    {
+      "path": "android/src/app/link/mobile/RangeFile.java",
+      "lines": 265,
+      "role": "HTTPS Range 续传/校验/重定向"
+    },
+    {
+      "path": "android/src/app/link/mobile/JoinTracks.java",
+      "lines": 136,
+      "role": "MediaExtractor/MediaMuxer 音画合并与 B 帧编辑"
+    },
+    {
+      "path": "android/src/app/link/mobile/PublicMedia.java",
+      "lines": 216,
+      "role": "B 站/公开媒体解析与 CDN 请求"
+    },
+    {
+      "path": "android/src/app/link/mobile/Pan123.java",
+      "lines": 97,
+      "role": "123 开放平台目录/下载地址"
+    },
+    {
+      "path": "android/src/app/link/mobile/LinkPlanner.java",
+      "lines": 93,
+      "role": "链接分类与批量汇总（纯 Java）"
+    },
+    {
+      "path": "android/src/app/link/mobile/ShareParser.java",
+      "lines": 137,
+      "role": "分享文本解析（纯 Java）"
+    },
+    {
+      "path": "android/src/app/link/mobile/TaskSnapshot.java",
+      "lines": 106,
+      "role": "任务卡片状态模型（纯 Java）"
+    },
+    {
+      "path": "android/src/app/link/mobile/TaskIndex.java",
+      "lines": 31,
+      "role": "持久化索引键集合"
+    },
+    {
+      "path": "android/src/app/link/mobile/ResumeLink.java",
+      "lines": 42,
+      "role": "Keystore AES-GCM 密封直链"
+    },
+    {
+      "path": "android/src/app/link/mobile/DirectBatch.java",
+      "lines": 97,
+      "role": "批量直链计划（纯 Java）"
+    },
+    {
+      "path": "android/src/app/link/mobile/DocumentCopy.java",
+      "lines": 95,
+      "role": "文档复制/文件名（纯 Java）"
+    },
+    {
+      "path": "android/src/app/link/mobile/ErrorMapper.java",
+      "lines": 40,
+      "role": "错误脱敏中文映射"
+    },
+    {
+      "path": "android/src/app/link/mobile/Sources.java",
+      "lines": 57,
+      "role": "可信域名/分享链接识别"
+    },
+    {
+      "path": "android/src/app/link/mobile/ServiceExit.java",
+      "lines": 28,
+      "role": "服务退出语义（纯 Java）"
+    }
+  ],
+  "build_and_maintenance_scripts": [
+    {
+      "path": "setup.ps1",
+      "role": "初始化 CPython/uv.lock/引擎/venv"
+    },
+    {
+      "path": "Luma.cmd / Luma-Classic.cmd / Link-Workbench.cmd",
+      "role": "源码根启动入口"
+    },
+    {
+      "path": "scripts/check.py",
+      "role": "Qt/Deno/FFmpeg/yt-dlp/pan-engine 本地自检"
+    },
+    {
+      "path": "scripts/build_portable.py",
+      "role": "便携包构建（固定 SOURCE_DATE_EPOCH，白名单裁剪 Qt/QML）"
+    },
+    {
+      "path": "scripts/verify_portable.py",
+      "role": "便携包冻结验收（SHA256SUMS、QML 离屏、pan123、SSRF、队列重开）"
+    },
+    {
+      "path": "scripts/build_inno_setup.py / scripts/luma_installer.iss / scripts/*.cs",
+      "role": "Inno Setup + WPF 安装器构建"
+    },
+    {
+      "path": "scripts/fetch_engines.py / scripts/make_update_manifest.py / scripts/publish_r2_mirror.py",
+      "role": "引擎获取、更新清单、R2 镜像发布"
+    },
+    {
+      "path": "scripts/workspace_audit.ps1 / workspace_archive.ps1 / workspace_clean.ps1 / scan_leaks.py",
+      "role": "工作区审计/归档/清理/泄漏扫描"
+    },
+    {
+      "path": "scripts/portable_checks/*.py",
+      "role": "便携包内运行检查（GUI smoke、队列重开、pan123、数据守卫）"
+    },
+    {
+      "path": "android/build.py",
+      "role": "Android Gradle 构建 + apksigner/zipalign 校验"
+    },
+    {
+      "path": "android/tests/check_*.py + fixture_https.py",
+      "role": "Android Java 内核/解析/Range 离线检查与本地夹具"
+    },
+    {
+      ".github/workflows/": {
+        "files": [
+          ".github/workflows/acceptance-install.yml",
+          ".github/workflows/ci.yml",
+          ".github/workflows/r2-preflight.yml",
+          ".github/workflows/r2-smoke.yml",
+          ".github/workflows/release.yml"
+        ],
+        "role": "CI/发布/R2 预检与冒烟/安装验收工作流"
+      }
+    }
+  ],
+  "test_entries": {
+    "windows_unit_integration": "tests/test_*.py (194 test modules tracked; 213 py files incl fixtures package modules); run via .venv/Scripts/python.exe -m unittest / pytest? (check CI: see .github/workflows/ci.yml)",
+    "android_offline": [
+      "python android/tests/check_parser.py",
+      "python android/tests/check_range.py",
+      "python android/tests/check_a08.py",
+      "python android/tests/check_a09.py",
+      "python android/tests/check_mux.py (needs ffmpeg + authorized sample)"
+    ],
+    "ci": "scripts/check.py; scripts/verify_portable.py"
+  },
+  "docs": {
+    "entry": [
+      "README.md",
+      "docs/NEXT.md",
+      "docs/README.md",
+      "docs/architecture/ARCHITECTURE.md",
+      "docs/DEVELOPMENT-RULES.md",
+      "docs/KNOWN-ISSUES.md",
+      "docs/PROJECT-STATE.md",
+      "docs/MASTER-PLAN.md",
+      "docs/PARITY-MATRIX.md",
+      "android/README.md",
+      "docs/plans/ANDROID-OSS-RESEARCH.md"
+    ],
+    "missing_required": []
+  },
+  "engines_and_dependencies": {
+    "python_runtime": "CPython 3.12.16 (.python-version)",
+    "python_deps": [
+      "PySide6-Essentials==6.12.0",
+      "yt-dlp[default,curl-cffi]==2026.11.23",
+      "yt-dlp-ejs==0.8.0",
+      "qrcode==8.2",
+      "zxing-cpp==3.2.2"
+    ],
+    "locked_external_engines": [
+      {
+        "name": "pan-engine (bundled in LinkDownloader-2.8.1-windows.zip)",
+        "url": "https://github.com/MoyerZhang-Claude/link-downloader/releases/download/v2.8.1/LinkDownloader-2.8.1-windows.zip",
+        "members": [
+          "pan-engine.exe",
+          "ffmpeg/ffmpeg.exe",
+          "ffmpeg/ffprobe.exe",
+          "ffmpeg/*.dll"
+        ]
+      },
+      {
+        "name": "Deno 2.9.8",
+        "url": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip",
+        "members": [
+          "deno.exe"
+        ]
+      }
+    ],
+    "android": {
+      "gradle": "9.4.1 (wrapper optional; build.py resolves GRADLE_HOME/cache/PATH)",
+      "agp": "9.1.0",
+      "kotlin": "2.3.10",
+      "compose_material3": "1.5.0",
+      "compileSdk": 37,
+      "targetSdk": 35,
+      "minSdk": 29,
+      "jvmTarget": "11",
+      "libs": "androidx.core 1.18.0, activity-compose 1.10.1, lifecycle 2.9.4, compose ui/foundation/animation 1.12.0, material-icons-extended 1.7.8"
+    },
+    "browser_extension": "extension/ (MV3? manifest.json)"
+  },
+  "startup_path": {
+    "default": "Luma.cmd -> python -m link_downloader --next-ui -> __main__.main() (no --classic) -> next_ui.app.run_next_ui() -> create_production_engine() -> QQmlApplicationEngine.load(next_ui/qml/Main.qml) -> RealStageController + DesktopController + WinFrameController; SingleInstanceGuard; run_with_recovery",
+    "classic": "--classic -> QApplication -> VideoWindow (__main__.py:61) -> PanPage + VideoQueue + HistoryBridge + DownloadQueue + LinkPage + HistoryPage",
+    "android": "MainActivity.onCreate -> setContent { LinkExpressiveTheme { LinkAppShell } } -> LinkViewModel (AndroidViewModel) -> TransferService.startForegroundService -> TransferService.onStartCommand -> worker executor -> RangeFile/JoinTracks -> MediaStore Downloads IS_PENDING publish -> SharedPreferences index"
+  },
+  "business_data_flow": [
+    "Windows 工作台解析: QML -> controller.submitMixedText/triggerParse -> PreviewBridge -> DownloadJob(worker subprocess) -> worker.run->inspect_* -> JSON lines -> PreviewBridge -> ParsedEntriesModel/EpisodeListModel -> QML",
+    "Windows 入队: QML -> controller.enqueueEntry/submitOutputConfirmation -> attachment_parity/batch_parity 计划 -> VideoQueue.enqueue_outputs (QSaveFile 单次持久化) -> VideoQueue._start -> DownloadJob.start -> worker.run->download* -> stage -> DownloadJob.process_finished publish_video/publish_output (独占 rename/link) -> VideoQueue.finished/commit_task -> HistoryBridge.observe/completed -> history.sqlite3",
+    "Windows 恢复: VideoQueue.load -> video-tasks.json 校验/迁移 -> recover_publish/recover_stage/recover_cleanup -> 重新调度或等待用户重试",
+    "Windows 网盘: controller/PanPage -> pan_engine.PanEngine.request(JSON line) -> pan-engine.exe -> ready/events(tasks/progress/captcha/storageError)/callback -> controller._pan_tasks_raw -> DownloadQueueModel；任务/账号持久化在 pan/ 由引擎管理(DPAPI)",
+    "Android 直链: 分享/粘贴 -> LinkViewModel.identify -> LinkPlanner.plan(ShareParser) -> UI 选项/批量 -> enqueue -> TransferService.start(intent id/name/url/ref/audio/expected/sealed/wifi) -> 静态 TransferQueue.activate -> onStartCommand -> worker -> RangeFile.download/JoinTracks.join -> MediaStore IS_PENDING=0 -> SharedPreferences linkTransfers 记录 file URI -> LinkViewModel ticker 每 1.2s 重建 TaskSnapshot.Card 列表"
+  ],
+  "persistence": [
+    {
+      "path": "%LOCALAPPDATA%/LinkDownloadDesktop (default_data_dir)",
+      "files": [
+        "settings.json",
+        "video-tasks.json (+ video-tasks.lock)",
+        "history.sqlite3",
+        "pan/ (pan-engine 数据目录，tasks.json 等，账号/令牌由引擎用 DPAPI 加密)",
+        "pan-unknown-receipts.json (ReceiptLedger)",
+        "public-thumbs-v1/*.rgba (≤128 文件，长边 ≤192px 公开缩略图缓存)"
+      ],
+      "owner": "SettingsStore / VideoQueue / HistoryStore / PanEngine / ReceiptLedger / PublicCovers",
+      "note": "私有 URL、提取码、会话上下文仅存在进程内（VideoQueue.private_urls/contexts/site_sources/channel_sources 与 controller._private_*），不写入 video-tasks.json 或历史。",
+      "evidence": "link_downloader/settings.py:22,104; link_downloader/video_queue.py:64-80; link_downloader/next_ui/controller.py:548-550; link_downloader/next_ui/receipt_ledger.py:42; link_downloader/public_covers.py:16-20; docs/architecture/ARCHITECTURE.md:60-66"
+    },
+    {
+      "path": "用户选择的下载目录 / 子目录",
+      "files": [
+        "成品文件（独占 rename/link 发布，不覆盖已有）",
+        "暂存目录（带所有权令牌）",
+        ".link-resume-* / .link-dash-* 断点文件"
+      ],
+      "owner": "DownloadJob.publish_video/publish_output + worker stage",
+      "note": "见 ARCHITECTURE.md 第 4-5 节与 download_job.py:52-103",
+      "evidence": "link_downloader/download_job.py:52-103"
+    },
+    {
+      "path": "Android SharedPreferences 'linkTransfers' / 'tasks'",
+      "files": [
+        "id (状态文本)",
+        "id.name/.time/.file/.doc/.pan/.wifi/.sealed",
+        "legacy DownloadManager id 映射"
+      ],
+      "owner": "TransferService + LinkViewModel",
+      "note": "文件系统 app files/transfers/<id>/{primary,audio,joined.mp4,*.checkpoint}；成品经 MediaStore 发布到 Download/Link；Keystore 密钥用于 .sealed 链接",
+      "evidence": "android/src/app/link/mobile/TransferService.java:23,183-187,383-464; android/compose/app/link/mobile/LinkViewModel.kt:185-186; android/src/app/link/mobile/TaskIndex.java:12-29; android/src/app/link/mobile/ResumeLink.java:12-41"
+    }
+  ],
+  "top_business_source_files": [
+    {
+      "path": "link_downloader/next_ui/controller.py",
+      "lang": "py",
+      "lines_total": 7704,
+      "lines_code": 7028
+    },
+    {
+      "path": "link_downloader/link_page.py",
+      "lang": "py",
+      "lines_total": 4152,
+      "lines_code": 3844
+    },
+    {
+      "path": "link_downloader/next_ui/models.py",
+      "lang": "py",
+      "lines_total": 2966,
+      "lines_code": 2599
+    },
+    {
+      "path": "link_downloader/next_ui/desktop_parity.py",
+      "lang": "py",
+      "lines_total": 1818,
+      "lines_code": 1613
+    },
+    {
+      "path": "link_downloader/video_queue.py",
+      "lang": "py",
+      "lines_total": 1756,
+      "lines_code": 1594
+    },
+    {
+      "path": "link_downloader/worker.py",
+      "lang": "py",
+      "lines_total": 1732,
+      "lines_code": 1485
+    },
+    {
+      "path": "link_downloader/next_ui/qml/PosterStage.qml",
+      "lang": "qml",
+      "lines_total": 1475,
+      "lines_code": 1381
+    },
+    {
+      "path": "link_downloader/next_ui/attachment_parity.py",
+      "lang": "py",
+      "lines_total": 1421,
+      "lines_code": 1264
+    },
+    {
+      "path": "link_downloader/web_media.py",
+      "lang": "py",
+      "lines_total": 1353,
+      "lines_code": 1185
+    },
+    {
+      "path": "link_downloader/next_ui/qml/SettingsOverlay.qml",
+      "lang": "qml",
+      "lines_total": 1287,
+      "lines_code": 1208
+    },
+    {
+      "path": "link_downloader/next_ui/pan_parity.py",
+      "lang": "py",
+      "lines_total": 1163,
+      "lines_code": 956
+    },
+    {
+      "path": "link_downloader/next_ui/qml/Main.qml",
+      "lang": "qml",
+      "lines_total": 1113,
+      "lines_code": 1020
+    },
+    {
+      "path": "link_downloader/link_input.py",
+      "lang": "py",
+      "lines_total": 1027,
+      "lines_code": 860
+    },
+    {
+      "path": "link_downloader/bilibili_login.py",
+      "lang": "py",
+      "lines_total": 1010,
+      "lines_code": 846
+    },
+    {
+      "path": "link_downloader/next_ui/updater_bridge.py",
+      "lang": "py",
+      "lines_total": 943,
+      "lines_code": 850
+    },
+    {
+      "path": "link_downloader/instagram_gallery.py",
+      "lang": "py",
+      "lines_total": 913,
+      "lines_code": 748
+    },
+    {
+      "path": "link_downloader/pan_page.py",
+      "lang": "py",
+      "lines_total": 869,
+      "lines_code": 783
+    },
+    {
+      "path": "link_downloader/kuaishou_gallery.py",
+      "lang": "py",
+      "lines_total": 855,
+      "lines_code": 717
+    },
+    {
+      "path": "link_downloader/download_queue.py",
+      "lang": "py",
+      "lines_total": 845,
+      "lines_code": 763
+    },
+    {
+      "path": "link_downloader/__main__.py",
+      "lang": "py",
+      "lines_total": 835,
+      "lines_code": 748
+    },
+    {
+      "path": "link_downloader/ui/gallery_picker.py",
+      "lang": "py",
+      "lines_total": 830,
+      "lines_code": 709
+    },
+    {
+      "path": "link_downloader/x_gallery.py",
+      "lang": "py",
+      "lines_total": 769,
+      "lines_code": 646
+    },
+    {
+      "path": "link_downloader/history.py",
+      "lang": "py",
+      "lines_total": 768,
+      "lines_code": 685
+    },
+    {
+      "path": "link_downloader/next_ui/qml/QueueIsland.qml",
+      "lang": "qml",
+      "lines_total": 752,
+      "lines_code": 687
+    },
+    {
+      "path": "link_downloader/xiaohongshu_gallery.py",
+      "lang": "py",
+      "lines_total": 727,
+      "lines_code": 631
+    },
+    {
+      "path": "link_downloader/next_ui/qml/InspectorPod.qml",
+      "lang": "qml",
+      "lines_total": 699,
+      "lines_code": 646
+    },
+    {
+      "path": "link_downloader/douyin_gallery.py",
+      "lang": "py",
+      "lines_total": 692,
+      "lines_code": 586
+    },
+    {
+      "path": "link_downloader/telegram_dialog.py",
+      "lang": "py",
+      "lines_total": 666,
+      "lines_code": 613
+    },
+    {
+      "path": "link_downloader/bilibili_opus.py",
+      "lang": "py",
+      "lines_total": 626,
+      "lines_code": 544
+    },
+    {
+      "path": "link_downloader/youtube_login.py",
+      "lang": "py",
+      "lines_total": 622,
+      "lines_code": 512
+    }
+  ],
+  "top_30_functions_python_ast": [
+    {
+      "module": "link_downloader.worker",
+      "qualname": "_run",
+      "start": 830,
+      "end": 1674,
+      "lines": 845,
+      "branch_nodes": 245
+    },
+    {
+      "module": "link_downloader.link_page",
+      "qualname": "LinkPage.__init__",
+      "start": 171,
+      "end": 667,
+      "lines": 497,
+      "branch_nodes": 9
+    },
+    {
+      "module": "link_downloader.next_ui.controller",
+      "qualname": "RealStageController.__init__",
+      "start": 527,
+      "end": 825,
+      "lines": 299,
+      "branch_nodes": 35
+    },
+    {
+      "module": "link_downloader.next_ui.controller",
+      "qualname": "RealStageController.enqueueEntry",
+      "start": 4219,
+      "end": 4506,
+      "lines": 288,
+      "branch_nodes": 154
+    },
+    {
+      "module": "link_downloader.next_ui.updater_bridge",
+      "qualname": "_default_download",
+      "start": 276,
+      "end": 540,
+      "lines": 265,
+      "branch_nodes": 96
+    },
+    {
+      "module": "link_downloader.link_page",
+      "qualname": "LinkPage.video_parsed",
+      "start": 1952,
+      "end": 2204,
+      "lines": 253,
+      "branch_nodes": 84
+    },
+    {
+      "module": "link_downloader.download_queue",
+      "qualname": "DownloadQueue.__init__",
+      "start": 145,
+      "end": 372,
+      "lines": 228,
+      "branch_nodes": 8
+    },
+    {
+      "module": "link_downloader.__main__",
+      "qualname": "VideoWindow.__init__",
+      "start": 62,
+      "end": 282,
+      "lines": 221,
+      "branch_nodes": 8
+    },
+    {
+      "module": "link_downloader.next_ui.controller",
+      "qualname": "RealStageController._on_preview_list",
+      "start": 2653,
+      "end": 2873,
+      "lines": 221,
+      "branch_nodes": 104
+    },
+    {
+      "module": "link_downloader.next_ui.attachment_parity",
+      "qualname": "plan_attachments",
+      "start": 608,
+      "end": 810,
+      "lines": 203,
+      "branch_nodes": 59
+    },
+    {
+      "module": "link_downloader.web_media",
+      "qualname": "_download_media",
+      "start": 1117,
+      "end": 1318,
+      "lines": 202,
+      "branch_nodes": 87
+    },
+    {
+      "module": "link_downloader.link_page",
+      "qualname": "LinkPage.start_video",
+      "start": 1289,
+      "end": 1488,
+      "lines": 200,
+      "branch_nodes": 27
+    },
+    {
+      "module": "link_downloader.settings_page",
+      "qualname": "SettingsDialog.__init__",
+      "start": 54,
+      "end": 245,
+      "lines": 192,
+      "branch_nodes": 10
+    },
+    {
+      "module": "link_downloader.next_ui.controller",
+      "qualname": "RealStageController._submit_next_pan_chunk",
+      "start": 6767,
+      "end": 6954,
+      "lines": 188,
+      "branch_nodes": 41
+    },
+    {
+      "module": "link_downloader.video_queue",
+      "qualname": "VideoQueue.enqueue",
+      "start": 823,
+      "end": 1008,
+      "lines": 186,
+      "branch_nodes": 93
+    },
+    {
+      "module": "link_downloader.next_ui.batch_parity",
+      "qualname": "output_confirmation_plan",
+      "start": 388,
+      "end": 571,
+      "lines": 184,
+      "branch_nodes": 74
+    },
+    {
+      "module": "link_downloader.next_ui.controller",
+      "qualname": "RealStageController._build_output_confirmation",
+      "start": 4726,
+      "end": 4904,
+      "lines": 179,
+      "branch_nodes": 101
+    },
+    {
+      "module": "link_downloader.next_ui.controller",
+      "qualname": "RealStageController._normalize_real_task",
+      "start": 1525,
+      "end": 1701,
+      "lines": 177,
+      "branch_nodes": 97
+    },
+    {
+      "module": "link_downloader.link_page",
+      "qualname": "LinkPage.show_detail",
+      "start": 2730,
+      "end": 2898,
+      "lines": 169,
+      "branch_nodes": 42
+    },
+    {
+      "module": "link_downloader.next_ui.preview_bridge",
+      "qualname": "PreviewBridge._finish_job",
+      "start": 380,
+      "end": 548,
+      "lines": 169,
+      "branch_nodes": 72
+    },
+    {
+      "module": "link_downloader.link_page",
+      "qualname": "LinkPage.add_entry",
+      "start": 3174,
+      "end": 3341,
+      "lines": 168,
+      "branch_nodes": 72
+    },
+    {
+      "module": "link_downloader.video_queue",
+      "qualname": "VideoQueue._start",
+      "start": 1130,
+      "end": 1297,
+      "lines": 168,
+      "branch_nodes": 58
+    },
+    {
+      "module": "link_downloader.next_ui.controller",
+      "qualname": "RealStageController._on_preview_metadata",
+      "start": 2467,
+      "end": 2629,
+      "lines": 163,
+      "branch_nodes": 86
+    },
+    {
+      "module": "link_downloader.history_page",
+      "qualname": "HistoryPage.__init__",
+      "start": 56,
+      "end": 216,
+      "lines": 161,
+      "branch_nodes": 3
+    },
+    {
+      "module": "link_downloader.public_network",
+      "qualname": "_make_handler",
+      "start": 94,
+      "end": 253,
+      "lines": 160,
+      "branch_nodes": 22
+    },
+    {
+      "module": "link_downloader.ui.icons",
+      "qualname": "_draw",
+      "start": 25,
+      "end": 177,
+      "lines": 153,
+      "branch_nodes": 35
+    },
+    {
+      "module": "link_downloader.pan_page",
+      "qualname": "PanPage.__init__",
+      "start": 38,
+      "end": 189,
+      "lines": 152,
+      "branch_nodes": 5
+    },
+    {
+      "module": "link_downloader.link_page",
+      "qualname": "LinkPage.show_collection_detail",
+      "start": 2900,
+      "end": 3050,
+      "lines": 151,
+      "branch_nodes": 45
+    },
+    {
+      "module": "link_downloader.video_queue",
+      "qualname": "VideoQueue.load",
+      "start": 224,
+      "end": 374,
+      "lines": 151,
+      "branch_nodes": 90
+    },
+    {
+      "module": "link_downloader.next_ui.attachment_parity",
+      "qualname": "summarize_bundle",
+      "start": 1133,
+      "end": 1278,
+      "lines": 146,
+      "branch_nodes": 85
+    }
+  ],
+  "top_functions_android_approx": [
+    {
+      "path": "android/compose/app/link/mobile/MainActivity.kt",
+      "name": "BoxWithConstraints",
+      "start": 178,
+      "end": 423,
+      "lines": 246
+    },
+    {
+      "path": "android/compose/app/link/mobile/ui/components/GeminiWorkspace.kt",
+      "name": "Column",
+      "start": 106,
+      "end": 337,
+      "lines": 232
+    },
+    {
+      "path": "android/src/app/link/mobile/RangeFile.java",
+      "name": "transfer",
+      "start": 144,
+      "end": 264,
+      "lines": 121
+    },
+    {
+      "path": "android/compose/app/link/mobile/LinkViewModel.kt",
+      "name": "buildTaskSnapshot",
+      "start": 1005,
+      "end": 1095,
+      "lines": 91
+    },
+    {
+      "path": "android/src/app/link/mobile/TransferService.java",
+      "name": "transfer",
+      "start": 381,
+      "end": 465,
+      "lines": 85
+    },
+    {
+      "path": "android/compose/app/link/mobile/MainActivity.kt",
+      "name": "onCreate",
+      "start": 66,
+      "end": 149,
+      "lines": 84
+    },
+    {
+      "path": "android/compose/app/link/mobile/ui/components/GeminiWorkspace.kt",
+      "name": "Column",
+      "start": 820,
+      "end": 901,
+      "lines": 82
+    },
+    {
+      "path": "android/src/app/link/mobile/JoinTracks.java",
+      "name": "join",
+      "start": 70,
+      "end": 135,
+      "lines": 66
+    },
+    {
+      "path": "android/src/app/link/mobile/TransferService.java",
+      "name": "fetch",
+      "start": 324,
+      "end": 379,
+      "lines": 56
+    },
+    {
+      "path": "android/src/app/link/mobile/TransferService.java",
+      "name": "run",
+      "start": 204,
+      "end": 257,
+      "lines": 54
+    },
+    {
+      "path": "android/compose/app/link/mobile/ui/components/DialogsAndSheets.kt",
+      "name": "ModalBottomSheet",
+      "start": 153,
+      "end": 205,
+      "lines": 53
+    },
+    {
+      "path": "android/compose/app/link/mobile/LinkViewModel.kt",
+      "name": "loadBiliStream",
+      "start": 660,
+      "end": 710,
+      "lines": 51
+    },
+    {
+      "path": "android/src/app/link/mobile/TransferService.java",
+      "name": "onStartCommand",
+      "start": 153,
+      "end": 202,
+      "lines": 50
+    },
+    {
+      "path": "android/compose/app/link/mobile/LinkViewModel.kt",
+      "name": "prepareBatchSummary",
+      "start": 452,
+      "end": 500,
+      "lines": 49
+    },
+    {
+      "path": "android/compose/app/link/mobile/LinkViewModel.kt",
+      "name": "restoreAllSealed",
+      "start": 1150,
+      "end": 1198,
+      "lines": 49
+    },
+    {
+      "path": "android/src/app/link/mobile/LinkPlanner.java",
+      "name": "plan",
+      "start": 45,
+      "end": 92,
+      "lines": 48
+    },
+    {
+      "path": "android/src/app/link/mobile/PublicMedia.java",
+      "name": "Stream",
+      "start": 115,
+      "end": 160,
+      "lines": 46
+    },
+    {
+      "path": "android/compose/app/link/mobile/LinkViewModel.kt",
+      "name": "confirmBatchQueue",
+      "start": 507,
+      "end": 550,
+      "lines": 44
+    },
+    {
+      "path": "android/compose/app/link/mobile/LinkViewModel.kt",
+      "name": "downloadDirectSingle",
+      "start": 400,
+      "end": 442,
+      "lines": 43
+    },
+    {
+      "path": "android/src/app/link/mobile/ShareParser.java",
+      "name": "parse",
+      "start": 94,
+      "end": 130,
+      "lines": 37
+    },
+    {
+      "path": "android/compose/app/link/mobile/LinkViewModel.kt",
+      "name": "loadPanLocation",
+      "start": 852,
+      "end": 887,
+      "lines": 36
+    },
+    {
+      "path": "android/src/app/link/mobile/ShareParser.java",
+      "name": "parseUrl",
+      "start": 57,
+      "end": 92,
+      "lines": 36
+    },
+    {
+      "path": "android/compose/app/link/mobile/LinkViewModel.kt",
+      "name": "inspectDocuments",
+      "start": 750,
+      "end": 783,
+      "lines": 34
+    },
+    {
+      "path": "android/compose/app/link/mobile/LinkViewModel.kt",
+      "name": "inspectBiliVideo",
+      "start": 606,
+      "end": 637,
+      "lines": 32
+    },
+    {
+      "path": "android/src/app/link/mobile/ErrorMapper.java",
+      "name": "classify",
+      "start": 9,
+      "end": 39,
+      "lines": 31
+    }
+  ],
+  "top_qml_files": [
+    {
+      "path": "link_downloader/next_ui/qml/PosterStage.qml",
+      "lines_total": 1475
+    },
+    {
+      "path": "link_downloader/next_ui/qml/SettingsOverlay.qml",
+      "lines_total": 1287
+    },
+    {
+      "path": "link_downloader/next_ui/qml/Main.qml",
+      "lines_total": 1113
+    },
+    {
+      "path": "link_downloader/next_ui/qml/QueueIsland.qml",
+      "lines_total": 752
+    },
+    {
+      "path": "link_downloader/next_ui/qml/InspectorPod.qml",
+      "lines_total": 699
+    },
+    {
+      "path": "link_downloader/next_ui/qml/PanOpticalAxis.qml",
+      "lines_total": 590
+    },
+    {
+      "path": "link_downloader/next_ui/qml/TimeFilmArchive.qml",
+      "lines_total": 572
+    },
+    {
+      "path": "link_downloader/next_ui/qml/EpisodePicker.qml",
+      "lines_total": 525
+    },
+    {
+      "path": "link_downloader/next_ui/qml/QueueWorkspace.qml",
+      "lines_total": 523
+    },
+    {
+      "path": "link_downloader/next_ui/qml/BatchBar.qml",
+      "lines_total": 457
+    },
+    {
+      "path": "link_downloader/next_ui/qml/CommandDock.qml",
+      "lines_total": 443
+    },
+    {
+      "path": "link_downloader/next_ui/qml/TransferRow.qml",
+      "lines_total": 431
+    },
+    {
+      "path": "link_downloader/next_ui/qml/OutputConfirmOverlay.qml",
+      "lines_total": 333
+    },
+    {
+      "path": "link_downloader/next_ui/qml/PanLibrary.qml",
+      "lines_total": 332
+    },
+    {
+      "path": "link_downloader/next_ui/qml/AttachmentOptions.qml",
+      "lines_total": 328
+    }
+  ],
+  "most_referenced_shared_modules": [
+    {
+      "module": "link_downloader.brand",
+      "path": "link_downloader/brand.py",
+      "inbound_file_count": 12,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/about_dialog.py",
+        "link_downloader/diagnostics.py",
+        "link_downloader/next_ui/app.py",
+        "link_downloader/next_ui/desktop_parity.py",
+        "link_downloader/next_ui/updater_bridge.py",
+        "link_downloader/onboarding.py",
+        "link_downloader/release_meta.py",
+        "link_downloader/toast_popup.py",
+        "link_downloader/tray.py",
+        "link_downloader/ui/components.py",
+        "link_downloader/update_check.py"
+      ],
+      "test_files_referencing": [
+        "tests/parity127_fixtures/cases_b3.py",
+        "tests/parity127_fixtures/harness.py",
+        "tests/test_installer_ui.py",
+        "tests/test_parity127_desktop.py",
+        "tests/test_parity127_desktop_followup.py",
+        "tests/test_parity127_pan_task3.py",
+        "tests/test_release_readiness.py"
+      ]
+    },
+    {
+      "module": "link_downloader.ui.icons",
+      "path": "link_downloader/ui/icons.py",
+      "inbound_file_count": 12,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/history_page.py",
+        "link_downloader/link_page.py",
+        "link_downloader/onboarding.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/settings_page.py",
+        "link_downloader/ui/__init__.py",
+        "link_downloader/ui/components.py",
+        "link_downloader/ui/gemini_workspace.py",
+        "link_downloader/ui/media_card.py",
+        "link_downloader/ui/media_card_cover.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_parity127_desktop.py",
+        "tests/test_parity127_desktop_followup.py",
+        "tests/test_ui_shell.py"
+      ]
+    },
+    {
+      "module": "link_downloader.pan_dialogs",
+      "path": "link_downloader/pan_dialogs.py",
+      "inbound_file_count": 10,
+      "inbound_modules_sample": [
+        "link_downloader/download_queue.py",
+        "link_downloader/history_page.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/controller.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/pan_recovery.py",
+        "link_downloader/pikpak_preview.py",
+        "link_downloader/share_search.py",
+        "link_downloader/telegram_dialog.py",
+        "link_downloader/torrent_verify.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_pan123.py"
+      ]
+    },
+    {
+      "module": "link_downloader.ui.theme",
+      "path": "link_downloader/ui/theme.py",
+      "inbound_file_count": 9,
+      "inbound_modules_sample": [
+        "link_downloader/download_queue.py",
+        "link_downloader/history_page.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/controller.py",
+        "link_downloader/onboarding.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/settings.py",
+        "link_downloader/settings_page.py",
+        "link_downloader/ui/__init__.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_batch_naming_ui.py",
+        "tests/test_cover_clear_ui.py",
+        "tests/test_default_output_ui.py",
+        "tests/test_entry_defaults.py",
+        "tests/test_history_relocate_ui.py",
+        "tests/test_next_ui_integration.py",
+        "tests/test_next_ui_motion.py",
+        "tests/test_orca_gallery_scale.py",
+        "tests/test_orca_gallery_widget.py",
+        "tests/test_orca_media_card.py",
+        "tests/test_orca_media_list.py",
+        "tests/test_orca_media_states.py",
+        "tests/test_orca_output_states.py",
+        "tests/test_orca_output_widget.py",
+        "tests/test_orca_picker_scale.py",
+        "tests/test_orca_picker_widget.py",
+        "tests/test_output_pipeline.py",
+        "tests/test_parity127_b6_persistence.py",
+        "tests/test_parity127_b6_round3_followup.py",
+        "tests/test_parity127_desktop.py",
+        "tests/test_parity127_desktop_followup.py",
+        "tests/test_parity127_pan_bridge.py",
+        "tests/test_parity127_pan_wiring.py",
+        "tests/test_qt_labels.py",
+        "tests/test_quality_details.py",
+        "tests/test_torrent_queue.py",
+        "tests/test_tray_coalesce.py",
+        "tests/test_ui_shell.py",
+        "tests/test_video_details.py",
+        "tests/test_video_directory_ui.py"
+      ]
+    },
+    {
+      "module": "link_downloader.ui.components",
+      "path": "link_downloader/ui/components.py",
+      "inbound_file_count": 8,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/history_page.py",
+        "link_downloader/link_page.py",
+        "link_downloader/onboarding.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/settings_page.py",
+        "link_downloader/ui/__init__.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_parity127_desktop.py",
+        "tests/test_parity127_desktop_followup.py"
+      ]
+    },
+    {
+      "module": "link_downloader.pan_engine",
+      "path": "link_downloader/pan_engine.py",
+      "inbound_file_count": 7,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/pan_recovery_bridge.py",
+        "link_downloader/pan_dialogs.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/pan_recovery.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_fault_injection.py",
+        "tests/test_m5_bundle_ui.py",
+        "tests/test_mega.py",
+        "tests/test_next_ui_contracts.py",
+        "tests/test_pan123.py",
+        "tests/test_parity127_pan_bridge.py",
+        "tests/test_pikpak_download.py",
+        "tests/test_queue_regression.py",
+        "tests/test_queue_speed_and_5113.py",
+        "tests/test_release_build_fixes.py",
+        "tests/test_ui_shell.py",
+        "tests/test_upstream_parity_e.py",
+        "tests/test_upstream_parity_g.py"
+      ]
+    },
+    {
+      "module": "link_downloader.ui.gemini_workspace",
+      "path": "link_downloader/ui/gemini_workspace.py",
+      "inbound_file_count": 7,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/history_page.py",
+        "link_downloader/link_page.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/settings_page.py",
+        "link_downloader/ui/__init__.py"
+      ],
+      "test_files_referencing": []
+    },
+    {
+      "module": "link_downloader.output_plan",
+      "path": "link_downloader/output_plan.py",
+      "inbound_file_count": 7,
+      "inbound_modules_sample": [
+        "link_downloader/comment_export.py",
+        "link_downloader/link_page.py",
+        "link_downloader/native_audio.py",
+        "link_downloader/output_confirmation.py",
+        "link_downloader/product_check.py",
+        "link_downloader/video_output.py",
+        "link_downloader/video_queue.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_m5.py",
+        "tests/test_output_confirmation_parity.py",
+        "tests/test_output_pipeline.py",
+        "tests/test_output_plan.py",
+        "tests/test_retry_directory.py"
+      ]
+    },
+    {
+      "module": "link_downloader.media_resume",
+      "path": "link_downloader/media_resume.py",
+      "inbound_file_count": 7,
+      "inbound_modules_sample": [
+        "link_downloader/dash_resume.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/http_resume.py",
+        "link_downloader/native_ranges.py",
+        "link_downloader/video_queue.py",
+        "link_downloader/web_media.py",
+        "link_downloader/worker.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_link_recovery.py",
+        "tests/test_media_ranges.py",
+        "tests/test_media_resume.py",
+        "tests/test_queue_recovery_hint.py",
+        "tests/test_review_media_c5.py",
+        "tests/test_transfer_recovery_local.py"
+      ]
+    },
+    {
+      "module": "link_downloader.history",
+      "path": "link_downloader/history.py",
+      "inbound_file_count": 7,
+      "inbound_modules_sample": [
+        "link_downloader/extension_bridge.py",
+        "link_downloader/history_bridge.py",
+        "link_downloader/history_page.py",
+        "link_downloader/next_ui/controller.py",
+        "link_downloader/next_ui/pan_recovery_bridge.py",
+        "link_downloader/next_ui/preview_bridge.py",
+        "link_downloader/subscriptions.py"
+      ],
+      "test_files_referencing": [
+        "tests/parity127_fixtures/cases_stable.py",
+        "tests/test_audio_extract.py",
+        "tests/test_batch_b_details_gallery.py",
+        "tests/test_bilibili_collection.py",
+        "tests/test_bilibili_favorites.py",
+        "tests/test_bilibili_login.py",
+        "tests/test_bilibili_opus.py",
+        "tests/test_bilibili_parts.py",
+        "tests/test_bilibili_space.py",
+        "tests/test_clip_download.py",
+        "tests/test_cn_batch.py",
+        "tests/test_cn_social.py",
+        "tests/test_completed_history.py",
+        "tests/test_cover_clear_ui.py",
+        "tests/test_cover_download.py",
+        "tests/test_danmaku_download.py",
+        "tests/test_douyin_gallery.py",
+        "tests/test_extension_bridge.py",
+        "tests/test_fault_injection.py",
+        "tests/test_history.py",
+        "tests/test_history_copy_path.py",
+        "tests/test_history_relocate_store.py",
+        "tests/test_history_relocate_ui.py",
+        "tests/test_instagram_gallery.py",
+        "tests/test_integrated_workflow.py",
+        "tests/test_kuaishou_gallery.py",
+        "tests/test_library_v1.py",
+        "tests/test_mega.py",
+        "tests/test_next_ui_contracts.py",
+        "tests/test_next_ui_integration.py",
+        "tests/test_next_ui_motion.py",
+        "tests/test_next_ui_receipt_ledger.py",
+        "tests/test_orca_media_card.py",
+        "tests/test_orca_media_states.py",
+        "tests/test_output_confirmation_parity.py",
+        "tests/test_output_pipeline.py",
+        "tests/test_pan123.py",
+        "tests/test_parity127_b6_persistence.py",
+        "tests/test_parity127_b6_round3_followup.py",
+        "tests/test_parity127_batch_support.py",
+        "tests/test_parity127_input.py",
+        "tests/test_parity127_media_consistency.py",
+        "tests/test_parity127_pan_task3.py",
+        "tests/test_parity127_pan_wiring.py",
+        "tests/test_phase2_core.py",
+        "tests/test_quality_details.py",
+        "tests/test_release_build_fixes.py",
+        "tests/test_result_dialog.py",
+        "tests/test_review_controller.py",
+        "tests/test_review_controller_audio.py",
+        "tests/test_review_controller_d1.py",
+        "tests/test_review_controller_f1_evidence.py",
+        "tests/test_review_controller_f1_extra.py",
+        "tests/test_review_media_c5.py",
+        "tests/test_review_media_c6.py",
+        "tests/test_review_queue_c1.py",
+        "tests/test_review_queue_d1.py",
+        "tests/test_review_queue_d1_boundary.py",
+        "tests/test_setup_uninstall.py",
+        "tests/test_subscriptions.py",
+        "tests/test_subtitle_download.py",
+        "tests/test_toolbox.py",
+        "tests/test_ui_shell.py",
+        "tests/test_web_media.py",
+        "tests/test_x_gallery.py",
+        "tests/test_xiaohongshu_gallery.py",
+        "tests/test_youtube_login.py",
+        "tests/test_youtube_playlist.py"
+      ]
+    },
+    {
+      "module": "link_downloader.download_job",
+      "path": "link_downloader/download_job.py",
+      "inbound_file_count": 6,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/preview_bridge.py",
+        "link_downloader/preview_service.py",
+        "link_downloader/subscriptions.py",
+        "link_downloader/video_queue.py"
+      ],
+      "test_files_referencing": [
+        "tests/parity127_fixtures/isolated_runner.py",
+        "tests/parity127_fixtures/support.py",
+        "tests/test_attach_failure.py",
+        "tests/test_audio_extract.py",
+        "tests/test_bilibili_favorites.py",
+        "tests/test_bilibili_space.py",
+        "tests/test_clip_download.py",
+        "tests/test_danmaku_download.py",
+        "tests/test_douyin_gallery.py",
+        "tests/test_fault_injection.py",
+        "tests/test_kernel_v2.py",
+        "tests/test_kuaishou_gallery.py",
+        "tests/test_m5_finish_ui.py",
+        "tests/test_m5_ui.py",
+        "tests/test_next_ui_contracts.py",
+        "tests/test_phase2_core.py",
+        "tests/test_preview_service.py",
+        "tests/test_release_build_fixes.py",
+        "tests/test_review_media_c5.py",
+        "tests/test_review_media_c6.py",
+        "tests/test_review_queue_c1.py",
+        "tests/test_review_queue_c2.py",
+        "tests/test_review_queue_c3.py",
+        "tests/test_subtitle_download.py",
+        "tests/test_transfer_flow.py",
+        "tests/test_x_gallery.py",
+        "tests/test_xiaohongshu_gallery.py",
+        "tests/test_youtube_playlist.py"
+      ]
+    },
+    {
+      "module": "link_downloader.ui.media_card_format",
+      "path": "link_downloader/ui/media_card_format.py",
+      "inbound_file_count": 6,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/result_dialog.py",
+        "link_downloader/ui/episode_picker.py",
+        "link_downloader/ui/gallery_picker.py",
+        "link_downloader/ui/media_card.py",
+        "link_downloader/ui/media_card_list.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_batch_naming_ui.py",
+        "tests/test_cover_clear_ui.py",
+        "tests/test_default_output_ui.py",
+        "tests/test_history_relocate_ui.py",
+        "tests/test_orca_gallery_scale.py",
+        "tests/test_orca_gallery_widget.py",
+        "tests/test_orca_media_card.py",
+        "tests/test_orca_media_list.py",
+        "tests/test_orca_media_states.py",
+        "tests/test_orca_output_states.py",
+        "tests/test_orca_output_widget.py",
+        "tests/test_orca_picker_scale.py",
+        "tests/test_orca_picker_widget.py",
+        "tests/test_qt_labels.py",
+        "tests/test_quality_details.py",
+        "tests/test_video_details.py",
+        "tests/test_video_directory_ui.py"
+      ]
+    },
+    {
+      "module": "link_downloader.platform_errors",
+      "path": "link_downloader/platform_errors.py",
+      "inbound_file_count": 6,
+      "inbound_modules_sample": [
+        "link_downloader/bilibili_opus.py",
+        "link_downloader/douyin_gallery.py",
+        "link_downloader/instagram_gallery.py",
+        "link_downloader/kuaishou_gallery.py",
+        "link_downloader/x_gallery.py",
+        "link_downloader/xiaohongshu_gallery.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_platform_error_propagation.py"
+      ]
+    },
+    {
+      "module": "link_downloader.link_input",
+      "path": "link_downloader/link_input.py",
+      "inbound_file_count": 6,
+      "inbound_modules_sample": [
+        "link_downloader/clipboard_watch.py",
+        "link_downloader/history.py",
+        "link_downloader/import_links.py",
+        "link_downloader/link_page.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/result_tools.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_audio_extract.py",
+        "tests/test_clip_download.py",
+        "tests/test_cn_share.py",
+        "tests/test_cover_download.py",
+        "tests/test_danmaku_download.py",
+        "tests/test_douyin_gallery.py",
+        "tests/test_instagram_gallery.py",
+        "tests/test_kuaishou_gallery.py",
+        "tests/test_link_input.py",
+        "tests/test_link_recovery.py",
+        "tests/test_m6_media.py",
+        "tests/test_m6_recovery.py",
+        "tests/test_mega.py",
+        "tests/test_mobile_shares.py",
+        "tests/test_pan123.py",
+        "tests/test_parity127_pan_bridge.py",
+        "tests/test_qr_import.py",
+        "tests/test_reliability_v2.py",
+        "tests/test_result_tools.py",
+        "tests/test_review_queue_d1.py",
+        "tests/test_subtitle_download.py",
+        "tests/test_ui_shell.py",
+        "tests/test_upstream_parity_abc.py",
+        "tests/test_x_gallery.py",
+        "tests/test_xiaohongshu_gallery.py"
+      ]
+    },
+    {
+      "module": "link_downloader.media_ranges",
+      "path": "link_downloader/media_ranges.py",
+      "inbound_file_count": 6,
+      "inbound_modules_sample": [
+        "link_downloader/download_job.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/http_resume.py",
+        "link_downloader/media_resume.py",
+        "link_downloader/web_media.py",
+        "link_downloader/worker.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_media_ranges.py",
+        "tests/test_transfer_recovery_local.py"
+      ]
+    },
+    {
+      "module": "link_downloader.download_queue",
+      "path": "link_downloader/download_queue.py",
+      "inbound_file_count": 5,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/pikpak_preview.py",
+        "link_downloader/share_search.py",
+        "link_downloader/telegram_dialog.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_failure_panel.py",
+        "tests/test_mega.py",
+        "tests/test_pan123.py",
+        "tests/test_pikpak_download.py",
+        "tests/test_queue_filters.py",
+        "tests/test_queue_priority.py",
+        "tests/test_queue_recovery_hint.py",
+        "tests/test_queue_regression.py",
+        "tests/test_remove_completed.py",
+        "tests/test_retry_directory.py",
+        "tests/test_telegram_dialog.py",
+        "tests/test_torrent_queue.py"
+      ]
+    },
+    {
+      "module": "link_downloader.media_binding",
+      "path": "link_downloader/media_binding.py",
+      "inbound_file_count": 5,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/history_page.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_cover_clear_ui.py",
+        "tests/test_cover_usage.py",
+        "tests/test_media_binding.py",
+        "tests/test_quality_details.py",
+        "tests/test_queue_phase.py",
+        "tests/test_result_dialog.py",
+        "tests/test_video_details.py"
+      ]
+    },
+    {
+      "module": "link_downloader.preview_service",
+      "path": "link_downloader/preview_service.py",
+      "inbound_file_count": 5,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/gallery_bridge.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/gallery_preview.py",
+        "link_downloader/next_ui/preview_bridge.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_gallery_bridge.py",
+        "tests/test_preview_service.py",
+        "tests/test_quality_details.py",
+        "tests/test_video_details.py"
+      ]
+    },
+    {
+      "module": "link_downloader.storage",
+      "path": "link_downloader/storage.py",
+      "inbound_file_count": 5,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/next_ui/controller.py",
+        "link_downloader/pan_engine.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/video_queue.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_business_audit_regressions.py",
+        "tests/test_clip_download.py",
+        "tests/test_parity127_pan_bridge.py",
+        "tests/test_queue_regression.py",
+        "tests/test_queue_v2.py",
+        "tests/test_r2_mirror.py",
+        "tests/test_r2_smoke.py",
+        "tests/test_review_controller.py",
+        "tests/test_review_controller_f1_extra.py"
+      ]
+    },
+    {
+      "module": "link_downloader.media_presentation",
+      "path": "link_downloader/media_presentation.py",
+      "inbound_file_count": 5,
+      "inbound_modules_sample": [
+        "link_downloader/gallery_bridge.py",
+        "link_downloader/media_binding.py",
+        "link_downloader/preview_service.py",
+        "link_downloader/ui/media_card.py",
+        "link_downloader/ui/media_card_list.py"
+      ],
+      "test_files_referencing": [
+        "tests/test_media_presentation.py",
+        "tests/test_orca_media_card.py",
+        "tests/test_orca_media_list.py",
+        "tests/test_orca_media_states.py",
+        "tests/test_quality_details.py",
+        "tests/test_queue_phase.py",
+        "tests/test_result_dialog.py",
+        "tests/test_result_tools.py",
+        "tests/test_video_details.py"
+      ]
+    }
+  ],
+  "responsibility_concentration_candidates": [
+    {
+      "path": "link_downloader/next_ui/controller.py",
+      "evidence": "7,704 lines, RealStageController 359 methods, 76 @Property, 138 @Slot, 54 Signals, 268 distinct private attributes (2,127 self._ accesses)",
+      "concerns": [
+        "QML 契约属性层",
+        "解析/预览编排",
+        "选集/图集/批量",
+        "输出确认",
+        "入队",
+        "网盘流程/扫码登录/验证码/分块提交",
+        "设置/主题/渲染档",
+        "历史/重定位",
+        "自动更新桥",
+        "剪贴板/快捷键"
+      ]
+    },
+    {
+      "path": "link_downloader/next_ui/models.py",
+      "evidence": "2,966 lines, 255 functions/methods, 8 model classes (EpisodeListModel, ParsedEntriesModel, PanBrowserModel, DownloadQueueModel, HistoryArchiveModel, PostProcessStagesModel, ...)",
+      "concerns": [
+        "多套 QAbstractListModel 混合显示归一化与业务选择规则"
+      ]
+    },
+    {
+      "path": "link_downloader/link_page.py",
+      "evidence": "4,152 lines, 131 functions/methods, LinkPage.__init__ 497 lines",
+      "concerns": [
+        "经典 UI 页面 + 解析/选集/图集/输出确认/入队/网盘联动"
+      ]
+    },
+    {
+      "path": "link_downloader/next_ui/desktop_parity.py",
+      "evidence": "1,818 lines, 135 functions/methods, 70+ broad except handlers",
+      "concerns": [
+        "桌面生命周期 + 托盘/热键/通知 + 设置/目录 + 更新检查"
+      ]
+    },
+    {
+      "path": "link_downloader/worker.py",
+      "evidence": "1,732 lines, _run() 845 lines / 245 branch nodes",
+      "concerns": [
+        "子进程操作分派 + yt-dlp 适配 + 直链/图集/字幕/音频/裁剪/直播下载 + 校验"
+      ]
+    }
+  ],
+  "key_entries_and_tests": [
+    {
+      "entry": "link_downloader/__main__.py:792 main()",
+      "role": "程序入口；默认转发 next_ui，--classic 走经典界面",
+      "tests": [
+        "tests/test_entry_defaults.py",
+        "tests/test_ui_shell.py",
+        "tests/test_next_ui_integration.py"
+      ]
+    },
+    {
+      "entry": "link_downloader/next_ui/app.py:76 create_production_engine / :162 run_next_ui",
+      "role": "工作台装配：QML 引擎、RealStageController、DesktopController、WinFrameController、StageImageProvider",
+      "tests": [
+        "tests/test_next_ui_integration.py",
+        "tests/test_next_ui_contracts.py",
+        "tests/test_parity127_desktop.py"
+      ]
+    },
+    {
+      "entry": "link_downloader/next_ui/controller.py:4219 enqueueEntry / :4960 submitOutputConfirmation",
+      "role": "工作台入队与输出确认提交",
+      "tests": [
+        "tests/test_next_ui_integration.py",
+        "tests/test_next_ui_contracts.py",
+        "tests/test_output_confirmation_parity.py",
+        "tests/test_review_controller.py"
+      ]
+    },
+    {
+      "entry": "link_downloader/next_ui/controller.py:4908 openOutputConfirmation / :4726 _build_output_confirmation",
+      "role": "输出确认预览构造与打开",
+      "tests": [
+        "tests/test_next_ui_integration.py",
+        "tests/test_output_confirmation_parity.py"
+      ]
+    },
+    {
+      "entry": "link_downloader/next_ui/controller.py:6639 panDownloadSelected / :6767 _submit_next_pan_chunk",
+      "role": "网盘分享选择与分块提交",
+      "tests": [
+        "tests/test_parity127_pan_bridge.py",
+        "tests/test_parity127_pan_task3.py",
+        "tests/test_review_controller.py"
+      ]
+    },
+    {
+      "entry": "link_downloader/video_queue.py:773 enqueue_outputs / :823 enqueue / :1130 _start",
+      "role": "本地视频/直链/图集任务持久化入队与调度",
+      "tests": [
+        "tests/test_output_confirmation_parity.py",
+        "tests/test_queue_regression.py",
+        "tests/test_queue_v2.py",
+        "tests/test_review_queue_d1.py"
+      ]
+    },
+    {
+      "entry": "link_downloader/download_job.py:135 start / :356 process_finished / :394 finish",
+      "role": "下载子进程生命周期与父进程发布",
+      "tests": [
+        "tests/test_output_pipeline.py",
+        "tests/test_fault_injection.py",
+        "tests/test_worker_phases.py"
+      ]
+    },
+    {
+      "entry": "link_downloader/worker.py:819 run / :830 _run / :1677 main",
+      "role": "下载/解析子进程入口与操作分派",
+      "tests": [
+        "tests/test_worker_phases.py",
+        "tests/test_output_pipeline.py",
+        "tests/test_parser_v2.py"
+      ]
+    },
+    {
+      "entry": "link_downloader/pan_engine.py:195 PanEngine / :277 request",
+      "role": "pan-engine 子进程 JSON 行 IPC 客户端",
+      "tests": [
+        "tests/test_fault_injection.py",
+        "tests/test_queue_regression.py",
+        "tests/test_next_ui_integration.py"
+      ]
+    },
+    {
+      "entry": "link_downloader/history_bridge.py:29 HistoryBridge / link_downloader/history.py:299 HistoryStore",
+      "role": "历史 SQLite 记录、绑定与查询",
+      "tests": [
+        "tests/test_history.py",
+        "tests/test_completed_history.py",
+        "tests/test_history_relocate_store.py"
+      ]
+    },
+    {
+      "entry": "link_downloader/link_page.py:3174 add_entry / :1289 start_video / :1952 video_parsed",
+      "role": "经典界面解析与入队",
+      "tests": [
+        "tests/test_review_queue_d1_boundary.py",
+        "tests/test_bilibili_parts.py",
+        "tests/test_cn_share.py"
+      ]
+    },
+    {
+      "entry": "link_downloader/pan_page.py:382 parse_share / :687 download / :765 submit_files",
+      "role": "经典网盘页面解析与提交",
+      "tests": [
+        "tests/test_review_controller.py",
+        "tests/test_m5_ui.py",
+        "tests/test_pan123.py"
+      ]
+    },
+    {
+      "entry": "android/src/app/link/mobile/TransferService.java:153 onStartCommand / :381 transfer",
+      "role": "Android 前台下载服务与成品发布",
+      "tests": [
+        "android/tests/check_a09.py (Java 内核 6 套)",
+        "Android 模拟器历史验收见 android/README.md（未在本轮复跑）"
+      ]
+    },
+    {
+      "entry": "android/compose/app/link/mobile/LinkViewModel.kt:179 LinkViewModel / :971 refreshTasks",
+      "role": "Android 单一 ViewModel（解析/面板/队列/操作）",
+      "tests": [
+        "无 Kotlin JVM 单测；仅 Java 内核测试覆盖 LinkPlanner/TaskSnapshot/TransferQueue 等"
+      ]
+    }
+  ],
+  "limitations": [
+    "Kotlin/Java 方法长度由正则+花括号启发式近似（216 条），未用编译器/PSI；不统计 lambda/表达式体/匿名类内部；仅作相对排序线索。",
+    "QML/JS 未做 AST 级复杂度分析；引用检查基于文本正则（stage.*/desktop.*），属性绑定读取（无括号）未逐一验证。",
+    "PySide6 类继承和 Qt 元对象信号均为静态源码阅读；未运行任何完整测试套件或安装包。",
+    "目录体积为 du -sh 近似值（含历史验收产物），仅说明排除范围，不用于任何性能结论。",
+    "ui_next_poc 为已跟踪离线原型，不参与打包（build_portable.py 仅打包 link_downloader 与 extension），本清单单列。",
+    "服务边界/权限/真机行为（Android 15 FGS 超时、进程死亡时机、MediaStore 行为）未在本轮实测，仅源码路径分析。"
+  ]
+}

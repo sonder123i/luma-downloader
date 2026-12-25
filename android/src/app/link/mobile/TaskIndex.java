@@ -10,12 +10,13 @@ import java.util.*;
 final class TaskIndex {
     /** Keys cleared when a task is removed, together with the task state itself. */
     static final List<String> REMOVED=Collections.unmodifiableList(Arrays.asList(
-        ".name",".time",".file",".doc",".sealed",".pan",".wifi"));
+        ".name",".time",".file",".doc",".sealed",".pan",".wifi",".receipt",".plan",".generation",".paused"));
     /**
-     * Keys a finished task must drop: the sealed link itself. The Wi-Fi and pan flags stay
+     * Keys a finished task must drop: the sealed link and restart-only metadata. The Wi-Fi and pan flags stay
      * because the completed card still shows its source, and neither holds a link or token.
      */
-    static final List<String> FINISHED=Collections.singletonList(".sealed");
+    static final List<String> FINISHED=Collections.unmodifiableList(Arrays.asList(
+        ".sealed",".plan",".generation",".paused"));
 
     static Set<String> remove(String id) {
         Set<String> keys=new LinkedHashSet<>();

@@ -1,5 +1,7 @@
 # LINK-HANDOFF.md · Link 项目当前交接
 
+> **历史包交接**：本文是旧版 0.0.0 / preview 测试包的交接记录，文中当时的“当前交接”、包哈希、待办与验收结论仅适用于记录时点；现行交接与发布状态见 [docs/NEXT.md](NEXT.md)。
+
 ## Luma v2 测试包重打（`build/luma-v2-verified/`，2026-12-20；合入 Item 122 B 站对标修复）
 
 - **产物与哈希**：`build/luma-v2-verified/LumaDownloader-0.0.0-win64-portable.zip`（**235,705,597 字节**，**5,769 文件**含 SHA256SUMS.txt，SHA-256 `862ea52c1f387097ee36156b2077437238882aeb49d1528135a9c5e7f66dbef2`）；`build/luma-v2-verified/Luma-Setup.exe`（**235,757,568 字节**，SHA-256 `09d4150c0880c118822fea5df7d96e536469e6334e20c80f13e76350e4ce0c26`）；`Luma-Setup.exe.bundle.sha256.txt` 内容为 ZIP 哈希 `862ea52c…`（非 EXE 哈希）；EXE 首个 `PK\x03\x04` 位于 offset **10572**，其后 ZIP 字节与便携包逐字节相同且仅出现 1 次。**0.0.0 / preview / 未签名测试版**，未伪造签名。

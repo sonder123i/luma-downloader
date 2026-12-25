@@ -5,6 +5,7 @@ Window {
     id: appWindow
 
     readonly property var ctrl: stage
+    readonly property var tokensRef: tokens
     // Desktop lifecycle bridge (absent in isolated QML harnesses that only inject `stage`).
     readonly property var desktopBridge: (typeof desktop !== "undefined" && desktop) ? desktop : null
 
@@ -420,6 +421,9 @@ Window {
                     Repeater {
                         model: [
                             { key: "entry", label: "工作台" },
+                            { key: "library", label: "资源库" },
+                            { key: "comic", label: "漫画" },
+                            { key: "files", label: "文件" },
                             { key: "pan", label: "网盘" },
                             { key: "queue", label: "队列" },
                             { key: "history", label: "历史" }
@@ -429,7 +433,7 @@ Window {
                             objectName: "route-" + modelData.key
                             paletteTokens: tokens
                             text: modelData.label
-                            inset: navSlot.compact ? 13 : 17
+                            inset: navSlot.compact ? (appWindow.width < 940 ? 9 : 12) : 15
                             selected: ctrl.activeRoute === modelData.key
                             showDot: modelData.key === "queue"
                                      && ((ctrl.downloadQueueModel.activeCount || 0)
@@ -707,6 +711,28 @@ Window {
                     stage: appWindow.ctrl
                 }
 
+                Loader {
+                    id: comicPageLoader
+                    active: (typeof comic !== "undefined" && comic) ? true : false
+                    visible: active && ctrl.activeRoute === "comic"
+                    anchors.fill: parent
+                    sourceComponent: ComicWorkspace {
+                        tokens: appWindow.tokensRef
+                        cb: (typeof comic !== "undefined" && comic) ? comic : null
+                    }
+                }
+
+                Loader {
+                    id: filesPageLoader
+                    active: (typeof files !== "undefined" && files) ? true : false
+                    visible: active && ctrl.activeRoute === "files"
+                    anchors.fill: parent
+                    sourceComponent: FilesWorkspace {
+                        tokens: appWindow.tokensRef
+                        cb: (typeof files !== "undefined" && files) ? files : null
+                    }
+                }
+
                 PanOpticalAxis {
                     id: panPage
                     visible: ctrl.activeRoute === "pan"
@@ -733,6 +759,18 @@ Window {
                     anchors.fill: parent
                     tokens: tokens
                     stage: appWindow.ctrl
+                }
+
+                Loader {
+                    id: smartPageLoader
+                    objectName: "smartPageLoader"
+                    active: typeof smart !== "undefined" && smart !== null
+                    visible: active && ctrl.activeRoute === "library"
+                    anchors.fill: parent
+                    sourceComponent: SmartWorkspace {
+                        tokens: appWindow.tokensRef
+                        sb: smart
+                    }
                 }
             }
         }

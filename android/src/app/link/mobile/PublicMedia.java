@@ -9,6 +9,8 @@ import org.json.*;
 
 final class PublicMedia {
     static final String UA="Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/122.0 Mobile Safari/537.36";
+    /** Bilibili CDN rejects browser-mobile UAs with HTTP 403; use standard desktop Chrome UA for media bytes. */
+    static final String MEDIA_UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
     static final String API="https://api.bilibili.com/x/";
     static final class Problem extends IOException {
         Problem(String message){ super(message); }
@@ -17,13 +19,22 @@ final class PublicMedia {
         return configure((HttpURLConnection)uri.toURL().openConnection(),referer);
     }
     static HttpURLConnection configure(HttpURLConnection c,String referer) {
+        return configure(c,referer,UA);
+    }
+    static HttpURLConnection configure(HttpURLConnection c,String referer,String userAgent) {
         c.setConnectTimeout(9000);
         c.setReadTimeout(15000);
         c.setUseCaches(false);
         c.setInstanceFollowRedirects(false);
-        c.setRequestProperty("User-Agent",UA);
+        c.setRequestProperty("User-Agent",userAgent);
         if(referer!=null)c.setRequestProperty("Referer",referer);
         return c;
+    }
+    static HttpURLConnection openMedia(URI uri,String referer)throws IOException {
+        return configure((HttpURLConnection)uri.toURL().openConnection(),referer,MEDIA_UA);
+    }
+    static HttpURLConnection configureMedia(HttpURLConnection c,String referer) {
+        return configure(c,referer,MEDIA_UA);
     }
     static JSONObject request(String path,String ref)throws Exception {
         HttpURLConnection c=connect(URI.create(API+path),ref);
@@ -151,7 +162,8 @@ final class PublicMedia {
             }
             quality=reported;
             JSONArray d=data.optJSONArray("durl");
-            if(d==null || d.length()!=1 || !data.optString("format").startsWith("mp4"))
+            String fmt=data.optString("format");
+            if(d==null || d.length()!=1 || !("mp4".equals(fmt) || "hdmp4".equals(fmt)))
                 throw new Problem("此分集未提供可用的单文件 MP4 或兼容音画轨道。");
             JSONObject file=d.getJSONObject(0);
             url=file.getString("url");size=file.optLong("size",-1);

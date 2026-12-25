@@ -5,8 +5,6 @@ import android.content.*;
 import android.content.pm.ServiceInfo;
 import android.net.*;
 import android.os.*;
-import android.provider.MediaStore;
-import android.webkit.MimeTypeMap;
 import java.io.*;
 import java.net.*;
 import java.util.*;
@@ -73,21 +71,87 @@ public final class TransferService extends Service {
         return pending.containsKey(id)?"已暂停":"";
     }
     /** Pause a queued or running item immediately; also disconnects an active socket. */
-    static boolean pause(String id) {
+    static boolean pause(Context context,String id) {
         TransferQueue.State prev=queue.pause(id);
         if(prev==null)return false;
+        context.getSharedPreferences(STORE,MODE_PRIVATE).edit().putBoolean(id+".paused",true).apply();
         ActiveHandle handle=activeHandles.get(id);
         if(handle!=null)handle.abort();
         return true;
     }
 
+    // Keep IO outside the queue monitor. A busy id is never a free slot.
+    private static final Set<String> reconciling=ConcurrentHashMap.newKeySet();
+
+    static boolean hasJournal(Context context,String id) {
+        return Publication.journal(new File(context.getFilesDir(),"transfers/"+id)).exists();
+    }
+
+    // The task page polls frequently. Never rehash a blocked large file on every tick.
+    private static final Map<String,Long> retryAfter=new ConcurrentHashMap<>();
+
+    static boolean needsCheck(Context context,String id) {
+        if(!hasJournal(context,id))return false;
+        if(queue.hasWriter(id))return false;
+        Long after=retryAfter.get(id);
+        if(after!=null && SystemClock.elapsedRealtime()<after)return true;
+        return reconcile(context,id)==Publication.State.CHECK;
+    }
+
+    static Publication.State reconcile(Context context,String id) {
+        if(!id.matches("[0-9a-f]{64}") || !reconciling.add(id))return Publication.State.CHECK;
+        try {
+            if(queue.hasWriter(id) || queue.active(id))return Publication.State.CHECK;
+            Publication.State state=new MediaPublication(context,id).reconcile();
+            if(state==Publication.State.CHECK)retryAfter.put(id,SystemClock.elapsedRealtime()+60000L);
+            else retryAfter.remove(id);
+            if(state==Publication.State.SAVED && queue.remove(id))pending.remove(id);
+            return state;
+        } finally {reconciling.remove(id);}
+    }
+
+    static boolean forget(Context context,String id) {
+        if(!id.matches("[0-9a-f]{64}") || !reconciling.add(id))return false;
+        try {
+            if(scheduled(id) || queue.hasWriter(id) || hasJournal(context,id))return false;
+            SharedPreferences index=context.getSharedPreferences(STORE,MODE_PRIVATE);
+            if(!index.contains(id+".file"))return false;
+            SharedPreferences.Editor editor=index.edit();
+            for(String key:TaskIndex.remove(id))editor.remove(key);
+            return editor.commit();
+        } finally {reconciling.remove(id);}
+    }
+
     static boolean discard(Context context,String id) {
+        if(id==null || !reconciling.add(id))return false;
+        try {return discardLocked(context,id);}
+        finally {reconciling.remove(id);}
+    }
+
+    private static boolean discardLocked(Context context,String id) {
         if(id==null || !id.matches("[0-9a-f]{64}")) return false;
         SharedPreferences index=context.getSharedPreferences(STORE,MODE_PRIVATE);
         if(index.contains(id+".file"))return false;
+        if(hasJournal(context,id))return discardJournalLocked(context,id,index);
         // Taking the queue entry first is the single-writer guard: no run can begin now,
         // and a live writer makes this fail before any file is touched.
         if(!queue.remove(id))return false;
+        // A writer could have finished between the first check and queue removal.
+        if(index.contains(id+".file") || hasJournal(context,id))return false;
+        return deleteFolderAndForget(context,id,index);
+    }
+
+    /** User-confirmed exit from a stuck CHECK card. Never deletes published (non-pending) files. */
+    private static boolean discardJournalLocked(Context context,String id,SharedPreferences index) {
+        if(queue.active(id) || queue.hasWriter(id))return false;
+        if(!queue.remove(id))return false;
+        // Best effort removal of our own pending row only; a user exit never depends on MediaStore state.
+        try {new MediaPublication(context,id).cancelForDiscard();} catch(RuntimeException ignored) {}
+        if(index.contains(id+".file"))return false;
+        return deleteFolderAndForget(context,id,index);
+    }
+
+    private static boolean deleteFolderAndForget(Context context,String id,SharedPreferences index) {
         File folder=new File(context.getFilesDir(),"transfers/"+id);
         if(folder.exists()) {
             File[] children=folder.listFiles();
@@ -110,17 +174,49 @@ public final class TransferService extends Service {
     static boolean start(Context context,Intent request) {
         String id=request==null?null:request.getStringExtra("id");
         if(id==null || !id.matches("[0-9a-f]{64}"))return false;
+        if(!reconciling.add(id))return false;
+        try {
+            if(hasJournal(context,id) ||
+                context.getSharedPreferences(STORE,MODE_PRIVATE).contains(id+".file"))return false;
+            return startReserved(context,request,id);
+        } finally {reconciling.remove(id);}
+    }
+
+    private static boolean startReserved(Context context,Intent request,String id) {
+        SharedPreferences index=context.getSharedPreferences(STORE,MODE_PRIVATE);
+        String expected=request.getStringExtra("restoreGeneration");
+        if(!RecoveryPlan.current(expected,index.getString(id+".generation",null),
+                request.getBooleanExtra("restoreSealed",false),request.getStringExtra("sealed"),
+                index.getString(id+".sealed",null)))return false;
+        boolean doc=request.hasExtra("doc"),pan=request.getLongExtra("expected",-1)>=0;
+        RecoveryPlan plan=RecoveryPlan.read(request.getStringExtra("plan"),doc,pan);
+        if(request.getStringExtra("name")==null ||
+            !plan.matchesRequest(id,doc,pan,request.getStringExtra("audio")!=null))return false;
         int token=queue.activate(id);
         if(token<0)return false;
-        request.putExtra("token",token);
-        if(request.hasExtra("doc")) {
-            Uri document=request.getParcelableExtra("doc");
-            request.setClipData(ClipData.newRawUri("document",document));
-            request.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        }
-        try {context.startForegroundService(request);}
-        catch(RuntimeException e){queue.rollbackActivate(id,token);throw e;}
-        return true;
+        try {
+            String generation=UUID.randomUUID().toString();
+            // Callers use IO. Persist the complete choice before handing off to the system.
+            boolean saved=index.edit().putString(id+".generation",generation)
+                .putString(id+".plan",plan.encode()).putBoolean(id+".paused",false)
+                .putString(id+".sealed",request.getStringExtra("sealed"))
+                .putBoolean(id+".wifi",request.getBooleanExtra("wifi",false))
+                .putBoolean(id+".pan",pan).putBoolean(id+".doc",doc)
+                .putString(id,"排队中").putString(id+".name",request.getStringExtra("name"))
+                .putLong(id+".time",System.currentTimeMillis()).commit();
+            if(!saved) {
+                queue.rollbackActivate(id,token);
+                return false;
+            }
+            request.putExtra("token",token).putExtra("restoreGeneration",generation);
+            if(doc) {
+                Uri document=request.getParcelableExtra("doc");
+                request.setClipData(ClipData.newRawUri("document",document));
+                request.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            context.startForegroundService(request);
+            return true;
+        } catch(RuntimeException e){queue.rollbackActivate(id,token);throw e;}
     }
 
     @Override public IBinder onBind(Intent intent){return null;}
@@ -165,11 +261,8 @@ public final class TransferService extends Service {
         // or it would overwrite a newer request or resurrect a discarded task.
         int token=request.getIntExtra("token",0);
         if(token<=0) {
-            token=queue.activate(id);
-            if(token<0) {
-                if(queue.activeCount()==0)stopSelfResult(startId);
-                return START_NOT_STICKY;
-            }
+            if(queue.activeCount()==0)stopSelfResult(startId);
+            return START_NOT_STICKY;
         }
         TransferQueue.State accepted=queue.accept(id,token);
         if(accepted==null) {
@@ -180,11 +273,7 @@ public final class TransferService extends Service {
         final boolean held=accepted==TransferQueue.State.PAUSED;
         pending.put(id,request);
         owned.add(id);
-        prefs.edit().putString(id+".sealed",request.getStringExtra("sealed"))
-            .putBoolean(id+".wifi",request.getBooleanExtra("wifi",false))
-            .putBoolean(id+".pan",request.getLongExtra("expected",-1)>=0)
-            .putString(id,held?"已暂停":"排队中").putString(id+".name",name)
-            .putBoolean(id+".doc",request.hasExtra("doc")).putLong(id+".time",System.currentTimeMillis()).apply();
+        if(held)prefs.edit().putBoolean(id+".paused",true).putString(id,"已暂停").apply();
         if(held) {
             // Paused before this request arrived: keep it for resuming, do not run it.
             if(queue.activeCount()==0)stopSelfResult(startId);
@@ -308,15 +397,23 @@ public final class TransferService extends Service {
     }
 
     HttpURLConnection openConnection(Network network,URI uri,String ref,boolean followAuto)throws IOException {
+        return openConnection(network,uri,ref,followAuto,false);
+    }
+
+    HttpURLConnection openConnection(Network network,URI uri,String ref,boolean followAuto,boolean afterBiliRedirect)throws IOException {
+        boolean officialCdn=uri!=null && (Sources.trusted(uri,"bilivideo.com") || Sources.trusted(uri,"bilivideo.cn"));
         if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null || uri.getRawUserInfo()!=null)
             throw new RangeFile.Invalid();
-        if(ref!=null && !Sources.trusted(uri,"bilivideo.com") && !Sources.trusted(uri,"bilivideo.cn"))
+        // Initial requests carrying a Bilibili Referer must target official bilivideo domains. After a
+        // legitimate 302 from bilivideo.com to a partner CDN (e.g. *.nexitech.cn), follow over HTTPS and
+        // send only the generic origin referer https://www.bilibili.com/ (partner CDNs enforce bilibili
+        // anti-leech Referer check and return 403 without it), never a video-specific URL or user info.
+        if(ref!=null && !officialCdn && !afterBiliRedirect)
             throw new RangeFile.Invalid();
-        String effectiveRef=(ref!=null && (Sources.trusted(uri,"bilivideo.com") || Sources.trusted(uri,"bilivideo.cn")))
-            ?ref:null;
+        String effectiveRef=ref==null?null:(officialCdn?ref:"https://www.bilibili.com/");
         HttpURLConnection c=wifiOnly && network!=null
-            ?PublicMedia.configure((HttpURLConnection)network.openConnection(uri.toURL()),effectiveRef)
-            :PublicMedia.connect(uri,effectiveRef);
+            ?PublicMedia.configureMedia((HttpURLConnection)network.openConnection(uri.toURL()),effectiveRef)
+            :PublicMedia.openMedia(uri,effectiveRef);
         if(followAuto)c.setInstanceFollowRedirects(true);
         return c;
     }
@@ -341,7 +438,8 @@ public final class TransferService extends Service {
                 if(remainingBytes>0)ensureSpace(file.getParentFile(),remainingBytes,16L*1024*1024);
             }
             public HttpURLConnection openRedirect(URI next)throws IOException {
-                return openConnection(boundNetwork[0],next,ref,false);
+                boolean cameFromBili=ref!=null;
+                return openConnection(boundNetwork[0],next,ref,false,cameFromBili);
             }
         };
         RangeFile.download(file,raw,()->{
@@ -409,59 +507,33 @@ public final class TransferService extends Service {
             long docSize=request.getLongExtra("size",-1);
             if(docSize>0)ensureSpace(folder,docSize,8L*1024*1024);
         }
-        ContentValues values=new ContentValues();
-        values.put(MediaStore.MediaColumns.DISPLAY_NAME,name);
-        values.put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Link");
-        int dot=name.lastIndexOf('.');
-        String ext=dot>=0?name.substring(dot+1).toLowerCase(Locale.ROOT):"";
-        String type=ext.isEmpty()?null:MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
-        values.put(MediaStore.MediaColumns.MIME_TYPE,type==null?"application/octet-stream":type);
-        values.put(MediaStore.MediaColumns.IS_PENDING,1);
-        ContentResolver resolver=getContentResolver();
-        Uri dest=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
-        if(dest==null)throw new IOException();
-        boolean published=false;
-        try {
-            try(OutputStream out=resolver.openOutputStream(dest)) {
-                if(out==null)throw new IOException();
-                if(doc!=null) {
-                    status(id,name,"正在读取授权文件",-2);
-                    last=0;
-                    try(InputStream in=getContentResolver().openInputStream(doc)) {
-                        DocumentCopy.copy(in,out,request.getLongExtra("size",-1),(got,total)->{
-                            check(id,handle);
-                            long now=SystemClock.elapsedRealtime();
-                            if(last==0 || now-last>750) {
-                                last=now;
-                                int pct=total>0?(int)Math.max(0,Math.min(100,got*100/total)):-2;
-                                status(id,name,"读取中 · "+(total>0?pct+"%":(got/1024)+" KB"),pct);
-                            }
-                        });
-                    }
-                } else try(InputStream in=new FileInputStream(output)) {
-                    DocumentCopy.copy(in,out,output.length(),(got,total)->check(id,handle));
+        File source=output;
+        MediaPublication store=new MediaPublication(this,id);
+        Publication publication=new Publication(folder,name);
+        // Persist the indexed task before an insert can leave an orphan.
+        Publication.require(prefs.edit().putString(id+".receipt",publication.token).commit());
+        String actual=publication.create(store,out->{
+            if(doc!=null) {
+                status(id,name,"正在读取授权文件",-2);
+                last=0;
+                try(InputStream in=getContentResolver().openInputStream(doc)) {
+                    DocumentCopy.copy(in,out,request.getLongExtra("size",-1),(got,total)->{
+                        check(id,handle);
+                        long now=SystemClock.elapsedRealtime();
+                        if(last==0 || now-last>750) {
+                            last=now;
+                            int pct=total>0?(int)Math.max(0,Math.min(100,got*100/total)):-2;
+                            status(id,name,"读取中 · "+(total>0?pct+"%":(got/1024)+" KB"),pct);
+                        }
+                    });
                 }
+            } else try(InputStream in=new FileInputStream(source)) {
+                DocumentCopy.copy(in,out,source.length(),(got,total)->check(id,handle));
             }
             check(id,handle);
-            values.clear();values.put(MediaStore.MediaColumns.IS_PENDING,0);
-            if(resolver.update(dest,values,null,null)!=1)throw new IOException();
-            published=true;
-            String actual=name;
-            try(android.database.Cursor c=resolver.query(dest,new String[]{MediaStore.MediaColumns.DISPLAY_NAME},null,null,null)) {
-                if(c!=null && c.moveToFirst() && !c.isNull(0))actual=c.getString(0);
-            } catch(RuntimeException ignored){ /* published successfully, retain requested name */ }
-            // The file is published, so the resumable link and its options are dropped too.
-            SharedPreferences.Editor editor=prefs.edit();
-            for(String key:TaskIndex.finished(id))editor.remove(key);
-            editor.putString(id+".name",actual)
-                .putString(id,"已完成 · Download / Link").putString(id+".file",dest.toString()).commit();
-            pending.remove(id);
-            for(File f:new File[]{primary,audio,output}) {
-                f.delete(); new File(f+".checkpoint").delete();
-            }
-            folder.delete();
-            if(queue.activeCount()<=1)notifyOnce("下载完成",actual+" 已保存到 Download/Link");
-        } finally {if(!published)resolver.delete(dest,null,null);}
+        });
+        pending.remove(id);
+        if(queue.activeCount()<=1)notifyOnce("下载完成",actual+" 已保存到 Download/Link");
     }
 
     private void abortAllActive() {

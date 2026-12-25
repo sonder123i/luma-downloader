@@ -13,7 +13,7 @@
 
 1. 在仅当前用户可写的独立数据目录中运行一个工作台。源码入口为 `python -m link_downloader --next-ui --data-dir DIR --extension-id ID`。Host 入口为 `python -m link_downloader.extension_bridge ORIGIN --parent-window=0 --data-dir DIR --extension-id ID`。将来打包的 Host 需从受信安装配置固定同一 DIR 和 ID，并转交浏览器传入的 ORIGIN 和窗口参数。ID 必须为 32 位 a–p，ORIGIN 精确等于 `chrome-extension://ID/`。消息体不能指定来源。信任浏览器的启动参数及同一 Windows 用户，不防御已控制该账户的程序。
 2. `write_host_manifest(directory, executable, extension_id)` 只新建指定目录中的 `com.luma.downloader.json`，stdio、绝对路径、单一 allowed_origins。`remove_host_manifest` 参数相同，拒绝符号链接或不匹配的清单。未实现系统注册，不能把 Python 解释器路径直接当成打包 Host。
-3. 一次 sendNativeMessage 对应一个子进程，读写 4 字节小端无符号长度和 UTF-8 JSON，正文最多 32 KiB。顶层仅允许 deliveryId（32 位小写十六进制）和 links（1–20 条，每条至多 2048 字符）。拒绝重复键、额外字段、嵌套对象、混入的非法条目和截断帧，日志只记固定原因。浏览器、Host 和工作台分别校验，工作台仅在显式启用后创建随机名称的 QLocalServer，使用 UserAccessOption，目录中的 .pipe 文件只保存管道名，关闭时移除。不监听 TCP。
+3. 一次 sendNativeMessage 对应一个子进程，读写 4 字节小端无符号长度和 UTF-8 JSON，正文最多 32 KiB。顶层默认仅允许 deliveryId（32 位小写十六进制）和 links（1–20 条，每条至多 2048 字符）；通用文件模式额外要求固定 `kind: "files"`，并对链接做公网 http/https、禁内网 IP 与禁敏感参数二次校验（见文末补充说明）。拒绝重复键、额外字段、嵌套对象、混入的非法条目和截断帧，日志只记固定原因。浏览器、Host 和工作台分别校验，工作台仅在显式启用后创建随机名称的 QLocalServer，使用 UserAccessOption，目录中的 .pipe 文件只保存管道名，关闭时移除。不监听 TCP。
 4. 首版仅允许 HTTPS 的 B 站 BV/av 作品页及可选数字 p、抖音 video、快手 short-video、小红书 explore、YouTube watch 或 youtu.be 视频 ID。拒绝任意主机、其他短链、端口、用户信息、片段、编码参数、跟踪参数、签名或会话字段。公开指可识别的作品页格式，实际可见性和下载权限仍由站点决定。
 5. 一次仅保留一个待处理批次，同 ID 同规范页复用 pending，内容冲突 rejected，另一批 busy。重试沿用弹窗中未变更选择的 ID。工作台未启动或未启用返回 offline，Host 缺失、超时或无法确认送达提示 unavailable。只有 pending 表示等待桌面处理。待处理页只在内存，关闭后可重投。决定先写入 extension.sqlite3，仅保存 ID、规范页批次摘要和 consumed 或 cancelled，重启后仍拒绝重复导入。落盘失败时不导入。若在决定落盘后、预览完成前异常退出，需新投递，consumed 不代表下载成功。
 
@@ -37,3 +37,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/workspace_audit.ps1
 未加载真实 Chrome/Edge、未使用真实浏览器配置、未签名或上架，未写 HKCU/HKLM。清单文件测试不覆盖浏览器发现 Host、系统注册或卸载。未验弹窗实机交互、公网、账号、真实下载、并发工作台或安装包。未变更启动器、打包和安装流程。
 
 [Stage 6](../ROADMAP.md) 建议从资源库选择本地成品，先复核路径、文件标识与规格。复用 output_plan 分配独立输出，按裁剪、提取音轨、换封装、合并软字幕分别用 FFmpeg 和 product_check 核对轨道、时长、语言与原文件摘要。取消、重名、空间不足均不覆盖源文件或写成功记录。
+
+## 通用文件链接模式（2026-12-25 新增）
+
+扩展弹窗新增「文件下载链接」标签页：用户可显式粘贴多个普通 http/https 文件直链，勾选预览后发送到微光工作台「文件下载」页。
+
+- **最小权限不变**：仍仅使用 `activeTab` 与 `nativeMessaging`，不申请站点 host 权限、不读取 Cookie 或密码。
+- **严格 URL 白名单校验**：拒绝内网/回环 IP（含 `localhost`、IPv6 回环）、URL 内嵌账号密码、带 `token`/`signature` 等敏感参数（含 `%74oken` 编码混淆）的链接以及 `file://` 等非 HTTP 协议。
+- **用户确认后才入队**：发送到微光后仍需用户在工作台点击「确认投递」并确认新建下载参数，不会自动开始下载或自动接管浏览器下载任务。
+- **离线/未启动提示**：当微光未运行或未启用浏览器接收时，扩展弹窗给出明确文字提示，不会静默丢弃。
+
+## 右键菜单与增强校验（v0.2.0 · 2026-12-25）
+
+- **最小权限增量**：`manifest.json` 仅新增 `contextMenus`（权限集合为 `activeTab`、`nativeMessaging`、`contextMenus`），仍无 `host_permissions`、`content_scripts`、Cookie 或自动接管下载权限。
+- **三个右键入口**：链接（`发送到微光下载器`）、图片（`用微光下载此图片`）、页面（`发送当前页到微光预览`）；仅发送被点击的单个 URL，经本地 `classifyShareUrl` 校验后投递，始终在工作台确认后才下载。
+- **地址拦截加强**：`publicFileUrl` 补齐 `169.254.*`（链路本地/元数据）、`100.64.0.0/10`（CGNAT）及 IPv4-mapped IPv6（如 `[::ffff:127.0.0.1]`）拦截，IPv6 回环改为精确 `[::1]` 匹配。
+- **弹窗体验与反馈**：右键发送通过扩展图标角标与标题反馈（`OK`/`!`/`×`），打开弹窗时清空；仅当粘贴内容全部为非作品页公网文件直链时自动切到「文件下载链接」页签（混合输入不会静默改变意图）。
+- **验证状态**：Node VM 单测（`test_extension_files_js`）与 Python 桥接单测（`test_extension_bridge`）离线通过；真实浏览器隔离 profile 加载仍待授权验收。

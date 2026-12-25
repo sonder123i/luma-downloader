@@ -1,0 +1,33 @@
+name: Android build and lint
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-debug:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install SDK platform and build tools
+        shell: pwsh
+        run: '& "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-37" "build-tools;36.0.0"'
+      - name: Verify signing policy without signing credentials
+        run: python -B android/tests/test_build_policy.py
+      - name: Build debug and enforce lint baseline
+        run: .\android\gradlew.bat -p android --no-daemon lintDebug assembleDebug runtimeInventory

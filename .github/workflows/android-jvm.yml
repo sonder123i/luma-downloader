@@ -1,0 +1,62 @@
+name: Android JVM (Offline)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  jvm:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONNOUSERSITE: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Temurin JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Prepare .tmp directory
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force -Path .tmp
+
+      - name: JVM runner unit tests
+        shell: pwsh
+        run: python -B android/tests/test_run_jvm.py
+
+      - name: JVM suites all (parser, a09, range)
+        shell: pwsh
+        run: python -B android/tests/run_jvm.py --suite all
+
+      - name: Share routing contract
+        shell: pwsh
+        run: python -B android/tests/check_share_routing_contract.py
+
+      - name: Publication checks
+        shell: pwsh
+        run: python -B android/tests/check_publication.py
+
+      - name: Recovery checks
+        shell: pwsh
+        run: python -B android/tests/check_recovery.py

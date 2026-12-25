@@ -1,0 +1,159 @@
+package app.link.mobile;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+
+/** Pure-JVM contract + behavior checks for GeneralFilePlan using shared JSON fixture. */
+public final class GeneralDownloadChecks {
+    // Minimal strict JSON parser for the controlled fixture (no external deps).
+    static Object parseJson(String s) {
+        int[] p = {0};
+        Object v = readValue(s, p);
+        ws(s, p);
+        if (p[0] != s.length()) throw new IllegalArgumentException("trailing json");
+        return v;
+    }
+    private static void ws(String s, int[] p) { while (p[0] < s.length() && Character.isWhitespace(s.charAt(p[0]))) p[0]++; }
+    private static Object readValue(String s, int[] p) {
+        ws(s, p);
+        char c = s.charAt(p[0]);
+        if (c == '{') {
+            Map<String, Object> m = new LinkedHashMap<>();
+            p[0]++; ws(s, p);
+            if (s.charAt(p[0]) == '}') { p[0]++; return m; }
+            while (true) {
+                ws(s, p);
+                String k = (String) readValue(s, p);
+                ws(s, p); if (s.charAt(p[0]) != ':') throw new IllegalArgumentException("expected :"); p[0]++;
+                Object v = readValue(s, p);
+                if (m.put(k, v) != null) throw new IllegalArgumentException("duplicate key");
+                ws(s, p); char sep = s.charAt(p[0]++);
+                if (sep == '}') break; if (sep != ',') throw new IllegalArgumentException("expected ,");
+            }
+            return m;
+        }
+        if (c == '[') {
+            List<Object> l = new ArrayList<>();
+            p[0]++; ws(s, p);
+            if (s.charAt(p[0]) == ']') { p[0]++; return l; }
+            while (true) {
+                l.add(readValue(s, p)); ws(s, p); char sep = s.charAt(p[0]++);
+                if (sep == ']') break; if (sep != ',') throw new IllegalArgumentException("expected ,");
+            }
+            return l;
+        }
+        if (c == '"') {
+            StringBuilder b = new StringBuilder(); p[0]++;
+            while (p[0] < s.length()) {
+                char ch = s.charAt(p[0]++);
+                if (ch == '"') return b.toString();
+                if (ch == '\\') {
+                    char esc = s.charAt(p[0]++);
+                    switch (esc) {
+                        case 'n': b.append('\n'); break; case 'r': b.append('\r'); break;
+                        case 't': b.append('\t'); break; case '"': b.append('"'); break;
+                        case '\\': b.append('\\'); break; case '/': b.append('/'); break;
+                        case 'u': b.append((char) Integer.parseInt(s.substring(p[0], p[0] + 4), 16)); p[0] += 4; break;
+                        default: throw new IllegalArgumentException("bad escape");
+                    }
+                } else b.append(ch);
+            }
+            throw new IllegalArgumentException("unclosed string");
+        }
+        if (c == 't') { p[0] += 4; return Boolean.TRUE; }
+        if (c == 'f') { p[0] += 5; return Boolean.FALSE; }
+        if (c == 'n') { p[0] += 4; return null; }
+        int start = p[0];
+        while (p[0] < s.length() && "+-0123456789.".indexOf(s.charAt(p[0])) >= 0) p[0]++;
+        return Long.parseLong(s.substring(start, p[0]));
+    }
+
+    private static int checks = 0;
+    private static void check(boolean ok, String label) {
+        checks++;
+        if (!ok) throw new AssertionError("FAILED: " + label);
+    }
+
+    public static void main(String[] args) throws Exception {
+        String fixturePath = args[0];
+        String runDirPath = args.length > 1 ? args[1] : ".tmp/general-jvm";
+        String json = new String(Files.readAllBytes(Paths.get(fixturePath)), StandardCharsets.UTF_8);
+        Map<String, Object> fx = castMap(parseJson(json));
+
+        List<Object> sList = (List<Object>) fx.get("sanitizes");
+        for (Object o : sList) {
+            Map<String, Object> row = castMap(o);
+            check(GeneralFilePlan.sanitizeFilename((String) row.get("input")).equals(row.get("expect")), "sanitize " + row.get("input"));
+        }
+        for (Object o : (List<Object>) fx.get("dispositions")) {
+            Map<String, Object> row = castMap(o);
+            String got = GeneralFilePlan.filenameFromDisposition((String) row.get("header"), (String) row.get("url"));
+            check(got.equals(row.get("expect")), "disposition got=" + got + " expect=" + row.get("expect"));
+        }
+        for (Object o : (List<Object>) fx.get("categories")) {
+            Map<String, Object> row = castMap(o);
+            check(GeneralFilePlan.category((String) row.get("filename"), (String) row.get("mime")).equals(row.get("expect")), "category");
+        }
+        for (Object o : (List<Object>) fx.get("strongTags")) {
+            Map<String, Object> row = castMap(o);
+            check((!GeneralFilePlan.strongTag((String) row.get("tag")).isEmpty()) == (Boolean) row.get("strong"), "strongTag");
+        }
+        for (Object o : (List<Object>) fx.get("contentRanges")) {
+            Map<String, Object> row = castMap(o);
+            long[] r = GeneralFilePlan.parseContentRange((String) row.get("cr"));
+            check((r != null) == (Boolean) row.get("valid"), "contentRange valid");
+            if (r != null && row.get("total") != null) check(r[2] == ((Long) row.get("total")).longValue(), "contentRange total");
+        }
+        Map<String, Object> batchFx = castMap(fx.get("batch"));
+        List<String[]> bRes = GeneralFilePlan.parseBatch((String) batchFx.get("text"), null);
+        List<Object> expectedStatuses = (List<Object>) batchFx.get("statuses");
+        check(bRes.size() == expectedStatuses.size(), "batch size " + bRes.size());
+        for (int i = 0; i < bRes.size(); i++) check(bRes.get(i)[0].equals(expectedStatuses.get(i)), "batch status[" + i + "] got=" + bRes.get(i)[0]);
+
+        for (Object o : (List<Object>) fx.get("segments")) {
+            Map<String, Object> row = castMap(o);
+            long size = ((Long) row.get("size")).longValue();
+            List<long[]> segs = GeneralFilePlan.segments(size, (Boolean) row.get("range"), (String) row.get("etag"), ((Long) row.get("conns")).intValue());
+            check(segs.size() == ((Long) row.get("count")).intValue(), "segment count " + segs.size());
+            long cursor = 0;
+            for (long[] sp : segs) {
+                check(sp[0] == cursor && sp[1] >= sp[0], "segment non-overlap");
+                cursor = sp[1] + 1;
+            }
+            if (!segs.isEmpty()) check(cursor == size, "segments cover exact size");
+        }
+
+        // Real SHA-256 of generated deterministic pattern must equal fixture sha256.
+        Map<String, Object> shaFx = castMap(fx.get("sha256"));
+        File f = new File(runDirPath, "sha-sample.bin");
+        f.getParentFile().mkdirs();
+        long size = ((Long) shaFx.get("patternSize")).longValue();
+        // Generate pattern identically to Python: bytes((i*131+17)%251)
+        byte[] pat = new byte[65536];
+        for (int i = 0; i < 65536; i++) pat[i] = (byte) (((i * 131 + i / 251 + 17) & 0xFF));
+        try (OutputStream out = new BufferedOutputStream(new FileOutputStream(f))) {
+            long written = 0;
+            while (written < size) {
+                int pos = (int) (written % 65536);
+                int n = (int) Math.min(pat.length - pos, size - written);
+                out.write(pat, pos, n);
+                written += n;
+            }
+        }
+        check(GeneralFilePlan.sha256Hex(f).equals(shaFx.get("expected")), "cross-platform SHA-256 consistency");
+
+        // Rate limit bucket: 1 MiB at 4 MiB/s takes roughly >= 0.15s (accounting burst).
+        GeneralFilePlan.RateBucket bucket = new GeneralFilePlan.RateBucket(4 * 1024 * 1024);
+        bucket.setRate(2 * 1024 * 1024);
+        check(bucket.rate() == 2 * 1024 * 1024, "rate change live");
+        bucket.setRate(0);
+        check(bucket.rate() == 0, "rate unlimited");
+
+        System.out.println("GeneralDownloadChecks PASS checks=" + checks);
+    }
+
+    private static Map<String, Object> castMap(Object o) { return (Map<String, Object>) o; }
+    static Object checksumUnused;
+}

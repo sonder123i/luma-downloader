@@ -14,3 +14,11 @@ updates:
     open-pull-requests-limit: 3
     commit-message:
       prefix: "deps"
+
+  - package-ecosystem: "gradle"
+    directory: "/android"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "deps(android)"

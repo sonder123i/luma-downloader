@@ -34,6 +34,11 @@ public class MediaChecks {
         JSONObject play=new JSONObject("{quality:32,format:'mp4',accept_quality:[64,32,16],"+
             "accept_description:['720P','480P','360P'],durl:[{url:'https://cdn.bilivideo.com/a.mp4',size:200}]}");
         PublicMedia.Stream stream=new PublicMedia.Stream(play);
+        JSONObject hdmp4=new JSONObject("{quality:64,format:'hdmp4',accept_quality:[64,16],durl:[{url:'https://upos-sz-mirror.bilivideo.com/a.mp4?sign=1',size:341413}]}");
+        PublicMedia.Stream hd=new PublicMedia.Stream(hdmp4);
+        check(hd.quality==64 && hd.size==341413 && hd.url.startsWith("https://upos-sz-mirror.bilivideo.com/") && hd.audio==null);
+        hdmp4.put("format","flv");
+        reject(()->new PublicMedia.Stream(hdmp4));
         check(stream.quality==32 && stream.size==200);
         check(stream.choices.size()==3 && stream.choices.get(64).equals("720P"));
         check(stream.choices.get(stream.quality).equals("480P"));

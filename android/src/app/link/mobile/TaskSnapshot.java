@@ -33,6 +33,34 @@ final class TaskSnapshot {
         }
     }
 
+    static Card checking(String id,String name) {
+        return new Card(id,name==null?"文件":name,"下载任务",
+            "成品待核对，已保留记录。请检查 Download/Link、存储空间与访问权限后刷新；也可移除任务记录（不删除已落盘成品）。",
+            id+":checking",Phase.INTERRUPTED,false,false,false,false,
+            false,false,false,false,false,true,false,-1);
+    }
+
+    /** Only decorate idle, unfinished cards. Never turn a publication check into a retry. */
+    static Card recovery(Card card,String hint,boolean resume,boolean paused) {
+        if(card.phase!=Phase.INTERRUPTED || !card.canDiscard || card.canResume
+                || card.statusText.startsWith("成品待核对"))return card;
+        String text=(paused?"已暂停 · ":"")+hint;
+        int cached=card.statusText.indexOf("（已缓存断点 ");
+        if(card.timedOut)text="系统后台下载时限已到 · "+text;
+        else if(!card.statusText.startsWith("重新导入同一链接") &&
+                !card.statusText.startsWith("可使用本机直链") &&
+                !card.statusText.startsWith("请重新选择文件") &&
+                !card.statusText.startsWith("请重新连接并选择原文件")) {
+            text+=" · "+card.statusText;
+            cached=-1;
+        }
+        if(cached>=0)text+=card.statusText.substring(cached);
+        return new Card(card.id,card.name,card.sourceLabel,text,
+            card.structureKey+":recovery:"+resume+":"+paused,card.phase,card.wifiOnly,
+            card.timedOut,false,card.document,false,false,resume,card.canRestoreSealed,
+            card.canReconnectPan,card.canDiscard,false,-1);
+    }
+
     static String humanBytes(long bytes) {
         if(bytes<1024)return bytes+" B";
         if(bytes<1024L*1024L)return String.format(Locale.ROOT,"%.1f KB",bytes/1024.0);

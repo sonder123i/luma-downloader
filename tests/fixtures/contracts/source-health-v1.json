@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "description": "Shared source health & recovery classification contract for Python and Android JVM (v0.4 H01/H05).",
+  "cases": [
+    {"inputCode": "http_429", "expectedNormalized": "http_429", "expectedState": "rate_limited", "expectedRetryable": true},
+    {"inputCode": "rate_limit", "expectedNormalized": "http_429", "expectedState": "rate_limited", "expectedRetryable": true},
+    {"inputCode": "http_403", "expectedNormalized": "http_403", "expectedState": "auth_required", "expectedRetryable": false},
+    {"inputCode": "login_required", "expectedNormalized": "login_required", "expectedState": "auth_required", "expectedRetryable": false},
+    {"inputCode": "session_expired", "expectedNormalized": "login_required", "expectedState": "auth_required", "expectedRetryable": false},
+    {"inputCode": "download_forbidden", "expectedNormalized": "download_forbidden", "expectedState": "auth_required", "expectedRetryable": false},
+    {"inputCode": "vip_required", "expectedNormalized": "download_forbidden", "expectedState": "auth_required", "expectedRetryable": false},
+    {"inputCode": "search_timeout", "expectedNormalized": "search_timeout", "expectedState": "unreachable", "expectedRetryable": true},
+    {"inputCode": "timeout", "expectedNormalized": "search_timeout", "expectedState": "unreachable", "expectedRetryable": true},
+    {"inputCode": "network_failed", "expectedNormalized": "network_failed", "expectedState": "unreachable", "expectedRetryable": true},
+    {"inputCode": "source_unavailable", "expectedNormalized": "source_unavailable", "expectedState": "unreachable", "expectedRetryable": true},
+    {"inputCode": "schema_changed", "expectedNormalized": "schema_changed", "expectedState": "schema_changed", "expectedRetryable": false},
+    {"inputCode": "parse_error", "expectedNormalized": "schema_changed", "expectedState": "schema_changed", "expectedRetryable": false},
+    {"inputCode": "catalog_incomplete", "expectedNormalized": "catalog_incomplete", "expectedState": "degraded", "expectedRetryable": true},
+    {"inputCode": "missing_pages", "expectedNormalized": "missing_pages", "expectedState": "degraded", "expectedRetryable": true},
+    {"inputCode": "chapter_identity_mismatch", "expectedNormalized": "chapter_identity_mismatch", "expectedState": "schema_changed", "expectedRetryable": false},
+    {"inputCode": "chapter_missing", "expectedNormalized": "chapter_missing", "expectedState": "degraded", "expectedRetryable": false},
+    {"inputCode": "page_invalid", "expectedNormalized": "page_invalid", "expectedState": "degraded", "expectedRetryable": true},
+    {"inputCode": "no_results", "expectedNormalized": "no_results", "expectedState": "healthy", "expectedRetryable": false},
+    {"inputCode": "source_disabled", "expectedNormalized": "source_disabled", "expectedState": "disabled", "expectedRetryable": false},
+    {"inputCode": "cancelled", "expectedNormalized": "cancelled", "expectedState": "unknown", "expectedRetryable": false},
+    {"inputCode": "unknown_brand_new_err", "expectedNormalized": "source_unavailable", "expectedState": "unreachable", "expectedRetryable": true}
+  ]
+}

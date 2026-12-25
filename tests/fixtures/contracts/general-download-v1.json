@@ -1,0 +1,179 @@
+{
+  "schema": 1,
+  "sanitizes": [
+    {
+      "input": "普通文件.zip",
+      "expect": "普通文件.zip"
+    },
+    {
+      "input": "CON.zip",
+      "expect": "_CON.zip"
+    },
+    {
+      "input": "a/b:c*?.pdf",
+      "expect": "a_b_c__.pdf"
+    },
+    {
+      "input": "..\\evil.exe",
+      "expect": "__evil.exe"
+    },
+    {
+      "input": "",
+      "expect": "download"
+    },
+    {
+      "input": "archive.tar.gz",
+      "expect": "archive.tar.gz"
+    }
+  ],
+  "dispositions": [
+    {
+      "header": "attachment; filename*=UTF-8''%E5%BE%AE%E5%85%89%20%E5%AE%89%E8%A3%85%E5%8C%85.apk",
+      "url": "https://example.com/x",
+      "expect": "微光 安装包.apk"
+    },
+    {
+      "header": "attachment; filename=\"test (1).zip\"",
+      "url": "https://example.com/y",
+      "expect": "test (1).zip"
+    },
+    {
+      "header": "",
+      "url": "https://example.com/files/%E6%96%87%E6%A1%A3.pdf?x=1",
+      "expect": "文档.pdf"
+    }
+  ],
+  "categories": [
+    {
+      "filename": "setup.exe",
+      "mime": "application/octet-stream",
+      "expect": "software"
+    },
+    {
+      "filename": "report.pdf",
+      "mime": "application/pdf",
+      "expect": "document"
+    },
+    {
+      "filename": "a.zip",
+      "mime": "",
+      "expect": "archive"
+    },
+    {
+      "filename": "clip.mp4",
+      "mime": "video/mp4",
+      "expect": "video"
+    },
+    {
+      "filename": "cover.jpg",
+      "mime": "image/jpeg",
+      "expect": "image"
+    },
+    {
+      "filename": "song.flac",
+      "mime": "audio/flac",
+      "expect": "audio"
+    }
+  ],
+  "strongTags": [
+    {
+      "tag": "\"abc123\"",
+      "strong": true
+    },
+    {
+      "tag": "W/\"weak\"",
+      "strong": false
+    },
+    {
+      "tag": "\"\"",
+      "strong": false
+    },
+    {
+      "tag": "",
+      "strong": false
+    },
+    {
+      "tag": null,
+      "strong": false
+    }
+  ],
+  "contentRanges": [
+    {
+      "cr": "bytes 0-1048575/8388608",
+      "valid": true,
+      "total": 8388608
+    },
+    {
+      "cr": "bytes 1048576-2097151/8388608",
+      "valid": true,
+      "total": 8388608
+    },
+    {
+      "cr": "bytes 0-10/*",
+      "valid": true,
+      "total": -1
+    },
+    {
+      "cr": "bytes 0-1048575/100",
+      "valid": false
+    },
+    {
+      "cr": "bytes 20-10/100",
+      "valid": false
+    },
+    {
+      "cr": "garbage",
+      "valid": false
+    },
+    {
+      "cr": null,
+      "valid": false
+    }
+  ],
+  "batch": {
+    "text": "https://example.com/a.zip?part=1\nhttps://example.com/a.zip?part=2\nhttps://EXAMPLE.com:443/b.zip\nhttps://example.com:443/b.zip\nftp://x/y.zip\nhttps://example.com/a.zip?part=1",
+    "statuses": [
+      "valid",
+      "valid",
+      "valid",
+      "duplicate",
+      "invalid",
+      "duplicate"
+    ]
+  },
+  "segments": [
+    {
+      "size": 4194304,
+      "range": true,
+      "etag": "\"x\"",
+      "conns": 4,
+      "count": 0
+    },
+    {
+      "size": 33554432,
+      "range": true,
+      "etag": "\"x\"",
+      "conns": 4,
+      "count": 4,
+      "coversSize": 33554432
+    },
+    {
+      "size": 33554432,
+      "range": true,
+      "etag": "",
+      "conns": 4,
+      "count": 0
+    },
+    {
+      "size": 33554432,
+      "range": false,
+      "etag": "\"x\"",
+      "conns": 4,
+      "count": 0
+    }
+  ],
+  "sha256": {
+    "patternSize": 8388608,
+    "expected": "a7b4703b0452e551ebabadf21656411399951619fbced019393dff8565224fd7"
+  }
+}

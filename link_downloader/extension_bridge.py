@@ -94,7 +94,69 @@ def read_frame(stream):
     return json.loads(payload.decode("utf-8"), object_pairs_hook=_unique)
 
 
+FILE_SECRET_PARAMS = frozenset({
+    "token", "access_token", "signature", "sign", "x-amz-signature",
+    "x-amz-credential", "x-amz-security-token", "password", "passwd", "auth",
+    "authorization", "session", "sessionid", "sid", "cookie", "x-goog-signature", "x-goog-credential", "awsaccesskeyid",
+})
+
+
+def validate_files(message):
+    """Validate explicit kind='files' link delivery. Never allows local paths or headers."""
+    if type(message) is not dict or set(message) != {"deliveryId", "kind", "links"} or message.get("kind") != "files":
+        raise ValueError("fields")
+    key = message.get("deliveryId")
+    if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key):
+        raise ValueError("id")
+    links = message["links"]
+    if not isinstance(links, list) or not 1 <= len(links) <= MAX_LINKS:
+        raise ValueError("count")
+    out = []
+    seen = set()
+    from urllib.parse import urlsplit, parse_qsl, unquote
+    for url in links:
+        if not isinstance(url, str) or len(url) > MAX_URL or re.search(r"[\s\x00-\x1f]", url):
+            raise ValueError("page")
+        try:
+            p = urlsplit(url)
+        except ValueError:
+            raise ValueError("page") from None
+        if p.scheme not in ("http", "https") or not p.hostname or p.username is not None or p.password is not None:
+            raise ValueError("page")
+        host = p.hostname.lower().rstrip(".")
+        if host == "localhost" or host.endswith(".local") or host.endswith(".internal"):
+            raise ValueError("page")
+        import ipaddress
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            ip = None
+        if ip is not None and (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast):
+            raise ValueError("page")
+        def _deep_unquote(v: str) -> str:
+            prev = v
+            for _ in range(3):
+                nxt = unquote(prev)
+                if nxt == prev:
+                    break
+                prev = nxt
+            return prev
+        raw_keys = [_deep_unquote(k.split("=", 1)[0]).lower() for k in p.query.replace(";", "&").split("&") if k]
+        params = [k.lower() for k, _v in parse_qsl(p.query, keep_blank_values=True)]
+        if any(k in FILE_SECRET_PARAMS for k in params + raw_keys):
+            raise ValueError("page")
+        if url not in seen:
+            seen.add(url)
+            out.append(url)
+    if not out:
+        raise ValueError("count")
+    return key, out
+
+
 def validate(message):
+    if type(message) is dict and message.get("kind") == "files":
+        key, files = validate_files(message)
+        return key, {"__files__": files}
     if type(message) is not dict or message.keys() != {"deliveryId", "links"}:
         raise ValueError("fields")
     key, links = message["deliveryId"], message["links"]
@@ -136,6 +198,8 @@ class Inbox(QObject):
         super().__init__(parent)
         self.origin = origin_for(extension_id)
         self.key, self.pages = "", {}
+        self.file_urls: list[str] = []
+        self.kind = "pages"
         self.db = sqlite3.connect(Path(directory) / "extension.sqlite3", timeout=0.2)
         try:
             self.db.execute("CREATE TABLE IF NOT EXISTS decisions (id TEXT PRIMARY KEY, digest TEXT, result TEXT)")
@@ -166,7 +230,8 @@ class Inbox(QObject):
             self.server.close()
             for socket in self.server.findChildren(QLocalSocket):
                 socket.abort()
-        self.key, self.pages = "", {}
+        self.key, self.pages, self.file_urls, self.kind = "", {}, [], "pages"
+        self.digest = ""
         self.db.close()
 
     def receive(self, origin, message):
@@ -176,6 +241,24 @@ class Inbox(QObject):
             key, pages = validate(message)
         except ValueError as error:
             return _invalid(error)
+        if isinstance(pages, dict) and "__files__" in pages:
+            files = list(pages["__files__"])
+            digest = hashlib.sha256(("files:" + "\n".join(files)).encode()).hexdigest()
+            try:
+                row = self.db.execute("SELECT digest,result FROM decisions WHERE id=?", (key,)).fetchone()
+            except sqlite3.Error:
+                return "unavailable"
+            if row:
+                return row[1] if row[0] == digest else _reject("conflict")
+            if self.key == key:
+                same = self.kind == "files" and list(self.file_urls) == files
+                return "pending" if same else _reject("conflict")
+            if self.key:
+                return "busy"
+            self.key, self.pages, self.file_urls, self.kind = key, {}, files, "files"
+            self.digest = digest
+            self.changed.emit()
+            return "pending"
         digest = hashlib.sha256("\n".join(pages).encode()).hexdigest()
         try:
             row = self.db.execute("SELECT digest,result FROM decisions WHERE id=?", (key,)).fetchone()
@@ -184,10 +267,11 @@ class Inbox(QObject):
         if row:
             return row[1] if row[0] == digest else _reject("conflict")
         if self.key == key:
-            return "pending" if self.pages == pages else _reject("conflict")
+            return "pending" if self.pages == pages and self.kind == "pages" else _reject("conflict")
         if self.key:
             return "busy"
-        self.key, self.pages, self.digest = key, pages, digest
+        self.key, self.pages, self.file_urls, self.kind = key, pages, [], "pages"
+        self.digest = digest
         self.changed.emit()
         return "pending"
 
@@ -199,9 +283,13 @@ class Inbox(QObject):
             self.db.execute("INSERT INTO decisions VALUES (?,?,?)",
                             (key, self.digest, "consumed" if accept else "cancelled"))
         pages = list(self.pages)
-        self.key, self.pages = "", {}
+        files = list(self.file_urls)
+        kind = self.kind
+        self.key, self.pages, self.file_urls, self.kind = "", {}, [], "pages"
         self.changed.emit()
-        return pages if accept else []
+        if not accept:
+            return []
+        return {"files": files} if kind == "files" else pages
 
     @Slot()
     def _accept(self):

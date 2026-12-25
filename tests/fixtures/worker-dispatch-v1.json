@@ -1,0 +1,635 @@
+{
+  "version": 1,
+  "source": "link_downloader/worker.py",
+  "function": "_run",
+  "entries": [
+    {
+      "operations": [
+        "expand_share"
+      ],
+      "calls": [
+        "expand",
+        "send"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "download_web_media",
+        "inspect_web_media"
+      ],
+      "calls": [
+        "send",
+        "web_media.run"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "inspect_douyin_series"
+      ],
+      "calls": [
+        "douyin_series.inspect",
+        "send"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "download_douyin_media",
+        "inspect_douyin_gallery"
+      ],
+      "calls": [
+        "Path",
+        "domestic_short_links.resolve",
+        "domestic_short_links.short_ref",
+        "douyin_gallery.download_media",
+        "douyin_gallery.inspect_gallery",
+        "request.get",
+        "send"
+      ],
+      "sub_branches": [
+        {
+          "operations": [
+            "inspect_douyin_gallery"
+          ],
+          "has_orelse": true
+        }
+      ],
+      "options": []
+    },
+    {
+      "operations": [
+        "download_kuaishou_media",
+        "inspect_kuaishou_gallery"
+      ],
+      "calls": [
+        "Path",
+        "domestic_short_links.resolve",
+        "domestic_short_links.short_ref",
+        "kuaishou_gallery.download_media",
+        "kuaishou_gallery.inspect_gallery",
+        "request.get",
+        "send"
+      ],
+      "sub_branches": [
+        {
+          "operations": [
+            "inspect_kuaishou_gallery"
+          ],
+          "has_orelse": true
+        }
+      ],
+      "options": []
+    },
+    {
+      "operations": [
+        "download_instagram_media",
+        "inspect_instagram_gallery"
+      ],
+      "calls": [
+        "Path",
+        "getattr",
+        "instagram_gallery.download_media",
+        "instagram_gallery.inspect_gallery",
+        "int",
+        "list",
+        "request.get",
+        "send"
+      ],
+      "sub_branches": [
+        {
+          "operations": [
+            "inspect_instagram_gallery"
+          ],
+          "has_orelse": true
+        }
+      ],
+      "options": []
+    },
+    {
+      "operations": [
+        "download_x_media",
+        "inspect_x_gallery"
+      ],
+      "calls": [
+        "Path",
+        "getattr",
+        "int",
+        "list",
+        "request.get",
+        "send",
+        "x_gallery.download_media",
+        "x_gallery.inspect_gallery"
+      ],
+      "sub_branches": [
+        {
+          "operations": [
+            "inspect_x_gallery"
+          ],
+          "has_orelse": true
+        }
+      ],
+      "options": []
+    },
+    {
+      "operations": [
+        "download_xiaohongshu_media",
+        "inspect_xiaohongshu_gallery"
+      ],
+      "calls": [
+        "Path",
+        "domestic_short_links.resolve",
+        "domestic_short_links.short_ref",
+        "request.get",
+        "send",
+        "site_media.note_source",
+        "str",
+        "xiaohongshu_gallery.download_media",
+        "xiaohongshu_gallery.gallery_ref",
+        "xiaohongshu_gallery.inspect_gallery",
+        "xiaohongshu_gallery.share_context"
+      ],
+      "sub_branches": [
+        {
+          "operations": [
+            "inspect_xiaohongshu_gallery"
+          ],
+          "has_orelse": true
+        }
+      ],
+      "options": [
+        "request.get('preview') and ref"
+      ]
+    },
+    {
+      "operations": [
+        "download_danmaku"
+      ],
+      "calls": [
+        "Path",
+        "danmaku_ass.convert",
+        "danmaku_download.download_danmaku",
+        "danmaku_download.resolve_page",
+        "request.get",
+        "send"
+      ],
+      "sub_branches": [],
+      "options": [
+        "request.get('area') is not None"
+      ]
+    },
+    {
+      "operations": [
+        "bili_tv_status"
+      ],
+      "calls": [
+        "bilibili_tv_login.TvCredentials.from_env",
+        "bilibili_tv_login.is_expired",
+        "bilibili_tv_login.load_session",
+        "bilibili_tv_login.needs_refresh",
+        "request.get",
+        "send"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "core_update_status"
+      ],
+      "calls": [
+        "Path",
+        "active.is_dir",
+        "core_update.dir_version",
+        "core_update.verify_dir",
+        "request.get",
+        "send"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "inspect_youtube_playlist"
+      ],
+      "calls": [
+        "UserError",
+        "YouTubePlaylistLogger",
+        "YoutubeDL",
+        "engine.extract_info",
+        "entry.as_result",
+        "send",
+        "str",
+        "youtube_login.attach_session",
+        "youtube_playlist.lookup_error",
+        "youtube_playlist.playlist_ref",
+        "youtube_playlist.read_playlist"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "inspect_space"
+      ],
+      "calls": [
+        "UserError",
+        "bilibili_space.lookup_space",
+        "bilibili_space.space_ref",
+        "entry.as_result",
+        "send",
+        "str"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "inspect_favorites"
+      ],
+      "calls": [
+        "UserError",
+        "bilibili_favorites.favorites_ref",
+        "bilibili_favorites.lookup_favorites",
+        "entry.as_result",
+        "send",
+        "str"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "download_bilibili_media",
+        "inspect_bilibili_opus"
+      ],
+      "calls": [
+        "Path",
+        "bilibili_opus.download_media",
+        "bilibili_opus.inspect_opus",
+        "getattr",
+        "isinstance",
+        "request.get",
+        "send"
+      ],
+      "sub_branches": [
+        {
+          "operations": [
+            "inspect_bilibili_opus"
+          ],
+          "has_orelse": true
+        }
+      ],
+      "options": []
+    },
+    {
+      "operations": [
+        "sniff_static"
+      ],
+      "calls": [
+        "page_sniff.sniff_static",
+        "send"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "check_login"
+      ],
+      "calls": [
+        "bool",
+        "login_check.check",
+        "login_check.key_of",
+        "request.get",
+        "result.safe_text",
+        "send",
+        "str"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "inspect_collection"
+      ],
+      "calls": [
+        "UserError",
+        "bilibili_collection.collection_ref",
+        "bilibili_collection.lookup_collection",
+        "entry.as_result",
+        "send",
+        "str"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "inspect_parts"
+      ],
+      "calls": [
+        "UserError",
+        "all",
+        "bilibili.video_ref",
+        "len",
+        "part.as_result",
+        "send",
+        "str",
+        "video_parts"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "download_comments"
+      ],
+      "calls": [
+        "CommentLogger",
+        "SingleVideoDL",
+        "UserError",
+        "callable",
+        "comment_export.export",
+        "comment_export.supported",
+        "engine.extract_info",
+        "info.get",
+        "info.pop",
+        "info.update",
+        "isinstance",
+        "options.update",
+        "pending",
+        "send",
+        "str"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "record_live"
+      ],
+      "calls": [
+        "SingleVideoDL",
+        "UserError",
+        "engine.extract_info",
+        "live_capture.record",
+        "live_capture.site",
+        "live_capture.valid",
+        "request.get",
+        "send",
+        "str"
+      ],
+      "sub_branches": [],
+      "options": [
+        "not live_capture.site(url) or not live_capture.valid(request.get('live_seconds'))"
+      ]
+    },
+    {
+      "operations": [
+        "inspect_subscription"
+      ],
+      "calls": [
+        "SingleVideoDL",
+        "UserError",
+        "_video_source",
+        "bilibili_login.attach_session",
+        "engine._select_formats",
+        "fmt.get",
+        "info.get",
+        "len",
+        "send",
+        "source_choice.codec",
+        "source_choice.make_selector"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "inspect"
+      ],
+      "calls": [
+        "SingleVideoDL",
+        "UserError",
+        "_video_source",
+        "any",
+        "bilibili_login.attach_session",
+        "clip_download.info_duration_ms",
+        "deliver",
+        "f.get",
+        "fmt.get",
+        "getattr",
+        "info.get",
+        "is_video",
+        "label",
+        "list",
+        "live_capture.choices",
+        "max",
+        "quality_details.build_audio",
+        "quality_details.sanitize_locked",
+        "r.get",
+        "request.get",
+        "result.update",
+        "send",
+        "sorted",
+        "source_choice.previews",
+        "subtitle_download.subtitle_tracks",
+        "type",
+        "video_output.available",
+        "youtube_login.attach_session"
+      ],
+      "sub_branches": [],
+      "options": [
+        "request.get('preview') is True"
+      ]
+    },
+    {
+      "operations": [
+        "download_subtitle"
+      ],
+      "calls": [
+        "Path",
+        "SingleVideoDL",
+        "UserError",
+        "bili_batch.resolve",
+        "bilibili_login.attach_session",
+        "engine.extract_info",
+        "info.get",
+        "product_check.mux",
+        "request.get",
+        "send",
+        "subtitle_download.download_subtitle",
+        "youtube_login.attach_session"
+      ],
+      "sub_branches": [],
+      "options": [
+        "request.get('embed_source')"
+      ]
+    },
+    {
+      "operations": [
+        "download_cover"
+      ],
+      "calls": [
+        "Path",
+        "SingleVideoDL",
+        "UserError",
+        "bilibili_login.attach_session",
+        "cover_download.download_cover",
+        "cover_download.pick_thumbnail",
+        "engine.extract_info",
+        "info.get",
+        "send",
+        "youtube_login.attach_session"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "download_clip"
+      ],
+      "calls": [
+        "Path",
+        "SingleVideoDL",
+        "UserError",
+        "bilibili_login.attach_session",
+        "clip_download.file_label",
+        "clip_download.info_duration_ms",
+        "clip_download.native_ranges",
+        "clip_download.require_applied",
+        "clip_download.validate_against_duration",
+        "clip_download.validate_clip_range",
+        "clip_download.verify_output",
+        "clip_options.update",
+        "copy.deepcopy",
+        "dict",
+        "discard_stage",
+        "engine.extract_info",
+        "engine.process_ie_result",
+        "info.get",
+        "int",
+        "len",
+        "location.reset",
+        "location.set",
+        "path.is_file",
+        "path.suffix.lower",
+        "progress_reporter",
+        "request.get",
+        "saved.is_file",
+        "send",
+        "stage.iterdir",
+        "stage.resolve",
+        "str",
+        "verify_selected_output",
+        "youtube_login.attach_session"
+      ],
+      "sub_branches": [],
+      "options": []
+    },
+    {
+      "operations": [
+        "download_audio",
+        "download_original_audio"
+      ],
+      "calls": [
+        "Path",
+        "SingleVideoDL",
+        "UserError",
+        "_audio_format_selector",
+        "audio_options.pop",
+        "audio_options.update",
+        "bilibili_login.attach_session",
+        "dict",
+        "engine.extract_info",
+        "len",
+        "min",
+        "native_audio.extract",
+        "path.is_file",
+        "path.suffix.lower",
+        "progress_reporter",
+        "request.get",
+        "saved.is_file",
+        "saved.stat",
+        "saved.suffix.lower",
+        "send",
+        "stage.iterdir",
+        "str",
+        "type",
+        "verify",
+        "verify_selected_output",
+        "youtube_login.attach_session"
+      ],
+      "sub_branches": [
+        {
+          "operations": [
+            "download_original_audio"
+          ],
+          "has_orelse": false
+        },
+        {
+          "operations": [
+            "download_original_audio"
+          ],
+          "has_orelse": false
+        }
+      ],
+      "options": [
+        "request.get('verify_output') is True"
+      ]
+    }
+  ],
+  "prelude_calls": [
+    "QuietLogger",
+    "UserError",
+    "bilibili.request_url",
+    "bilibili.require_part",
+    "bilibili.video_ref",
+    "check_engines",
+    "check_url",
+    "dict",
+    "len",
+    "str",
+    "subtitle_options.update",
+    "video_parts"
+  ],
+  "default": {
+    "mode": "fallthrough",
+    "rejects_unknown": false,
+    "calls": [
+      "Path",
+      "SingleVideoDL",
+      "UserError",
+      "_video_source",
+      "bilibili.video_ref",
+      "bilibili_login.attach_session",
+      "channels.code",
+      "constraint_for",
+      "ffprog.install",
+      "fragfix.FragState",
+      "isinstance",
+      "len",
+      "metadata.get",
+      "min",
+      "options.update",
+      "product_check.inspect",
+      "progress_reporter",
+      "request.get",
+      "saved.is_file",
+      "send",
+      "stage.resolve",
+      "str",
+      "type",
+      "url.startswith",
+      "verify_selected_output",
+      "video_output.selector",
+      "youtube_login.attach_session"
+    ],
+    "summary": "未匹配顶层分支后顺序落入末尾默认路径，无显式未知 operation 拒绝"
+  }
+}

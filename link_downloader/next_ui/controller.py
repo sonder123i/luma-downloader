@@ -82,7 +82,7 @@ from .share_scanner import ShareScanner, directory_entries
 from .pan_recovery_bridge import PanRecoveryBridge
 from .tokens import SOURCE_LABELS, enforce_ambient_palette, extract_cover_palette
 
-_VALID_ROUTES = {"entry", "pan", "queue", "history"}
+_VALID_ROUTES = {"entry", "pan", "queue", "history", "comic", "files", "library"}
 _VALID_THEMES = {"night", "day", "contrast"}
 _VALID_RENDER_TIERS = {"full", "balanced", "safe"}
 
@@ -833,6 +833,12 @@ class RealStageController(QObject):
             self.toast.emit("浏览器接收未启用，请检查扩展 ID 和数据目录。", "error")
             return
         self._extension.changed.connect(self.extensionOfferChanged)
+        fb = getattr(self, "_files_bridge", None)
+        if fb is not None:
+            try:
+                fb.attach_inbox(self._extension)
+            except Exception:
+                pass
 
     @Property("QVariantMap", notify=extensionOfferChanged)
     def extensionOffer(self):
@@ -840,6 +846,8 @@ class RealStageController(QObject):
         if not inbox or not inbox.key:
             return {}
         store = self._history_bridge.store
+        if getattr(inbox, "kind", "pages") == "files":
+            return {"key": inbox.key, "rows": list(inbox.file_urls), "kind": "files"}
         rows = []
         for page, work in inbox.pages.items():
             hint = ""
@@ -857,10 +865,21 @@ class RealStageController(QObject):
     @Slot(str, bool)
     def resolveExtensionOffer(self, key, accept):
         if self._extension:
+            inbox = self._extension
+            fb = getattr(self, "_files_bridge", None)
+            if accept and getattr(inbox, "kind", "pages") == "files" and fb is None:
+                self.toast.emit("文件下载模块未就绪，未接收该投递。", "error")
+                return
             try:
-                pages = self._extension.take(key, accept)
+                pages = inbox.take(key, accept)
             except sqlite3.Error:
                 self.toast.emit("无法保存浏览器投递决定，请检查磁盘后重试。", "error")
+                return
+            if isinstance(pages, dict) and "files" in pages:
+                if fb is not None:
+                    fb.parseBatchPreview("\n".join(pages["files"]))
+                    self.navigate("files")
+                    fb.batchPageRequested.emit()
                 return
             if pages:
                 self.appendMixedText("\n".join(pages))
@@ -886,6 +905,30 @@ class RealStageController(QObject):
     @Property(QObject, constant=True)
     def attachmentQueue(self):
         return self._attachment_queue
+
+    @Property(QObject, constant=True)
+    def comicBridge(self):
+        return getattr(self, "_comic_bridge", None)
+
+    @Property(QObject, constant=True)
+    def filesBridge(self):
+        return getattr(self, "_files_bridge", None)
+
+    @Property(QObject, constant=True)
+    def smartBridge(self):
+        sb = getattr(self, "_smart_bridge", None)
+        if sb is None:
+            from .smart_bridge import SmartBridge
+            sb = SmartBridge(
+                self._data_dir, settings=self._settings,
+                video_queue=getattr(self, "_video_queue", None),
+                history_bridge=getattr(self, "_history_bridge", None),
+                files_manager=getattr(getattr(self, "_files_bridge", None), "_mgr", None),
+                comic_bridge=getattr(self, "_comic_bridge", None),
+                parent=self,
+            )
+            self._smart_bridge = sb
+        return sb
 
     @Property(QObject, constant=True)
     def toolbox(self):
@@ -1315,6 +1358,12 @@ class RealStageController(QObject):
             self.renderTierChanged.emit()
 
     def shutdown(self) -> None:
+        fb = getattr(self, "_files_bridge", None)
+        if fb is not None:
+            try:
+                fb.shutdown()
+            except Exception:
+                pass
         self._pan_recovery.close()
         if self._extension:
             self._extension.close()
@@ -1341,6 +1390,9 @@ class RealStageController(QObject):
         self._attachment_queue.shutdown()
         self._video_queue.shutdown()
         self._engine.shutdown()
+        sb = getattr(self, "_smart_bridge", None)
+        if sb is not None:
+            sb.close()
         self._history_bridge.close()
 
     # ---- Backend signal handlers ----
@@ -5434,7 +5486,7 @@ class RealStageController(QObject):
             return
         self._queue_model.picking = False
         self._active_route = route
-        default_region = {"entry": "dock", "pan": "panFiles", "queue": "queue", "history": "history"}[route]
+        default_region = {"entry": "dock", "pan": "panFiles", "queue": "queue", "history": "history", "comic": "comic", "files": "files", "library": "library"}[route]
         if self._focus_region != default_region:
             self._focus_region = default_region
             self.focusRegionChanged.emit()

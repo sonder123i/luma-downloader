@@ -1,0 +1,3038 @@
+{
+  "audit": {
+    "head": "7349831460df991b769a8d0bcbab0643299b51ed",
+    "date": "2026-12-24",
+    "method": "AST/regex imports incl. function-level imports; modules = link_downloader/**.py; inbound counted from windows_app .py importers only"
+  },
+  "summary": {
+    "windows_app_py_modules": 165,
+    "internal_edges": 272,
+    "import_cycles": [
+      [
+        "link_downloader.quality_details",
+        "link_downloader.preview_worker"
+      ],
+      [
+        "link_downloader.download_queue",
+        "link_downloader.telegram_dialog"
+      ]
+    ]
+  },
+  "windows_modules": [
+    {
+      "module": "link_downloader.__init__",
+      "path": "link_downloader/__init__.py",
+      "lines": 1,
+      "code_lines": 1,
+      "role": "Desktop video downloader for Windows.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 81
+    },
+    {
+      "module": "link_downloader.__main__",
+      "path": "link_downloader/__main__.py",
+      "lines": 835,
+      "code_lines": 748,
+      "role": "Windows desktop download client for video and cloud shares.",
+      "depends_on_internal": [
+        "link_downloader.brand",
+        "link_downloader.clipboard_watch",
+        "link_downloader.diagnostics",
+        "link_downloader.download_job",
+        "link_downloader.download_queue",
+        "link_downloader.history_bridge",
+        "link_downloader.history_page",
+        "link_downloader.hotkey",
+        "link_downloader.link_page",
+        "link_downloader.logsafe",
+        "link_downloader.media_binding",
+        "link_downloader.next_ui.app",
+        "link_downloader.onboarding",
+        "link_downloader.pan_engine",
+        "link_downloader.pan_page",
+        "link_downloader.preview_service",
+        "link_downloader.settings",
+        "link_downloader.settings_page",
+        "link_downloader.storage",
+        "link_downloader.tray",
+        "link_downloader.ui.components",
+        "link_downloader.ui.gemini_workspace",
+        "link_downloader.ui.icons",
+        "link_downloader.ui.media_card_format",
+        "link_downloader.video_queue"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 134
+    },
+    {
+      "module": "link_downloader.about_dialog",
+      "path": "link_downloader/about_dialog.py",
+      "lines": 94,
+      "code_lines": 84,
+      "role": "About box with the version and the third-party components in use.",
+      "depends_on_internal": [
+        "link_downloader.brand",
+        "link_downloader.reward_dialog"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/desktop_parity.py",
+        "link_downloader/settings_page.py"
+      ],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.bandwidth",
+      "path": "link_downloader/bandwidth.py",
+      "lines": 91,
+      "code_lines": 74,
+      "role": "One private rate word per active local worker. No URLs or task data in IPC.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/native_ranges.py"
+      ],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.batch_quality",
+      "path": "link_downloader/batch_quality.py",
+      "lines": 18,
+      "code_lines": 12,
+      "role": "An explicit resolution ceiling never means an exact single-video choice.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 3,
+      "inbound_modules_sample": [
+        "link_downloader/link_page.py",
+        "link_downloader/video_queue.py",
+        "link_downloader/worker.py"
+      ],
+      "test_files_referencing_basename": 5
+    },
+    {
+      "module": "link_downloader.bili_batch",
+      "path": "link_downloader/bili_batch.py",
+      "lines": 124,
+      "code_lines": 110,
+      "role": "Bilibili batch settings. Resolve languages independently after refreshing each part.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.bilibili",
+      "path": "link_downloader/bilibili.py",
+      "lines": 353,
+      "code_lines": 291,
+      "role": "Identify a public Bilibili video page and list its parts.",
+      "depends_on_internal": [
+        "link_downloader.clip_download"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 86
+    },
+    {
+      "module": "link_downloader.bilibili_collection",
+      "path": "link_downloader/bilibili_collection.py",
+      "lines": 471,
+      "code_lines": 388,
+      "role": "Identify a public Bilibili creator collection and list its submissions.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 0
+    },
+    {
+      "module": "link_downloader.bilibili_favorites",
+      "path": "link_downloader/bilibili_favorites.py",
+      "lines": 586,
+      "code_lines": 490,
+      "role": "Identify a public Bilibili favourites folder and list its submissions.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.bilibili_login",
+      "path": "link_downloader/bilibili_login.py",
+      "lines": 1010,
+      "code_lines": 846,
+      "role": "Bilibili web QR login and the local session it leaves behind.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/bilibili_login_page.py"
+      ],
+      "test_files_referencing_basename": 17
+    },
+    {
+      "module": "link_downloader.bilibili_login_page",
+      "path": "link_downloader/bilibili_login_page.py",
+      "lines": 545,
+      "code_lines": 461,
+      "role": "The Bilibili QR login dialog and its Qt-side polling controller.",
+      "depends_on_internal": [
+        "link_downloader.bilibili_login"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 3,
+      "inbound_modules_sample": [
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/accounts.py",
+        "link_downloader/telegram_dialog.py"
+      ],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.bilibili_opus",
+      "path": "link_downloader/bilibili_opus.py",
+      "lines": 626,
+      "code_lines": 544,
+      "role": "Parse public Bilibili dynamic/article (opus/cv) image and live-photo posts.",
+      "depends_on_internal": [
+        "link_downloader.platform_errors"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.bilibili_space",
+      "path": "link_downloader/bilibili_space.py",
+      "lines": 544,
+      "code_lines": 445,
+      "role": "Identify a public Bilibili creator space and list its uploads flat.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.bilibili_tv_login",
+      "path": "link_downloader/bilibili_tv_login.py",
+      "lines": 391,
+      "code_lines": 338,
+      "role": "Standalone Bilibili TV-client long-term QR login and refresh helpers.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.brand",
+      "path": "link_downloader/brand.py",
+      "lines": 29,
+      "code_lines": 21,
+      "role": "Windows display identity shared by the workbench and classic application.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 12,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/about_dialog.py",
+        "link_downloader/diagnostics.py",
+        "link_downloader/next_ui/app.py",
+        "link_downloader/next_ui/desktop_parity.py",
+        "link_downloader/next_ui/updater_bridge.py",
+        "link_downloader/onboarding.py",
+        "link_downloader/release_meta.py"
+      ],
+      "test_files_referencing_basename": 7
+    },
+    {
+      "module": "link_downloader.channels",
+      "path": "link_downloader/channels.py",
+      "lines": 98,
+      "code_lines": 84,
+      "role": "One-share authorization boundary. Only the public locator is persistent.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 10
+    },
+    {
+      "module": "link_downloader.clip_download",
+      "path": "link_downloader/clip_download.py",
+      "lines": 278,
+      "code_lines": 220,
+      "role": "Validation and yt-dlp range helpers for single-video clip downloads.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 3,
+      "inbound_modules_sample": [
+        "link_downloader/bilibili.py",
+        "link_downloader/nested_parts.py",
+        "link_downloader/youtube_playlist.py"
+      ],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.clipboard_watch",
+      "path": "link_downloader/clipboard_watch.py",
+      "lines": 116,
+      "code_lines": 98,
+      "role": "Watch the clipboard for links without ever storing what was copied.",
+      "depends_on_internal": [
+        "link_downloader.domestic_share",
+        "link_downloader.link_input"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 8
+    },
+    {
+      "module": "link_downloader.comment_export",
+      "path": "link_downloader/comment_export.py",
+      "lines": 65,
+      "code_lines": 58,
+      "role": "Metadata only. Never serialize cookies, raw info, user profiles or media URLs.",
+      "depends_on_internal": [
+        "link_downloader.output_plan"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.core_update",
+      "path": "link_downloader/core_update.py",
+      "lines": 603,
+      "code_lines": 523,
+      "role": "SHA-256 verified hot update manager for paired yt-dlp + yt-dlp-ejs wheels.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.cover_download",
+      "path": "link_downloader/cover_download.py",
+      "lines": 211,
+      "code_lines": 176,
+      "role": "Download one cover image declared by a single video's metadata.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/gallery_worker.py",
+        "link_downloader/preview_worker.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.danmaku_ass",
+      "path": "link_downloader/danmaku_ass.py",
+      "lines": 68,
+      "code_lines": 63,
+      "role": "Render previously validated Bilibili XML into bounded ASS lanes.",
+      "depends_on_internal": [
+        "link_downloader.danmaku_download",
+        "link_downloader.product_check"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.danmaku_download",
+      "path": "link_downloader/danmaku_download.py",
+      "lines": 254,
+      "code_lines": 223,
+      "role": "Download one Bilibili part's native danmaku XML, and nothing else.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/danmaku_ass.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.dash_resume",
+      "path": "link_downloader/dash_resume.py",
+      "lines": 167,
+      "code_lines": 147,
+      "role": "DASH/HLS 断点",
+      "depends_on_internal": [
+        "link_downloader.media_resume"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.diagnostics",
+      "path": "link_downloader/diagnostics.py",
+      "lines": 137,
+      "code_lines": 115,
+      "role": "Local, opt-in JSON diagnostics and per-entry exit markers. No raw log ingestion.",
+      "depends_on_internal": [
+        "link_downloader.brand"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/next_ui/app.py"
+      ],
+      "test_files_referencing_basename": 6
+    },
+    {
+      "module": "link_downloader.domestic_share",
+      "path": "link_downloader/domestic_share.py",
+      "lines": 162,
+      "code_lines": 147,
+      "role": "Expand public mobile shares before dispatch, without forwarding cookies.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 3,
+      "inbound_modules_sample": [
+        "link_downloader/clipboard_watch.py",
+        "link_downloader/link_input.py",
+        "link_downloader/worker.py"
+      ],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.domestic_short_links",
+      "path": "link_downloader/domestic_short_links.py",
+      "lines": 240,
+      "code_lines": 207,
+      "role": "Resolve official Chinese short share links before gallery inspection.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.douyin_gallery",
+      "path": "link_downloader/douyin_gallery.py",
+      "lines": 692,
+      "code_lines": 586,
+      "role": "Read one public Douyin image post and download only the selected media.",
+      "depends_on_internal": [
+        "link_downloader.platform_errors"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 15
+    },
+    {
+      "module": "link_downloader.douyin_series",
+      "path": "link_downloader/douyin_series.py",
+      "lines": 144,
+      "code_lines": 127,
+      "role": "Public collection metadata only. Never execute page scripts or invent episode URLs from ordinals.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.download_job",
+      "path": "link_downloader/download_job.py",
+      "lines": 443,
+      "code_lines": 377,
+      "role": "worker 子进程封装与发布",
+      "depends_on_internal": [
+        "link_downloader.media_ranges",
+        "link_downloader.transfer_metrics",
+        "link_downloader.windows_job"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 6,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/preview_bridge.py",
+        "link_downloader/preview_service.py",
+        "link_downloader/subscriptions.py",
+        "link_downloader/video_queue.py"
+      ],
+      "test_files_referencing_basename": 28
+    },
+    {
+      "module": "link_downloader.download_queue",
+      "path": "link_downloader/download_queue.py",
+      "lines": 845,
+      "code_lines": 763,
+      "role": "经典界面统一队列视图",
+      "depends_on_internal": [
+        "link_downloader.failure_help",
+        "link_downloader.media_binding",
+        "link_downloader.media_ranges",
+        "link_downloader.media_resume",
+        "link_downloader.pan_dialogs",
+        "link_downloader.pan_engine",
+        "link_downloader.pan_recovery",
+        "link_downloader.scheduler",
+        "link_downloader.telegram_dialog",
+        "link_downloader.transfer_metrics",
+        "link_downloader.ui.components",
+        "link_downloader.ui.gemini_workspace",
+        "link_downloader.ui.icons",
+        "link_downloader.ui.theme"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 5,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/pikpak_preview.py",
+        "link_downloader/share_search.py",
+        "link_downloader/telegram_dialog.py"
+      ],
+      "test_files_referencing_basename": 12
+    },
+    {
+      "module": "link_downloader.episode_bridge",
+      "path": "link_downloader/episode_bridge.py",
+      "lines": 93,
+      "code_lines": 79,
+      "role": "Map an episode picker snapshot to the page's validated, original entries.",
+      "depends_on_internal": [
+        "link_downloader.ui.episode_picker"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/gallery_bridge.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.extension_bridge",
+      "path": "link_downloader/extension_bridge.py",
+      "lines": 297,
+      "code_lines": 252,
+      "role": "One sendNativeMessage request per process. No browser data beyond public page IDs.",
+      "depends_on_internal": [
+        "link_downloader.history"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.failure_help",
+      "path": "link_downloader/failure_help.py",
+      "lines": 66,
+      "code_lines": 58,
+      "role": "Only static labels can cross the diagnostic/clipboard boundary.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/download_queue.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.fastdl_rank",
+      "path": "link_downloader/fastdl_rank.py",
+      "lines": 121,
+      "code_lines": 99,
+      "role": "Bounded parallel CDN speed probe for ranking mirror download URLs.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.ffdl_guard",
+      "path": "link_downloader/ffdl_guard.py",
+      "lines": 157,
+      "code_lines": 129,
+      "role": "Progress reading and graceful stop control for FFmpeg ffdl downloads.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.ffprog",
+      "path": "link_downloader/ffprog.py",
+      "lines": 150,
+      "code_lines": 125,
+      "role": "FFmpeg post-processing progress and ETA helper.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.filename_safe",
+      "path": "link_downloader/filename_safe.py",
+      "lines": 48,
+      "code_lines": 38,
+      "role": "Windows-safe filename sanitization and collision-free path reservation.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.fragfix",
+      "path": "link_downloader/fragfix.py",
+      "lines": 291,
+      "code_lines": 262,
+      "role": "HLS/DASH fragment failure tracking and safe ID3 tag stripping.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.gallery_batch",
+      "path": "link_downloader/gallery_batch.py",
+      "lines": 155,
+      "code_lines": 140,
+      "role": "Batch only explicit media selections, never transient CDN URLs.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.gallery_bridge",
+      "path": "link_downloader/gallery_bridge.py",
+      "lines": 274,
+      "code_lines": 248,
+      "role": "Gallery picker integration. Keep all transport and image decoding off the GUI thread.",
+      "depends_on_internal": [
+        "link_downloader.episode_bridge",
+        "link_downloader.media_presentation",
+        "link_downloader.preview_service",
+        "link_downloader.ui.gallery_picker",
+        "link_downloader.ui.gallery_picker_model",
+        "link_downloader.windows_job"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.gallery_worker",
+      "path": "link_downloader/gallery_worker.py",
+      "lines": 90,
+      "code_lines": 76,
+      "role": "One anonymous post lookup per preview dialog. Only decoded pixels leave the worker.",
+      "depends_on_internal": [
+        "link_downloader.cover_download",
+        "link_downloader.preview_worker"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.history",
+      "path": "link_downloader/history.py",
+      "lines": 768,
+      "code_lines": 685,
+      "role": "历史 SQLite 存储",
+      "depends_on_internal": [
+        "link_downloader.link_input"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 7,
+      "inbound_modules_sample": [
+        "link_downloader/extension_bridge.py",
+        "link_downloader/history_bridge.py",
+        "link_downloader/history_page.py",
+        "link_downloader/next_ui/controller.py",
+        "link_downloader/next_ui/pan_recovery_bridge.py",
+        "link_downloader/next_ui/preview_bridge.py",
+        "link_downloader/subscriptions.py"
+      ],
+      "test_files_referencing_basename": 68
+    },
+    {
+      "module": "link_downloader.history_bridge",
+      "path": "link_downloader/history_bridge.py",
+      "lines": 204,
+      "code_lines": 174,
+      "role": "历史写入桥",
+      "depends_on_internal": [
+        "link_downloader.history"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 3,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 41
+    },
+    {
+      "module": "link_downloader.history_page",
+      "path": "link_downloader/history_page.py",
+      "lines": 495,
+      "code_lines": 454,
+      "role": "Browse parsed history, reopen shares and locate downloaded files.",
+      "depends_on_internal": [
+        "link_downloader.history",
+        "link_downloader.media_binding",
+        "link_downloader.pan_dialogs",
+        "link_downloader.ui.components",
+        "link_downloader.ui.gemini_workspace",
+        "link_downloader.ui.icons",
+        "link_downloader.ui.theme"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py"
+      ],
+      "test_files_referencing_basename": 15
+    },
+    {
+      "module": "link_downloader.hotkey",
+      "path": "link_downloader/hotkey.py",
+      "lines": 131,
+      "code_lines": 112,
+      "role": "Windows global hotkey that brings the window forward.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py"
+      ],
+      "test_files_referencing_basename": 6
+    },
+    {
+      "module": "link_downloader.http_resume",
+      "path": "link_downloader/http_resume.py",
+      "lines": 144,
+      "code_lines": 122,
+      "role": "Durable, validated prefixes for yt-dlp's native HTTP file downloader.",
+      "depends_on_internal": [
+        "link_downloader.media_ranges",
+        "link_downloader.media_resume"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.import_links",
+      "path": "link_downloader/import_links.py",
+      "lines": 157,
+      "code_lines": 136,
+      "role": "Read link text from dropped files and clipboard content.",
+      "depends_on_internal": [
+        "link_downloader.link_input"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/link_page.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.instagram_gallery",
+      "path": "link_downloader/instagram_gallery.py",
+      "lines": 913,
+      "code_lines": 748,
+      "role": "Read one public Instagram post and download only the selected media.",
+      "depends_on_internal": [
+        "link_downloader.platform_errors"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.kuaishou_gallery",
+      "path": "link_downloader/kuaishou_gallery.py",
+      "lines": 855,
+      "code_lines": 717,
+      "role": "Read one public Kuaishou image post and download only the selected media.",
+      "depends_on_internal": [
+        "link_downloader.platform_errors"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 10
+    },
+    {
+      "module": "link_downloader.library",
+      "path": "link_downloader/library.py",
+      "lines": 193,
+      "code_lines": 170,
+      "role": "Offline library projections. Never serialize a queue task or a parser result.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 6
+    },
+    {
+      "module": "link_downloader.link_input",
+      "path": "link_downloader/link_input.py",
+      "lines": 1027,
+      "code_lines": 860,
+      "role": "Extract routable video and network-drive links from pasted text.",
+      "depends_on_internal": [
+        "link_downloader.domestic_share"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 6,
+      "inbound_modules_sample": [
+        "link_downloader/clipboard_watch.py",
+        "link_downloader/history.py",
+        "link_downloader/import_links.py",
+        "link_downloader/link_page.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/result_tools.py"
+      ],
+      "test_files_referencing_basename": 25
+    },
+    {
+      "module": "link_downloader.link_page",
+      "path": "link_downloader/link_page.py",
+      "lines": 4152,
+      "code_lines": 3844,
+      "role": "经典统一入口页",
+      "depends_on_internal": [
+        "link_downloader.batch_quality",
+        "link_downloader.bilibili_login_page",
+        "link_downloader.download_job",
+        "link_downloader.history_bridge",
+        "link_downloader.import_links",
+        "link_downloader.link_input",
+        "link_downloader.media_binding",
+        "link_downloader.output_confirmation",
+        "link_downloader.output_plan",
+        "link_downloader.pan_dialogs",
+        "link_downloader.pan_engine",
+        "link_downloader.pikpak_preview",
+        "link_downloader.preview_service",
+        "link_downloader.result_tools",
+        "link_downloader.ui.batch_naming",
+        "link_downloader.ui.components",
+        "link_downloader.ui.gemini_workspace",
+        "link_downloader.ui.icons",
+        "link_downloader.ui.theme",
+        "link_downloader.youtube_login_page"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py"
+      ],
+      "test_files_referencing_basename": 43
+    },
+    {
+      "module": "link_downloader.live_capture",
+      "path": "link_downloader/live_capture.py",
+      "lines": 159,
+      "code_lines": 130,
+      "role": "Finite recordings of public, muxed HTTPS live streams. Signed URLs stay out of tasks.",
+      "depends_on_internal": [
+        "link_downloader.web_media"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 5
+    },
+    {
+      "module": "link_downloader.login_check",
+      "path": "link_downloader/login_check.py",
+      "lines": 511,
+      "code_lines": 430,
+      "role": "Active read-only login health probe for supported video sites.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.logsafe",
+      "path": "link_downloader/logsafe.py",
+      "lines": 41,
+      "code_lines": 32,
+      "role": "Shared redaction helpers for logs, startup errors and diagnostics.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.media_binding",
+      "path": "link_downloader/media_binding.py",
+      "lines": 359,
+      "code_lines": 308,
+      "role": "任务展示字段与卡片绑定",
+      "depends_on_internal": [
+        "link_downloader.media_presentation",
+        "link_downloader.public_covers",
+        "link_downloader.quality_details",
+        "link_downloader.result_dialog",
+        "link_downloader.ui.media_card",
+        "link_downloader.ui.video_details",
+        "link_downloader.video_details"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 5,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/history_page.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 7
+    },
+    {
+      "module": "link_downloader.media_presentation",
+      "path": "link_downloader/media_presentation.py",
+      "lines": 45,
+      "code_lines": 31,
+      "role": "展示契约",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 5,
+      "inbound_modules_sample": [
+        "link_downloader/gallery_bridge.py",
+        "link_downloader/media_binding.py",
+        "link_downloader/preview_service.py",
+        "link_downloader/ui/media_card.py",
+        "link_downloader/ui/media_card_list.py"
+      ],
+      "test_files_referencing_basename": 9
+    },
+    {
+      "module": "link_downloader.media_ranges",
+      "path": "link_downloader/media_ranges.py",
+      "lines": 142,
+      "code_lines": 120,
+      "role": "Range 参数与并发常量",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 6,
+      "inbound_modules_sample": [
+        "link_downloader/download_job.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/http_resume.py",
+        "link_downloader/media_resume.py",
+        "link_downloader/web_media.py",
+        "link_downloader/worker.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.media_resume",
+      "path": "link_downloader/media_resume.py",
+      "lines": 116,
+      "code_lines": 102,
+      "role": "直链断点续传",
+      "depends_on_internal": [
+        "link_downloader.media_ranges"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 7,
+      "inbound_modules_sample": [
+        "link_downloader/dash_resume.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/http_resume.py",
+        "link_downloader/native_ranges.py",
+        "link_downloader/video_queue.py",
+        "link_downloader/web_media.py",
+        "link_downloader/worker.py"
+      ],
+      "test_files_referencing_basename": 6
+    },
+    {
+      "module": "link_downloader.merge_slots",
+      "path": "link_downloader/merge_slots.py",
+      "lines": 168,
+      "code_lines": 149,
+      "role": "Separate network download slots from local merge slots.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.native_audio",
+      "path": "link_downloader/native_audio.py",
+      "lines": 40,
+      "code_lines": 34,
+      "role": "Copy the best source audio stream without re-encoding.",
+      "depends_on_internal": [
+        "link_downloader.output_plan",
+        "link_downloader.product_check"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.native_ranges",
+      "path": "link_downloader/native_ranges.py",
+      "lines": 349,
+      "code_lines": 311,
+      "role": "Adaptive range reader feeding yt-dlp's ordinary single ordered file writer.",
+      "depends_on_internal": [
+        "link_downloader.bandwidth",
+        "link_downloader.media_resume"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/web_media.py"
+      ],
+      "test_files_referencing_basename": 6
+    },
+    {
+      "module": "link_downloader.nested_parts",
+      "path": "link_downloader/nested_parts.py",
+      "lines": 63,
+      "code_lines": 58,
+      "role": "Expand a validated Bilibili submission into independent, canonical part rows.",
+      "depends_on_internal": [
+        "link_downloader.clip_download"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.next_ui.__init__",
+      "path": "link_downloader/next_ui/__init__.py",
+      "lines": 1,
+      "code_lines": 1,
+      "role": "Production PySide6 + Qt 6 QML Optical Media Workbench (Phase 2 side-by-side integration).",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 81
+    },
+    {
+      "module": "link_downloader.next_ui.accounts",
+      "path": "link_downloader/next_ui/accounts.py",
+      "lines": 388,
+      "code_lines": 340,
+      "role": "账号中心模型与登录流程",
+      "depends_on_internal": [
+        "link_downloader.bilibili_login_page",
+        "link_downloader.next_ui.site_window",
+        "link_downloader.telegram_dialog"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 16
+    },
+    {
+      "module": "link_downloader.next_ui.app",
+      "path": "link_downloader/next_ui/app.py",
+      "lines": 285,
+      "code_lines": 243,
+      "role": "工作台入口装配",
+      "depends_on_internal": [
+        "link_downloader.brand",
+        "link_downloader.diagnostics",
+        "link_downloader.next_ui.controller",
+        "link_downloader.next_ui.desktop_parity",
+        "link_downloader.next_ui.image_provider",
+        "link_downloader.next_ui.updater_bridge",
+        "link_downloader.next_ui.win_frame"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py"
+      ],
+      "test_files_referencing_basename": 73
+    },
+    {
+      "module": "link_downloader.next_ui.attachment_parity",
+      "path": "link_downloader/next_ui/attachment_parity.py",
+      "lines": 1421,
+      "code_lines": 1264,
+      "role": "附件与分集输出计划",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.next_ui.attachments_queue",
+      "path": "link_downloader/next_ui/attachments_queue.py",
+      "lines": 495,
+      "code_lines": 435,
+      "role": "附件任务子队列",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.next_ui.batch_parity",
+      "path": "link_downloader/next_ui/batch_parity.py",
+      "lines": 575,
+      "code_lines": 534,
+      "role": "批量选集与输出确认预览",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/models.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.next_ui.controller",
+      "path": "link_downloader/next_ui/controller.py",
+      "lines": 7704,
+      "code_lines": 7028,
+      "role": "RealStageController：QML 属性/槽与业务编排总入口",
+      "depends_on_internal": [
+        "link_downloader.clipboard_watch",
+        "link_downloader.history",
+        "link_downloader.history_bridge",
+        "link_downloader.media_binding",
+        "link_downloader.next_ui.accounts",
+        "link_downloader.next_ui.gallery_preview",
+        "link_downloader.next_ui.models",
+        "link_downloader.next_ui.pan_recovery_bridge",
+        "link_downloader.next_ui.preview_bridge",
+        "link_downloader.next_ui.receipt_ledger",
+        "link_downloader.next_ui.share_scanner",
+        "link_downloader.next_ui.tokens",
+        "link_downloader.next_ui.toolbox",
+        "link_downloader.next_ui.updater_bridge",
+        "link_downloader.pan_dialogs",
+        "link_downloader.public_covers",
+        "link_downloader.settings",
+        "link_downloader.storage",
+        "link_downloader.subscriptions",
+        "link_downloader.ui.theme",
+        "link_downloader.video_queue"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/app.py"
+      ],
+      "test_files_referencing_basename": 49
+    },
+    {
+      "module": "link_downloader.next_ui.desktop_parity",
+      "path": "link_downloader/next_ui/desktop_parity.py",
+      "lines": 1818,
+      "code_lines": 1613,
+      "role": "桌面生命周期/托盘/热键/通知/设置/更新",
+      "depends_on_internal": [
+        "link_downloader.about_dialog",
+        "link_downloader.brand",
+        "link_downloader.next_ui.pan_parity",
+        "link_downloader.onboarding",
+        "link_downloader.reward_dialog"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/app.py"
+      ],
+      "test_files_referencing_basename": 7
+    },
+    {
+      "module": "link_downloader.next_ui.gallery_preview",
+      "path": "link_downloader/next_ui/gallery_preview.py",
+      "lines": 425,
+      "code_lines": 391,
+      "role": "图集预览桥",
+      "depends_on_internal": [
+        "link_downloader.preview_service",
+        "link_downloader.windows_job"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.next_ui.image_provider",
+      "path": "link_downloader/next_ui/image_provider.py",
+      "lines": 147,
+      "code_lines": 122,
+      "role": "QML 图片提供器",
+      "depends_on_internal": [
+        "link_downloader.next_ui.tokens"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/app.py"
+      ],
+      "test_files_referencing_basename": 7
+    },
+    {
+      "module": "link_downloader.next_ui.input_parity",
+      "path": "link_downloader/next_ui/input_parity.py",
+      "lines": 196,
+      "code_lines": 171,
+      "role": "输入丢弃/导入汇总",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.next_ui.media_parity",
+      "path": "link_downloader/next_ui/media_parity.py",
+      "lines": 313,
+      "code_lines": 260,
+      "role": "媒体/音轨/弹幕参数规则",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.next_ui.models",
+      "path": "link_downloader/next_ui/models.py",
+      "lines": 2966,
+      "code_lines": 2599,
+      "role": "QML 列表模型集合",
+      "depends_on_internal": [
+        "link_downloader.next_ui.batch_parity",
+        "link_downloader.next_ui.receipt_ledger",
+        "link_downloader.next_ui.tokens"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 5
+    },
+    {
+      "module": "link_downloader.next_ui.network_retry",
+      "path": "link_downloader/next_ui/network_retry.py",
+      "lines": 88,
+      "code_lines": 74,
+      "role": "失败任务自动重试",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.next_ui.pan_parity",
+      "path": "link_downloader/next_ui/pan_parity.py",
+      "lines": 1163,
+      "code_lines": 956,
+      "role": "网盘流程/设置/目录路由",
+      "depends_on_internal": [
+        "link_downloader.settings"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/desktop_parity.py"
+      ],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.next_ui.pan_recovery_bridge",
+      "path": "link_downloader/next_ui/pan_recovery_bridge.py",
+      "lines": 161,
+      "code_lines": 140,
+      "role": "网盘任务恢复桥",
+      "depends_on_internal": [
+        "link_downloader.history",
+        "link_downloader.pan_engine",
+        "link_downloader.pan_recovery"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 0
+    },
+    {
+      "module": "link_downloader.next_ui.preview_bridge",
+      "path": "link_downloader/next_ui/preview_bridge.py",
+      "lines": 585,
+      "code_lines": 518,
+      "role": "解析预览子进程桥",
+      "depends_on_internal": [
+        "link_downloader.download_job",
+        "link_downloader.history",
+        "link_downloader.preview_service"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 10
+    },
+    {
+      "module": "link_downloader.next_ui.receipt_ledger",
+      "path": "link_downloader/next_ui/receipt_ledger.py",
+      "lines": 578,
+      "code_lines": 495,
+      "role": "网盘未知回执持久账本",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/controller.py",
+        "link_downloader/next_ui/models.py"
+      ],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.next_ui.share_scanner",
+      "path": "link_downloader/next_ui/share_scanner.py",
+      "lines": 219,
+      "code_lines": 183,
+      "role": "网盘目录扫描",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.next_ui.site_window",
+      "path": "link_downloader/next_ui/site_window.py",
+      "lines": 121,
+      "code_lines": 108,
+      "role": "站点授权窗口",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/accounts.py"
+      ],
+      "test_files_referencing_basename": 0
+    },
+    {
+      "module": "link_downloader.next_ui.tokens",
+      "path": "link_downloader/next_ui/tokens.py",
+      "lines": 301,
+      "code_lines": 267,
+      "role": "配色/主题 token",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 3,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/controller.py",
+        "link_downloader/next_ui/image_provider.py",
+        "link_downloader/next_ui/models.py"
+      ],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.next_ui.toolbox",
+      "path": "link_downloader/next_ui/toolbox.py",
+      "lines": 103,
+      "code_lines": 87,
+      "role": "音视频工具箱桥",
+      "depends_on_internal": [
+        "link_downloader.toolbox"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.next_ui.updater_bridge",
+      "path": "link_downloader/next_ui/updater_bridge.py",
+      "lines": 943,
+      "code_lines": 850,
+      "role": "应用内更新",
+      "depends_on_internal": [
+        "link_downloader.brand"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/app.py",
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.next_ui.win_frame",
+      "path": "link_downloader/next_ui/win_frame.py",
+      "lines": 424,
+      "code_lines": 368,
+      "role": "无边框窗口控制",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/app.py"
+      ],
+      "test_files_referencing_basename": 0
+    },
+    {
+      "module": "link_downloader.onboarding",
+      "path": "link_downloader/onboarding.py",
+      "lines": 98,
+      "code_lines": 87,
+      "role": "First-run guide shown once per installation.",
+      "depends_on_internal": [
+        "link_downloader.brand",
+        "link_downloader.ui.components",
+        "link_downloader.ui.icons",
+        "link_downloader.ui.theme"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/next_ui/desktop_parity.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.output_confirmation",
+      "path": "link_downloader/output_confirmation.py",
+      "lines": 166,
+      "code_lines": 157,
+      "role": "C10 single-item confirmation. Shared queue handles each output independently.",
+      "depends_on_internal": [
+        "link_downloader.output_plan",
+        "link_downloader.ui.output_options"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/link_page.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.output_plan",
+      "path": "link_downloader/output_plan.py",
+      "lines": 181,
+      "code_lines": 147,
+      "role": "输出路径/命名/发布规则",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 7,
+      "inbound_modules_sample": [
+        "link_downloader/comment_export.py",
+        "link_downloader/link_page.py",
+        "link_downloader/native_audio.py",
+        "link_downloader/output_confirmation.py",
+        "link_downloader/product_check.py",
+        "link_downloader/video_output.py",
+        "link_downloader/video_queue.py"
+      ],
+      "test_files_referencing_basename": 5
+    },
+    {
+      "module": "link_downloader.output_verify",
+      "path": "link_downloader/output_verify.py",
+      "lines": 149,
+      "code_lines": 136,
+      "role": "成品校验",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/web_media.py",
+        "link_downloader/worker.py"
+      ],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.page_sniff",
+      "path": "link_downloader/page_sniff.py",
+      "lines": 126,
+      "code_lines": 110,
+      "role": "Static HTML media-URL sniffer using the shared public-only transport.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.pan_dialogs",
+      "path": "link_downloader/pan_dialogs.py",
+      "lines": 140,
+      "code_lines": 122,
+      "role": "Interactive login and verification prompts for the cloud drives.",
+      "depends_on_internal": [
+        "link_downloader.pan_engine"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 10,
+      "inbound_modules_sample": [
+        "link_downloader/download_queue.py",
+        "link_downloader/history_page.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/controller.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/pan_recovery.py",
+        "link_downloader/pikpak_preview.py",
+        "link_downloader/share_search.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.pan_engine",
+      "path": "link_downloader/pan_engine.py",
+      "lines": 397,
+      "code_lines": 343,
+      "role": "pan-engine JSON-lines IPC",
+      "depends_on_internal": [
+        "link_downloader.storage"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 7,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/pan_recovery_bridge.py",
+        "link_downloader/pan_dialogs.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/pan_recovery.py"
+      ],
+      "test_files_referencing_basename": 13
+    },
+    {
+      "module": "link_downloader.pan_page",
+      "path": "link_downloader/pan_page.py",
+      "lines": 869,
+      "code_lines": 783,
+      "role": "经典网盘页",
+      "depends_on_internal": [
+        "link_downloader.download_queue",
+        "link_downloader.link_input",
+        "link_downloader.pan_dialogs",
+        "link_downloader.pan_engine",
+        "link_downloader.share_search",
+        "link_downloader.storage",
+        "link_downloader.torrent_verify",
+        "link_downloader.ui.components",
+        "link_downloader.ui.gemini_workspace",
+        "link_downloader.ui.icons",
+        "link_downloader.ui.theme"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py"
+      ],
+      "test_files_referencing_basename": 14
+    },
+    {
+      "module": "link_downloader.pan_recovery",
+      "path": "link_downloader/pan_recovery.py",
+      "lines": 154,
+      "code_lines": 142,
+      "role": "Manual recovery via existing task IDs. No remote delete or transfer RPCs.",
+      "depends_on_internal": [
+        "link_downloader.pan_dialogs",
+        "link_downloader.pan_engine"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/download_queue.py",
+        "link_downloader/next_ui/pan_recovery_bridge.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.pikpak_preview",
+      "path": "link_downloader/pikpak_preview.py",
+      "lines": 179,
+      "code_lines": 164,
+      "role": "Optional, user-selected official CLI. Only request share metadata.",
+      "depends_on_internal": [
+        "link_downloader.download_queue",
+        "link_downloader.pan_dialogs"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/link_page.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.platform_errors",
+      "path": "link_downloader/platform_errors.py",
+      "lines": 10,
+      "code_lines": 7,
+      "role": "Shared base for fixed, displayable platform errors.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 6,
+      "inbound_modules_sample": [
+        "link_downloader/bilibili_opus.py",
+        "link_downloader/douyin_gallery.py",
+        "link_downloader/instagram_gallery.py",
+        "link_downloader/kuaishou_gallery.py",
+        "link_downloader/x_gallery.py",
+        "link_downloader/xiaohongshu_gallery.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.preview_service",
+      "path": "link_downloader/preview_service.py",
+      "lines": 162,
+      "code_lines": 145,
+      "role": "封面/缩略图获取与解码",
+      "depends_on_internal": [
+        "link_downloader.download_job",
+        "link_downloader.media_presentation",
+        "link_downloader.quality_details",
+        "link_downloader.video_details"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 5,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/gallery_bridge.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/gallery_preview.py",
+        "link_downloader/next_ui/preview_bridge.py"
+      ],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.preview_worker",
+      "path": "link_downloader/preview_worker.py",
+      "lines": 129,
+      "code_lines": 113,
+      "role": "Optional second phase of an inspect worker. Never emit a source image URL.",
+      "depends_on_internal": [
+        "link_downloader.cover_download",
+        "link_downloader.quality_details",
+        "link_downloader.result_tools",
+        "link_downloader.video_details"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 3,
+      "inbound_modules_sample": [
+        "link_downloader/gallery_worker.py",
+        "link_downloader/quality_details.py",
+        "link_downloader/worker.py"
+      ],
+      "test_files_referencing_basename": 6
+    },
+    {
+      "module": "link_downloader.product_check",
+      "path": "link_downloader/product_check.py",
+      "lines": 135,
+      "code_lines": 119,
+      "role": "Local-only media checks and non-destructive soft subtitle muxing.",
+      "depends_on_internal": [
+        "link_downloader.output_plan",
+        "link_downloader.source_choice"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 3,
+      "inbound_modules_sample": [
+        "link_downloader/danmaku_ass.py",
+        "link_downloader/native_audio.py",
+        "link_downloader/toolbox.py"
+      ],
+      "test_files_referencing_basename": 12
+    },
+    {
+      "module": "link_downloader.public_covers",
+      "path": "link_downloader/public_covers.py",
+      "lines": 99,
+      "code_lines": 87,
+      "role": "公开缩略图磁盘缓存",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/media_binding.py",
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.public_network",
+      "path": "link_downloader/public_network.py",
+      "lines": 281,
+      "code_lines": 240,
+      "role": "Public-only outbound guard for the yt-dlp video channel.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.quality_details",
+      "path": "link_downloader/quality_details.py",
+      "lines": 450,
+      "code_lines": 384,
+      "role": "Sanitised, bounded per-quality details for the B04 result card.",
+      "depends_on_internal": [
+        "link_downloader.preview_worker"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 4,
+      "inbound_modules_sample": [
+        "link_downloader/media_binding.py",
+        "link_downloader/preview_service.py",
+        "link_downloader/preview_worker.py",
+        "link_downloader/ui/media_card_format.py"
+      ],
+      "test_files_referencing_basename": 8
+    },
+    {
+      "module": "link_downloader.queue_privacy",
+      "path": "link_downloader/queue_privacy.py",
+      "lines": 170,
+      "code_lines": 130,
+      "role": "私有 URL 脱敏规则",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.queue_publish",
+      "path": "link_downloader/queue_publish.py",
+      "lines": 291,
+      "code_lines": 248,
+      "role": "待发布记录与身份校验",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.release_meta",
+      "path": "link_downloader/release_meta.py",
+      "lines": 227,
+      "code_lines": 195,
+      "role": "Read-only Windows source preflight. Run with python -B -m link_downloader.release_meta.",
+      "depends_on_internal": [
+        "link_downloader.brand"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.reparse_guard",
+      "path": "link_downloader/reparse_guard.py",
+      "lines": 181,
+      "code_lines": 141,
+      "role": "Identity guards for re-parsing a media source after an expired link.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.result_dialog",
+      "path": "link_downloader/result_dialog.py",
+      "lines": 73,
+      "code_lines": 66,
+      "role": "A snapshot of an already decoded preview. No network or queue access.",
+      "depends_on_internal": [
+        "link_downloader.result_tools",
+        "link_downloader.ui.media_card_format"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/media_binding.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.result_tools",
+      "path": "link_downloader/result_tools.py",
+      "lines": 80,
+      "code_lines": 69,
+      "role": "Result actions. Never use a URL from an error string as a navigation target.",
+      "depends_on_internal": [
+        "link_downloader.link_input"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 3,
+      "inbound_modules_sample": [
+        "link_downloader/link_page.py",
+        "link_downloader/preview_worker.py",
+        "link_downloader/result_dialog.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.reward_dialog",
+      "path": "link_downloader/reward_dialog.py",
+      "lines": 96,
+      "code_lines": 88,
+      "role": "Optional local support image. No browser, payment API, or remote content.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/about_dialog.py",
+        "link_downloader/next_ui/desktop_parity.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.scheduler",
+      "path": "link_downloader/scheduler.py",
+      "lines": 87,
+      "code_lines": 80,
+      "role": "Session controls for local lanes and the separate native task scheduler.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/download_queue.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.settings",
+      "path": "link_downloader/settings.py",
+      "lines": 395,
+      "code_lines": 363,
+      "role": "settings.json 存取",
+      "depends_on_internal": [
+        "link_downloader.ui.theme"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 3,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/next_ui/controller.py",
+        "link_downloader/next_ui/pan_parity.py"
+      ],
+      "test_files_referencing_basename": 35
+    },
+    {
+      "module": "link_downloader.settings_page",
+      "path": "link_downloader/settings_page.py",
+      "lines": 312,
+      "code_lines": 278,
+      "role": "Settings centre for appearance, download folder and desktop behaviour.",
+      "depends_on_internal": [
+        "link_downloader.about_dialog",
+        "link_downloader.ui.components",
+        "link_downloader.ui.gemini_workspace",
+        "link_downloader.ui.icons",
+        "link_downloader.ui.theme"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py"
+      ],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.share_index",
+      "path": "link_downloader/share_index.py",
+      "lines": 118,
+      "code_lines": 98,
+      "role": "A share-scoped, in-memory index. Never issue a recursive folder download.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/share_search.py",
+        "link_downloader/telegram_dialog.py"
+      ],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.share_search",
+      "path": "link_downloader/share_search.py",
+      "lines": 338,
+      "code_lines": 317,
+      "role": "Incremental traversal using the existing authenticated share session.",
+      "depends_on_internal": [
+        "link_downloader.download_queue",
+        "link_downloader.pan_dialogs",
+        "link_downloader.share_index"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/pan_page.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.site_media",
+      "path": "link_downloader/site_media.py",
+      "lines": 134,
+      "code_lines": 120,
+      "role": "One explicitly selected HTML video. Only the canonical post may be stored.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.social_media",
+      "path": "link_downloader/social_media.py",
+      "lines": 106,
+      "code_lines": 97,
+      "role": "Public social-page media references. CDN addresses stay in the worker.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.source_choice",
+      "path": "link_downloader/source_choice.py",
+      "lines": 122,
+      "code_lines": 105,
+      "role": "Rank only eligible streams, with identical policy for preview and transfer.",
+      "depends_on_internal": [
+        "link_downloader.video_output"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/product_check.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.stage_cleanup",
+      "path": "link_downloader/stage_cleanup.py",
+      "lines": 362,
+      "code_lines": 313,
+      "role": "暂存目录所有权清理",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.storage",
+      "path": "link_downloader/storage.py",
+      "lines": 22,
+      "code_lines": 15,
+      "role": "pan 存储校验",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 5,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/next_ui/controller.py",
+        "link_downloader/pan_engine.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/video_queue.py"
+      ],
+      "test_files_referencing_basename": 9
+    },
+    {
+      "module": "link_downloader.subscriptions",
+      "path": "link_downloader/subscriptions.py",
+      "lines": 449,
+      "code_lines": 405,
+      "role": "Opt-in, workbench-only subscriptions. All store/queue access stays on the Qt thread.",
+      "depends_on_internal": [
+        "link_downloader.download_job",
+        "link_downloader.history",
+        "link_downloader.video_output"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 5
+    },
+    {
+      "module": "link_downloader.subtitle_download",
+      "path": "link_downloader/subtitle_download.py",
+      "lines": 368,
+      "code_lines": 307,
+      "role": "Save one exact subtitle track declared by a single video.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.subtitle_helpers",
+      "path": "link_downloader/subtitle_helpers.py",
+      "lines": 255,
+      "code_lines": 220,
+      "role": "Subtitle selection helpers and HLS discontinuity VTT-to-SRT alignment.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.telegram_dialog",
+      "path": "link_downloader/telegram_dialog.py",
+      "lines": 666,
+      "code_lines": 613,
+      "role": "Telegram client for the bundled engine. Account state stays in the engine.",
+      "depends_on_internal": [
+        "link_downloader.bilibili_login_page",
+        "link_downloader.download_queue",
+        "link_downloader.pan_dialogs",
+        "link_downloader.share_index"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/download_queue.py",
+        "link_downloader/next_ui/accounts.py"
+      ],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.toast_popup",
+      "path": "link_downloader/toast_popup.py",
+      "lines": 561,
+      "code_lines": 498,
+      "role": "Luma's own desktop completion toast.",
+      "depends_on_internal": [
+        "link_downloader.brand"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.toolbox",
+      "path": "link_downloader/toolbox.py",
+      "lines": 267,
+      "code_lines": 242,
+      "role": "Explicit local media selections. No queue, downloader, or history writes.",
+      "depends_on_internal": [
+        "link_downloader.product_check",
+        "link_downloader.web_media"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/next_ui/toolbox.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.torrent_input",
+      "path": "link_downloader/torrent_input.py",
+      "lines": 269,
+      "code_lines": 248,
+      "role": "Local input guards for the pinned engine's torrent provider.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.torrent_verify",
+      "path": "link_downloader/torrent_verify.py",
+      "lines": 94,
+      "code_lines": 86,
+      "role": "Run the existing offline verifier independently of the network engine.",
+      "depends_on_internal": [
+        "link_downloader.pan_dialogs"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/pan_page.py"
+      ],
+      "test_files_referencing_basename": 0
+    },
+    {
+      "module": "link_downloader.transfer_metrics",
+      "path": "link_downloader/transfer_metrics.py",
+      "lines": 45,
+      "code_lines": 39,
+      "role": "Transient per-stream transfer measurements, never extractor metadata.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 4,
+      "inbound_modules_sample": [
+        "link_downloader/download_job.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/web_media.py",
+        "link_downloader/worker.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.tray",
+      "path": "link_downloader/tray.py",
+      "lines": 199,
+      "code_lines": 167,
+      "role": "System tray presence: show the window, open settings, quit, notify.",
+      "depends_on_internal": [
+        "link_downloader.brand"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py"
+      ],
+      "test_files_referencing_basename": 7
+    },
+    {
+      "module": "link_downloader.ui.__init__",
+      "path": "link_downloader/ui/__init__.py",
+      "lines": 55,
+      "code_lines": 52,
+      "role": "Shared presentation layer: theme tokens, drawing helpers and widgets.",
+      "depends_on_internal": [
+        "link_downloader.ui.components",
+        "link_downloader.ui.gemini_workspace",
+        "link_downloader.ui.icons",
+        "link_downloader.ui.theme"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 81
+    },
+    {
+      "module": "link_downloader.ui.batch_naming",
+      "path": "link_downloader/ui/batch_naming.py",
+      "lines": 165,
+      "code_lines": 135,
+      "role": "Compact, opt-in batch-naming row (C11-U).",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/link_page.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.ui.components",
+      "path": "link_downloader/ui/components.py",
+      "lines": 378,
+      "code_lines": 325,
+      "role": "Reusable presentation widgets shared by every page.",
+      "depends_on_internal": [
+        "link_downloader.brand",
+        "link_downloader.ui.icons"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 8,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/history_page.py",
+        "link_downloader/link_page.py",
+        "link_downloader/onboarding.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/settings_page.py",
+        "link_downloader/ui/__init__.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.ui.episode_picker",
+      "path": "link_downloader/ui/episode_picker.py",
+      "lines": 561,
+      "code_lines": 472,
+      "role": "Episode picker: a virtualised, checkable list for one loaded batch.",
+      "depends_on_internal": [
+        "link_downloader.ui.episode_picker_model",
+        "link_downloader.ui.media_card_format"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/episode_bridge.py"
+      ],
+      "test_files_referencing_basename": 5
+    },
+    {
+      "module": "link_downloader.ui.episode_picker_model",
+      "path": "link_downloader/ui/episode_picker_model.py",
+      "lines": 269,
+      "code_lines": 221,
+      "role": "Qt-free selection state for the episode picker.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/ui/episode_picker.py"
+      ],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.ui.gallery_picker",
+      "path": "link_downloader/ui/gallery_picker.py",
+      "lines": 830,
+      "code_lines": 709,
+      "role": "Gallery picker: a virtualised, checkable grid for mixed-media posts.",
+      "depends_on_internal": [
+        "link_downloader.ui.gallery_picker_model",
+        "link_downloader.ui.media_card_format"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/gallery_bridge.py"
+      ],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.ui.gallery_picker_model",
+      "path": "link_downloader/ui/gallery_picker_model.py",
+      "lines": 274,
+      "code_lines": 226,
+      "role": "Qt-free selection state for the gallery picker.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/gallery_bridge.py",
+        "link_downloader/ui/gallery_picker.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.ui.gemini_workspace",
+      "path": "link_downloader/ui/gemini_workspace.py",
+      "lines": 169,
+      "code_lines": 136,
+      "role": "Gemini-inspired unified command workspace widgets for the desktop client.",
+      "depends_on_internal": [
+        "link_downloader.ui.icons"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 7,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/history_page.py",
+        "link_downloader/link_page.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/settings_page.py",
+        "link_downloader/ui/__init__.py"
+      ],
+      "test_files_referencing_basename": 0
+    },
+    {
+      "module": "link_downloader.ui.icons",
+      "path": "link_downloader/ui/icons.py",
+      "lines": 224,
+      "code_lines": 209,
+      "role": "Vector icons drawn with QPainter so the app ships without image assets.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 12,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/download_queue.py",
+        "link_downloader/history_page.py",
+        "link_downloader/link_page.py",
+        "link_downloader/onboarding.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/settings_page.py",
+        "link_downloader/ui/__init__.py"
+      ],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.ui.media_card",
+      "path": "link_downloader/ui/media_card.py",
+      "lines": 437,
+      "code_lines": 376,
+      "role": "Media card shared by the result, queue and history lists.",
+      "depends_on_internal": [
+        "link_downloader.media_presentation",
+        "link_downloader.ui.icons",
+        "link_downloader.ui.media_card_cover",
+        "link_downloader.ui.media_card_format"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/media_binding.py",
+        "link_downloader/ui/media_card_list.py"
+      ],
+      "test_files_referencing_basename": 7
+    },
+    {
+      "module": "link_downloader.ui.media_card_cover",
+      "path": "link_downloader/ui/media_card_cover.py",
+      "lines": 133,
+      "code_lines": 111,
+      "role": "Cover thumbnail that letterboxes instead of cropping the subject.",
+      "depends_on_internal": [
+        "link_downloader.ui.icons"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/ui/media_card.py"
+      ],
+      "test_files_referencing_basename": 0
+    },
+    {
+      "module": "link_downloader.ui.media_card_format",
+      "path": "link_downloader/ui/media_card_format.py",
+      "lines": 371,
+      "code_lines": 304,
+      "role": "Text formatting and action rules shared by every media card mode.",
+      "depends_on_internal": [
+        "link_downloader.quality_details",
+        "link_downloader.video_details"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 6,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/result_dialog.py",
+        "link_downloader/ui/episode_picker.py",
+        "link_downloader/ui/gallery_picker.py",
+        "link_downloader/ui/media_card.py",
+        "link_downloader/ui/media_card_list.py"
+      ],
+      "test_files_referencing_basename": 17
+    },
+    {
+      "module": "link_downloader.ui.media_card_list",
+      "path": "link_downloader/ui/media_card_list.py",
+      "lines": 307,
+      "code_lines": 252,
+      "role": "Virtualised list of media cards.",
+      "depends_on_internal": [
+        "link_downloader.media_presentation",
+        "link_downloader.ui.media_card",
+        "link_downloader.ui.media_card_format"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.ui.output_options",
+      "path": "link_downloader/ui/output_options.py",
+      "lines": 493,
+      "code_lines": 426,
+      "role": "Download-output selection and final-name preview widget (O13-O16).",
+      "depends_on_internal": [
+        "link_downloader.ui.output_options_model"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/output_confirmation.py"
+      ],
+      "test_files_referencing_basename": 3
+    },
+    {
+      "module": "link_downloader.ui.output_options_model",
+      "path": "link_downloader/ui/output_options_model.py",
+      "lines": 173,
+      "code_lines": 130,
+      "role": "Pure data and rules for the download-output options widget.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/ui/output_options.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.ui.qt_labels",
+      "path": "link_downloader/ui/qt_labels.py",
+      "lines": 75,
+      "code_lines": 53,
+      "role": "In-process Chinese captions for Qt's standard dialog buttons.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/ui/theme.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.ui.theme",
+      "path": "link_downloader/ui/theme.py",
+      "lines": 611,
+      "code_lines": 560,
+      "role": "Light and dark theme tokens plus the application-wide stylesheet.",
+      "depends_on_internal": [
+        "link_downloader.ui.qt_labels"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 9,
+      "inbound_modules_sample": [
+        "link_downloader/download_queue.py",
+        "link_downloader/history_page.py",
+        "link_downloader/link_page.py",
+        "link_downloader/next_ui/controller.py",
+        "link_downloader/onboarding.py",
+        "link_downloader/pan_page.py",
+        "link_downloader/settings.py",
+        "link_downloader/settings_page.py"
+      ],
+      "test_files_referencing_basename": 30
+    },
+    {
+      "module": "link_downloader.ui.video_details",
+      "path": "link_downloader/ui/video_details.py",
+      "lines": 134,
+      "code_lines": 117,
+      "role": "Keyboard-friendly, plain-text video details for one result row.",
+      "depends_on_internal": [
+        "link_downloader.video_details"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/media_binding.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.update_check",
+      "path": "link_downloader/update_check.py",
+      "lines": 83,
+      "code_lines": 71,
+      "role": "Offline update metadata comparison only. A signature claim never establishes trust.",
+      "depends_on_internal": [
+        "link_downloader.brand"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 2
+    },
+    {
+      "module": "link_downloader.update_manifest",
+      "path": "link_downloader/update_manifest.py",
+      "lines": 231,
+      "code_lines": 196,
+      "role": "Signed update manifest verifier (schema v2, ECDSA P-256 + SHA-256).",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 4
+    },
+    {
+      "module": "link_downloader.url_guard",
+      "path": "link_downloader/url_guard.py",
+      "lines": 16,
+      "code_lines": 11,
+      "role": "Validate user-supplied URLs for the yt-dlp video channel.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 0
+    },
+    {
+      "module": "link_downloader.video_details",
+      "path": "link_downloader/video_details.py",
+      "lines": 144,
+      "code_lines": 118,
+      "role": "Bounded, plain-text details for the single-video result views.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 5,
+      "inbound_modules_sample": [
+        "link_downloader/media_binding.py",
+        "link_downloader/preview_service.py",
+        "link_downloader/preview_worker.py",
+        "link_downloader/ui/media_card_format.py",
+        "link_downloader/ui/video_details.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.video_output",
+      "path": "link_downloader/video_output.py",
+      "lines": 128,
+      "code_lines": 102,
+      "role": "Public codec choices shared by metadata, the task store and the worker.",
+      "depends_on_internal": [
+        "link_downloader.output_plan"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/source_choice.py",
+        "link_downloader/subscriptions.py"
+      ],
+      "test_files_referencing_basename": 6
+    },
+    {
+      "module": "link_downloader.video_queue",
+      "path": "link_downloader/video_queue.py",
+      "lines": 1756,
+      "code_lines": 1594,
+      "role": "视频/直链任务持久化队列与调度",
+      "depends_on_internal": [
+        "link_downloader.batch_quality",
+        "link_downloader.download_job",
+        "link_downloader.media_resume",
+        "link_downloader.output_plan",
+        "link_downloader.storage"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/__main__.py",
+        "link_downloader/next_ui/controller.py"
+      ],
+      "test_files_referencing_basename": 78
+    },
+    {
+      "module": "link_downloader.web_media",
+      "path": "link_downloader/web_media.py",
+      "lines": 1353,
+      "code_lines": 1185,
+      "role": "网页/公开媒体解析下载",
+      "depends_on_internal": [
+        "link_downloader.media_ranges",
+        "link_downloader.media_resume",
+        "link_downloader.native_ranges",
+        "link_downloader.output_verify",
+        "link_downloader.transfer_metrics"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 2,
+      "inbound_modules_sample": [
+        "link_downloader/live_capture.py",
+        "link_downloader/toolbox.py"
+      ],
+      "test_files_referencing_basename": 34
+    },
+    {
+      "module": "link_downloader.windows_job",
+      "path": "link_downloader/windows_job.py",
+      "lines": 149,
+      "code_lines": 124,
+      "role": "Keep the worker and any FFmpeg or Deno children in one Windows job.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 3,
+      "inbound_modules_sample": [
+        "link_downloader/download_job.py",
+        "link_downloader/gallery_bridge.py",
+        "link_downloader/next_ui/gallery_preview.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.worker",
+      "path": "link_downloader/worker.py",
+      "lines": 1732,
+      "code_lines": 1485,
+      "role": "worker 子进程操作执行",
+      "depends_on_internal": [
+        "link_downloader.batch_quality",
+        "link_downloader.domestic_share",
+        "link_downloader.media_ranges",
+        "link_downloader.media_resume",
+        "link_downloader.output_verify",
+        "link_downloader.preview_worker",
+        "link_downloader.transfer_metrics"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 112
+    },
+    {
+      "module": "link_downloader.x_animation",
+      "path": "link_downloader/x_animation.py",
+      "lines": 57,
+      "code_lines": 50,
+      "role": "Convert one staged X animated MP4, never a URL, to a verified looping GIF.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.x_gallery",
+      "path": "link_downloader/x_gallery.py",
+      "lines": 769,
+      "code_lines": 646,
+      "role": "Read one public X/Twitter post and download only the selected media.",
+      "depends_on_internal": [
+        "link_downloader.platform_errors"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 7
+    },
+    {
+      "module": "link_downloader.xiaohongshu_gallery",
+      "path": "link_downloader/xiaohongshu_gallery.py",
+      "lines": 727,
+      "code_lines": 631,
+      "role": "Read one public Xiaohongshu image note and download only selected media.",
+      "depends_on_internal": [
+        "link_downloader.platform_errors"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 10
+    },
+    {
+      "module": "link_downloader.youtube_login",
+      "path": "link_downloader/youtube_login.py",
+      "lines": 622,
+      "code_lines": 512,
+      "role": "Hold one locally supplied YouTube session and hand it to the media engine.",
+      "depends_on_internal": [],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/youtube_login_page.py"
+      ],
+      "test_files_referencing_basename": 12
+    },
+    {
+      "module": "link_downloader.youtube_login_page",
+      "path": "link_downloader/youtube_login_page.py",
+      "lines": 168,
+      "code_lines": 138,
+      "role": "The local YouTube session dialog: import a cookies.txt or clear the copy.",
+      "depends_on_internal": [
+        "link_downloader.youtube_login"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 1,
+      "inbound_modules_sample": [
+        "link_downloader/link_page.py"
+      ],
+      "test_files_referencing_basename": 1
+    },
+    {
+      "module": "link_downloader.youtube_playlist",
+      "path": "link_downloader/youtube_playlist.py",
+      "lines": 336,
+      "code_lines": 278,
+      "role": "Identify a public YouTube playlist and list its videos without expanding them.",
+      "depends_on_internal": [
+        "link_downloader.clip_download"
+      ],
+      "depends_on_external_top": [],
+      "inbound_count": 0,
+      "inbound_modules_sample": [],
+      "test_files_referencing_basename": 1
+    }
+  ],
+  "cycles": [
+    {
+      "modules": [
+        "link_downloader/quality_details.py",
+        "link_downloader/preview_worker.py"
+      ],
+      "evidence": "quality_details.py:14 imports preview_worker.size_estimates; preview_worker.py:114 (inside build) imports quality_details.build"
+    },
+    {
+      "modules": [
+        "link_downloader/download_queue.py",
+        "link_downloader/telegram_dialog.py"
+      ],
+      "evidence": "download_queue.py:393 imports TelegramDialog inside open_telegram; telegram_dialog.py:470,535 import download_queue.size_text inside methods"
+    }
+  ],
+  "android_modules": [
+    {
+      "path": "android/src/app/link/mobile/TransferService.java",
+      "kind": "android_service",
+      "depends_on": [
+        "TransferQueue",
+        "TaskIndex",
+        "RangeFile",
+        "JoinTracks",
+        "DocumentCopy",
+        "ErrorMapper",
+        "Sources",
+        "ServiceExit",
+        "PublicMedia"
+      ],
+      "depended_on_by": [
+        "LinkViewModel",
+        "MainActivity(Intent)"
+      ],
+      "role": "前台服务/下载执行/MediaStore 发布/索引写入",
+      "evidence": "TransferService.java:1-510"
+    },
+    {
+      "path": "android/src/app/link/mobile/TransferQueue.java",
+      "kind": "pure_java",
+      "depends_on": [],
+      "depended_on_by": [
+        "TransferService",
+        "LinkViewModel (stateName/hasWriter via TransferService.queue)"
+      ],
+      "role": "进程内队列状态机与 token",
+      "evidence": "TransferQueue.java:17-139"
+    },
+    {
+      "path": "android/src/app/link/mobile/RangeFile.java",
+      "kind": "java_network",
+      "depends_on": [],
+      "depended_on_by": [
+        "TransferService (via fetch Hook)",
+        "ErrorMapper",
+        "RangeChecks"
+      ],
+      "role": "Range 续传/强 ETag/checkpoint/重定向",
+      "evidence": "RangeFile.java:11-265"
+    },
+    {
+      "path": "android/src/app/link/mobile/JoinTracks.java",
+      "kind": "android_media",
+      "depends_on": [
+        "android.media.MediaExtractor",
+        "android.media.MediaMuxer"
+      ],
+      "depended_on_by": [
+        "TransferService.transfer"
+      ],
+      "role": "音画合并",
+      "evidence": "JoinTracks.java:7-136"
+    },
+    {
+      "path": "android/src/app/link/mobile/PublicMedia.java",
+      "kind": "java_network",
+      "depends_on": [
+        "Sources?"
+      ],
+      "depended_on_by": [
+        "LinkViewModel",
+        "TransferService.openConnection"
+      ],
+      "role": "B 站/公开媒体元数据与 CDN 连接",
+      "evidence": "PublicMedia.java:1-216"
+    },
+    {
+      "path": "android/src/app/link/mobile/Pan123.java",
+      "kind": "java_network",
+      "depends_on": [],
+      "depended_on_by": [
+        "LinkViewModel (panSession)"
+      ],
+      "role": "123 开放平台 API",
+      "evidence": "Pan123.java:1-97"
+    },
+    {
+      "path": "android/src/app/link/mobile/LinkPlanner.java",
+      "kind": "pure_java",
+      "depends_on": [
+        "ShareParser",
+        "Sources",
+        "DocumentCopy"
+      ],
+      "depended_on_by": [
+        "LinkViewModel.identify"
+      ],
+      "role": "链接分类/批量汇总",
+      "evidence": "LinkPlanner.java:10-93"
+    },
+    {
+      "path": "android/src/app/link/mobile/ShareParser.java",
+      "kind": "pure_java",
+      "depends_on": [],
+      "depended_on_by": [
+        "LinkPlanner",
+        "DirectBatch"
+      ],
+      "role": "分享文本解析",
+      "evidence": "ShareParser.java"
+    },
+    {
+      "path": "android/src/app/link/mobile/DirectBatch.java",
+      "kind": "pure_java",
+      "depends_on": [
+        "ShareParser",
+        "Sources?",
+        "DocumentCopy?"
+      ],
+      "depended_on_by": [
+        "LinkViewModel"
+      ],
+      "role": "批量直链",
+      "evidence": "DirectBatch.java"
+    },
+    {
+      "path": "android/src/app/link/mobile/TaskSnapshot.java",
+      "kind": "pure_java",
+      "depends_on": [
+        "TransferQueue"
+      ],
+      "depended_on_by": [
+        "LinkViewModel.buildTaskSnapshot",
+        "TasksSurface"
+      ],
+      "role": "任务卡片只读模型",
+      "evidence": "TaskSnapshot.java:11-106"
+    },
+    {
+      "path": "android/src/app/link/mobile/TaskIndex.java",
+      "kind": "pure_java",
+      "depends_on": [],
+      "depended_on_by": [
+        "TransferService.discard/transfer"
+      ],
+      "role": "索引键集合",
+      "evidence": "TaskIndex.java:10-31"
+    },
+    {
+      "path": "android/src/app/link/mobile/ResumeLink.java",
+      "kind": "android_keystore",
+      "depends_on": [
+        "AndroidKeyStore"
+      ],
+      "depended_on_by": [
+        "LinkViewModel (seal/open)"
+      ],
+      "role": "AES-GCM 密封直链",
+      "evidence": "ResumeLink.java:12-42"
+    },
+    {
+      "path": "android/src/app/link/mobile/DocumentCopy.java",
+      "kind": "pure_java",
+      "depends_on": [],
+      "depended_on_by": [
+        "TransferService",
+        "LinkViewModel",
+        "LinkPlanner"
+      ],
+      "role": "文档流复制与文件名",
+      "evidence": "DocumentCopy.java"
+    },
+    {
+      "path": "android/src/app/link/mobile/Sources.java",
+      "kind": "pure_java",
+      "depends_on": [],
+      "depended_on_by": [
+        "LinkPlanner",
+        "TransferService",
+        "ShareParser"
+      ],
+      "role": "可信域名判断",
+      "evidence": "Sources.java:7-57"
+    },
+    {
+      "path": "android/src/app/link/mobile/ErrorMapper.java",
+      "kind": "pure_java",
+      "depends_on": [
+        "RangeFile",
+        "ServiceExit"
+      ],
+      "depended_on_by": [
+        "TransferService.run"
+      ],
+      "role": "错误映射",
+      "evidence": "ErrorMapper.java:8-40"
+    },
+    {
+      "path": "android/src/app/link/mobile/ServiceExit.java",
+      "kind": "pure_java",
+      "depends_on": [],
+      "depended_on_by": [
+        "TransferService",
+        "ErrorMapper"
+      ],
+      "role": "退出语义",
+      "evidence": "ServiceExit.java:12-28"
+    },
+    {
+      "path": "android/compose/app/link/mobile/LinkViewModel.kt",
+      "kind": "android_viewmodel",
+      "depends_on": [
+        "LinkPlanner",
+        "DirectBatch",
+        "PublicMedia",
+        "Pan123",
+        "TransferService",
+        "TaskSnapshot",
+        "RangeFile",
+        "ResumeLink",
+        "DocumentCopy",
+        "Sources"
+      ],
+      "depended_on_by": [
+        "MainActivity",
+        "GeminiWorkspace/TasksSurface/Dialogs via callbacks"
+      ],
+      "role": "唯一 ViewModel",
+      "evidence": "LinkViewModel.kt:179-1438"
+    },
+    {
+      "path": "android/compose/app/link/mobile/MainActivity.kt",
+      "kind": "android_ui_host",
+      "depends_on": [
+        "LinkViewModel",
+        "LinkExpressiveTheme",
+        "GeminiWorkspace",
+        "TasksSurface",
+        "PanBrowserSheet",
+        "LinkDialogsAndSheets"
+      ],
+      "depended_on_by": [
+        "AndroidManifest"
+      ],
+      "role": "Compose 宿主与回调接线",
+      "evidence": "MainActivity.kt:63-424"
+    },
+    {
+      "path": "android/compose/app/link/mobile/ui/components/GeminiWorkspace.kt",
+      "kind": "compose_ui",
+      "depends_on": [
+        "LinkUiState",
+        "LinkPlanner"
+      ],
+      "depended_on_by": [
+        "MainActivity"
+      ],
+      "role": "新建页 UI",
+      "evidence": "GeminiWorkspace.kt:76-902"
+    },
+    {
+      "path": "android/compose/app/link/mobile/ui/components/TasksSurface.kt",
+      "kind": "compose_ui",
+      "depends_on": [
+        "LinkUiState",
+        "TaskSnapshot"
+      ],
+      "depended_on_by": [
+        "MainActivity"
+      ],
+      "role": "任务页 UI",
+      "evidence": "TasksSurface.kt:62-500"
+    },
+    {
+      "path": "android/compose/app/link/mobile/ui/components/DialogsAndSheets.kt",
+      "kind": "compose_ui",
+      "depends_on": [
+        "LinkUiState",
+        "DirectBatch",
+        "PublicMedia"
+      ],
+      "depended_on_by": [
+        "MainActivity"
+      ],
+      "role": "确认弹窗",
+      "evidence": "DialogsAndSheets.kt:37-244"
+    },
+    {
+      "path": "android/compose/app/link/mobile/ui/components/PanBrowserSheet.kt",
+      "kind": "compose_ui",
+      "depends_on": [
+        "LinkUiState",
+        "Pan123"
+      ],
+      "depended_on_by": [
+        "MainActivity"
+      ],
+      "role": "网盘选择抽屉",
+      "evidence": "PanBrowserSheet.kt:59-303"
+    }
+  ]
+}

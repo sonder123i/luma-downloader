@@ -44,6 +44,7 @@
 1. **主项目 `LICENSE`（已完成）**：`GPL-3.0-or-later`，与上表全部组件兼容。
 2. **随包许可证文件（已接入打包器）**：`scripts/build_portable.py` 创建顶层 `licenses/`，复制项目 `LICENSE`、`THIRD-PARTY-NOTICES.md`、所有 Python 包 `dist-info` 中的 LICENSE/COPYING/NOTICE 文件，以及 `third_party/license_texts/` 的 Qt LGPL/GPL、Deno MIT、CPython PSF、FFmpeg GPL 全文与 `ffmpeg-build-info.txt`。
 3. **对应源码说明**：`pan-engine` 固定到上游 `v2.8.1` 解析出的 commit `55027f1f05deae12796dea7dd0111db15f23f673`；FFmpeg 固定到版本串对应的 commit `5993347a1b84a88892ac66a8ef981f7f18e9997c` 与随包 configure 参数。注意：二者二进制取自第三方发行归档，上游仓库未随附该次二进制构建的完整 CI 脚本，故此处按“上游对应 commit + 实测构建配置”披露，未声称本地重编译逐字节复现。
-4. **Android 端依赖**：`android/` 为实验性独立端，其 Gradle / Kotlin / AndroidX / Compose 传递依赖未随桌面安装包分发；若未来单独公开分发 APK，须单独生成其依赖与许可清单。
+4. **Android 端依赖**：`android/` 为实验性独立端，其 Gradle / Kotlin / AndroidX / Compose 传递依赖未随桌面安装包分发；A11 解析依赖与 POM 许可见源码仓库 `android/RUNTIME-NOTICES.md`，公开分发 APK 前仍需核对实际打包内容、许可证正文和 NOTICE。
 5. **浏览器扩展**：`extension/` 为自有 Manifest V3 代码（若后续引入第三方 JS/图标需补充至此）。
-6. **法律说明**：以上为工程层面的来源与许可证材料整理，不构成法律意见。
+7. **漫画来源与独立验收工具（不随包分发）**：漫画在线来源通过官方公开接口访问 MangaDex（各作品版权归原权利人与对应发布者所有，用户须遵守 MangaDex 条款与作品许可）。验收阶段独立使用官方 EPUBCheck 5.4.0（Apache-2.0，仅用于测试校验）、QuickJS-NG v0.19.0（MIT，仅用于隔离宿主实验，未集成进生产运行时与安装包）与 Readest 0.12.26 免安装版（Apache-2.0，仅用于外部阅读器兼容性测试）。漫画模块未搬运任何 Breeze 第三方插件脚本代码。
+8. **法律说明**：以上为工程层面的来源与许可证材料整理，不构成法律意见。

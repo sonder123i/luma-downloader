@@ -64,6 +64,33 @@ final class JoinTracks {
             if(mime.equals(reader.getTrackFormat(i).getString(MediaFormat.KEY_MIME)))return i;
         throw new IOException("Missing "+mime);
     }
+    /**
+     * A merged output must carry the full source duration of each track. Missing tail frames or
+     * a cut-off audio tail fails closed instead of being reported as a successful merge.
+     */
+    static boolean durationsMatch(long srcVideoUs,long srcAudioUs,long outVideoUs,long outAudioUs) {
+        if(srcVideoUs<=0 || srcAudioUs<=0 || outVideoUs<=0 || outAudioUs<=0)return false;
+        // Encoder priming/padding and B-frame timeline offsets are fixed millisecond-scale constants, not
+        // proportional to clip length. Cap tolerance at 1s so an hour-long clip missing even 2s of tail
+        // audio or video is still rejected, and keep source-pair tolerance at a tight 500 ms.
+        long tolerance=Math.min(1000000L,Math.max(250000L,srcVideoUs/1000L));
+        long sourcePairTolerance=500000L;
+        if(Math.abs(srcVideoUs-srcAudioUs)>sourcePairTolerance)return false;
+        return Math.abs(outVideoUs-srcVideoUs)<=tolerance && Math.abs(outAudioUs-srcAudioUs)<=tolerance;
+    }
+    private static long trackDurationUs(MediaExtractor reader,int index) {
+        MediaFormat format=reader.getTrackFormat(index);
+        if(format.containsKey(MediaFormat.KEY_DURATION))return format.getLong(MediaFormat.KEY_DURATION);
+        long last=-1;
+        reader.selectTrack(index);
+        try {
+            while(reader.getSampleSize()>0) {
+                last=Math.max(last,reader.getSampleTime());
+                reader.advance();
+            }
+        } finally {reader.unselectTrack(index);}
+        return last+33333L;
+    }
     static void join(File video,File sound,File target)throws IOException {
         join(video,sound,target,()->false);
     }
@@ -74,9 +101,12 @@ final class JoinTracks {
         try {
             v.setDataSource(video.getPath()); a.setDataSource(sound.getPath());
             int vi=find(v,"video/avc"),ai=find(a,"audio/mp4a-latm");
+            long srcVideoUs=trackDurationUs(v,vi),srcAudioUs=trackDurationUs(a,ai);
             v.selectTrack(vi);a.selectTrack(ai);
-            if(v.getSampleTime()<0 || a.getSampleTime()<0)throw new IOException("Empty track");
-            long first=v.getSampleTime();
+            // AAC priming (encoder-delay) commonly gives the first audio sample a small negative PTS;
+            // a negative timestamp is a valid sample, whereas sampleSize<=0 marks EOF. Never treat negative PTS as empty.
+            if(v.getSampleSize()<=0 || a.getSampleSize()<=0)throw new IOException("Empty track");
+            long first=Math.max(0L,v.getSampleTime());
             MediaMuxer mux=new MediaMuxer(target.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             try {
                 int videoOut=mux.addTrack(v.getTrackFormat(vi)),audioOut=mux.addTrack(a.getTrackFormat(ai));
@@ -85,10 +115,10 @@ final class JoinTracks {
                 MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
                 long latest=-1,previous=-1;
                 mux.start();
-                while(v.getSampleTime()>=0 || a.getSampleTime()>=0) {
+                while(v.getSampleSize()>0 || a.getSampleSize()>0) {
                     if((stopCheck!=null && stopCheck.stopped()) || Thread.currentThread().isInterrupted())
                         throw new InterruptedIOException();
-                    boolean useVideo=a.getSampleTime()<0 || (v.getSampleTime()>=0 && v.getSampleTime()<=a.getSampleTime());
+                    boolean useVideo=a.getSampleSize()<=0 || (v.getSampleSize()>0 && v.getSampleTime()<=a.getSampleTime());
                     MediaExtractor r=useVideo?v:a;
                     long sampleSize=r.getSampleSize();
                     if(sampleSize>maxBuffer || (r.getSampleFlags()&MediaExtractor.SAMPLE_FLAG_ENCRYPTED)!=0)
@@ -123,7 +153,11 @@ final class JoinTracks {
             MediaExtractor check=new MediaExtractor();
             try {
                 check.setDataSource(target.getPath());
-                find(check,"video/avc");find(check,"audio/mp4a-latm");
+                int cvi=find(check,"video/avc"),cai=find(check,"audio/mp4a-latm");
+                long outVideoUs=trackDurationUs(check,cvi),outAudioUs=trackDurationUs(check,cai);
+                if(!durationsMatch(srcVideoUs,srcAudioUs,outVideoUs,outAudioUs))
+                    throw new IOException("Merged duration mismatch: video "+outVideoUs+"/"+srcVideoUs
+                        +" us, audio "+outAudioUs+"/"+srcAudioUs+" us");
             } finally {check.release();}
             ok=true;
         } catch(IllegalStateException | IllegalArgumentException e) {

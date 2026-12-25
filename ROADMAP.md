@@ -1,5 +1,7 @@
 # Link Downloader v2.7.0 对标路线图
 
+> **历史对标路线图（v2.7.0 时期）**：本文记录当时的对标路线与基线，文中“当前”、待办与验收结论仅适用于记录时点；规划内容可供参考，现行入口见 [docs/NEXT.md](docs/NEXT.md)。
+
 先交付 Windows x64，再完成 Android 对标。对标范围覆盖链接输入、解析与选集、下载与恢复、文件定位、发布和升级。Windows 客户端采用自己的界面设计。
 
 [原版 v2.7.0 发布说明](https://github.com/MoyerZhang-Claude/link-downloader/releases/tag/v2.7.0) · [固定版本功能文档](https://raw.githubusercontent.com/MoyerZhang-Claude/link-downloader/fb5fca2980622fa8afbbbd8cd6a38bf08c76b6fa/README.md) · [原版网盘引擎协议](https://raw.githubusercontent.com/MoyerZhang-Claude/link-downloader/fb5fca2980622fa8afbbbd8cd6a38bf08c76b6fa/pan/cmd/pan-engine/main.go) · [本项目使用说明](README.md)

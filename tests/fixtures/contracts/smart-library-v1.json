@@ -1,0 +1,289 @@
+{
+  "contract": "smart-library-v1",
+  "version": 1,
+  "identityCases": [
+    {
+      "caseId": "I01",
+      "input": {
+        "source_id": "bilibili",
+        "work_key": "BV1EHmZzcEP6",
+        "item_key": "p:2",
+        "content_type": "video",
+        "title": "第2话",
+        "author": "UP主"
+      },
+      "resourceId": "caa150647f5722f61fee49fd6282e0fbbec0d1f3737c7ac13024f65223d67fba",
+      "workId": "9edb5526b40edc089c19049e5c4c433e57434bd5c002649da624e87f17f3a066"
+    },
+    {
+      "caseId": "I02",
+      "input": {
+        "source_id": "bilibili",
+        "work_key": "BV1EHmZzcEP6",
+        "item_key": "p:2",
+        "content_type": "video",
+        "title": "改名后标题",
+        "author": "其他UP"
+      },
+      "resourceId": "caa150647f5722f61fee49fd6282e0fbbec0d1f3737c7ac13024f65223d67fba",
+      "workId": "9edb5526b40edc089c19049e5c4c433e57434bd5c002649da624e87f17f3a066"
+    },
+    {
+      "caseId": "I03",
+      "input": {
+        "source_id": "bilibili",
+        "work_key": "BV1EHmZzcEP6",
+        "item_key": "p:2",
+        "content_type": "video",
+        "title": "第2话",
+        "account_scope": "acct-2"
+      },
+      "resourceId": "2b85fe143467d741ed475b1a917510f31652623d9b3eb053ca5f36d3385ee751",
+      "workId": "15b57a9eaf7addebee3381e297757d9549530dad59292496e76bb792904dbc69"
+    },
+    {
+      "caseId": "I04",
+      "input": {
+        "source_id": "siteB",
+        "work_key": "BV1EHmZzcEP6",
+        "item_key": "p:2",
+        "content_type": "video",
+        "title": "第2话"
+      },
+      "resourceId": "3c279fc6a6700b0efd67c21eff8e7fd83f2d7d2e927dce5139f499cee3cdd44c",
+      "workId": "6076950cbe8a0dc8da38773197800016d97cfae581de8927fc51d4ba00a08cb4"
+    },
+    {
+      "caseId": "I05",
+      "input": {
+        "source_id": "mangadex",
+        "work_key": "w-42",
+        "item_key": "ch:main/c12",
+        "content_type": "comic",
+        "title": "第12话",
+        "language": "zh"
+      },
+      "resourceId": "93c9a3cb8be51206c2f4ba1e514c3872400b1bfc1eec00497a66ffe612bd02f5",
+      "workId": "639a96e4a3494815d72eef0a05c8fb299e3bcc3964edf84683d318ee0e683253"
+    }
+  ],
+  "urlIdentityCases": [
+    {
+      "caseId": "U01",
+      "url": "https://www.bilibili.com/video/BV1EHmZzcEP6?p=2&spm_id_from=333&vd_source=abc",
+      "resourceId": "caa150647f5722f61fee49fd6282e0fbbec0d1f3737c7ac13024f65223d67fba",
+      "workKey": "BV1EHmZzcEP6",
+      "itemKey": "p:2",
+      "sourceUrl": "https://www.bilibili.com/video/BV1EHmZzcEP6/",
+      "canonicalUrl": "https://www.bilibili.com/video/BV1EHmZzcEP6/?p=2"
+    },
+    {
+      "caseId": "U02",
+      "url": "https://www.bilibili.com/video/BV1EHmZzcEP6/?p=2",
+      "resourceId": "caa150647f5722f61fee49fd6282e0fbbec0d1f3737c7ac13024f65223d67fba",
+      "workKey": "BV1EHmZzcEP6",
+      "itemKey": "p:2",
+      "sourceUrl": "https://www.bilibili.com/video/BV1EHmZzcEP6/",
+      "canonicalUrl": "https://www.bilibili.com/video/BV1EHmZzcEP6/?p=2"
+    },
+    {
+      "caseId": "U03",
+      "url": "https://cdn.example.com/a.mp4?token={{SECRET_dtovd4h6}}&expires=123456",
+      "resourceId": "c23f46c9991b6728c82160a93f0fb50bb2c94f652e4a38f3dc2d1f54deaff5b9",
+      "workKey": "url:5f308d1cc5b3db6ae3c2344874b753f11d385d91",
+      "itemKey": "main",
+      "sourceUrl": "https://cdn.example.com/a.mp4",
+      "canonicalUrl": "https://cdn.example.com/a.mp4"
+    }
+  ],
+  "templateCases": [
+    {
+      "caseId": "T01",
+      "template": "{作者}/{合集}/{序号:03} - {标题}.{扩展名}",
+      "fields": {
+        "作者": "UP主",
+        "合集": "合集A",
+        "序号": 5,
+        "标题": "测试标题",
+        "扩展名": "mp4"
+      },
+      "ext": "mp4",
+      "category": "none",
+      "expected": {
+        "ok": true,
+        "relPath": "UP主/合集A/005 - 测试标题.mp4",
+        "filename": "005 - 测试标题.mp4",
+        "ext": "mp4"
+      }
+    },
+    {
+      "caseId": "T02",
+      "template": "{作品名}/第{序号:03}话 - {章节名}.{扩展名}",
+      "fields": {
+        "作品名": "漫画A",
+        "序号": 12,
+        "章节名": "新的冒险",
+        "扩展名": "cbz"
+      },
+      "ext": "cbz",
+      "category": "none",
+      "expected": {
+        "ok": true,
+        "relPath": "漫画A/第012话 - 新的冒险.cbz",
+        "filename": "第012话 - 新的冒险.cbz",
+        "ext": "cbz"
+      }
+    },
+    {
+      "caseId": "T03",
+      "template": "{作者}/{标题}.{扩展名}",
+      "fields": {
+        "作者": "CON",
+        "标题": "a/b:c?",
+        "扩展名": "mp4"
+      },
+      "ext": "mp4",
+      "category": "author",
+      "expected": {
+        "ok": true,
+        "relPath": "_CON/a_b_c_.mp4",
+        "filename": "a_b_c_.mp4",
+        "ext": "mp4"
+      }
+    },
+    {
+      "caseId": "T04",
+      "template": "{标题}.{扩展名}",
+      "fields": {
+        "标题": "视频.mp4"
+      },
+      "ext": "",
+      "category": "month",
+      "expected": {
+        "ok": true,
+        "relPath": "2026-12/视频.mp4.bin",
+        "filename": "视频.mp4.bin",
+        "ext": "bin"
+      }
+    },
+    {
+      "caseId": "T05",
+      "template": "{作者}/{下载日期:YYYY-MM} - {标题}/{序号:03}.{扩展名}",
+      "fields": {
+        "作者": "画师",
+        "标题": "图集1",
+        "序号": 2,
+        "下载日期": "2026-12-25 10:00",
+        "扩展名": "jpg"
+      },
+      "ext": "jpg",
+      "category": "none",
+      "expected": {
+        "ok": true,
+        "relPath": "画师/2026-12 - 图集1/002.jpg",
+        "filename": "002.jpg",
+        "ext": "jpg"
+      }
+    }
+  ],
+  "invalidTemplates": [
+    "../{标题}",
+    "{__import__}",
+    "{标题|{作者}}",
+    "{标题!r}",
+    "/abs/{标题}",
+    "{标题}.{扩展名:bad}"
+  ],
+  "conditionCases": [
+    {
+      "caseId": "C01",
+      "conditions": [
+        {
+          "kind": "network_is",
+          "value": "wifi"
+        }
+      ],
+      "event": {
+        "network": "wifi"
+      },
+      "expected": true
+    },
+    {
+      "caseId": "C02",
+      "conditions": [
+        {
+          "kind": "network_is",
+          "value": "wifi"
+        }
+      ],
+      "event": {
+        "network": "4g"
+      },
+      "expected": false
+    },
+    {
+      "caseId": "C03",
+      "conditions": [
+        {
+          "kind": "title_contains",
+          "value": "第12话"
+        }
+      ],
+      "event": {
+        "title": "漫画 第12话 新篇"
+      },
+      "expected": true
+    },
+    {
+      "caseId": "C04",
+      "conditions": [
+        {
+          "kind": "title_excludes",
+          "value": "剧透"
+        }
+      ],
+      "event": {
+        "title": "含剧透标题"
+      },
+      "expected": false
+    },
+    {
+      "caseId": "C05",
+      "conditions": [
+        {
+          "kind": "size_max",
+          "mb": 100
+        }
+      ],
+      "event": {
+        "size": 52428800
+      },
+      "expected": true
+    },
+    {
+      "caseId": "C06",
+      "conditions": [
+        {
+          "kind": "quality_min",
+          "value": 1080
+        }
+      ],
+      "event": {
+        "quality": 720
+      },
+      "expected": false
+    },
+    {
+      "caseId": "C07",
+      "conditions": [
+        {
+          "kind": "unknown_cond"
+        }
+      ],
+      "event": {
+        "title": "x"
+      },
+      "expected": false
+    }
+  ]
+}

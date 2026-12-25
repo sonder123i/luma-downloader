@@ -8,50 +8,69 @@ register/failure/unregister, classic desktop settings read/write/round-trip and
 single-video default output, follow-system theme, single-instance guard, and
 the real SettingsOverlay / DesktopPrompt QML controls.
 
-The environment is isolated BEFORE PySide6 is imported.  Real tray icons,
-Win32 hotkeys, QFileDialog and the real user AppData/Downloads are never used.
+The environment is isolated by DesktopIsolation / DesktopHarness at run time,
+never at import.  Real tray icons, Win32 hotkeys, QFileDialog and the real user
+AppData/Downloads are never used.
 """
 from __future__ import annotations
 
+import atexit
+import importlib.util
 import os
 import shutil
 import sys
 import tempfile
 import time
-from pathlib import Path
+import unittest
+import uuid
+from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parents[1]
-GROUP_WORK = ROOT / ".tmp" / "parity127" / "B1" / "work" / "tests"
+# Helper names kept for import compatibility. Import performs no directory
+# creation, sample write, env rewrite, QStandardPaths switch or QApplication.
+HARNESS_TMP_BASE = ROOT / ".tmp" / "batch-4" / "005E"
+GROUP_WORK = HARNESS_TMP_BASE
+_WORK_ROOT = HARNESS_TMP_BASE
 _SUBDIRS = ("tmp", "home", "appdata", "localappdata", "xdg_config", "xdg_cache")
-GROUP_WORK.mkdir(parents=True, exist_ok=True)
-for _sub in _SUBDIRS:
-    (GROUP_WORK / _sub).mkdir(parents=True, exist_ok=True)
-os.environ.update({
-    "TEMP": str(GROUP_WORK / "tmp"),
-    "TMP": str(GROUP_WORK / "tmp"),
-    "HOME": str(GROUP_WORK / "home"),
-    "USERPROFILE": str(GROUP_WORK / "home"),
-    "APPDATA": str(GROUP_WORK / "appdata"),
-    "LOCALAPPDATA": str(GROUP_WORK / "localappdata"),
-    "XDG_CONFIG_HOME": str(GROUP_WORK / "xdg_config"),
-    "XDG_CACHE_HOME": str(GROUP_WORK / "xdg_cache"),
-    "QT_QPA_PLATFORM": "offscreen",
-    "QT_QUICK_CONTROLS_STYLE": "Basic",
-    "QML_DISABLE_DISK_CACHE": "1",
-    "QT_DISABLE_SHADER_CACHE": "1",
-    "PYTHONDONTWRITEBYTECODE": "1",
-    "NO_PROXY": "127.0.0.1,localhost",
-})
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-import unittest  # noqa: E402
+SAMPLE = HARNESS_TMP_BASE / "samples" / "slow_sample.mp4"
+_OWNER_MARKER = ".luma-005e-owner"
+_SAMPLE_BYTES = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+    b"\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x01\x01\x01\x00\x18\xdd\x8d\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+_PROCESS_TOKEN = uuid.uuid4().hex
+_OWNED_RUNS: dict[Path, Path] = {}
+_CONTEXT_STACK: list["DesktopIsolation"] = []
+# QStandardPaths.StandardLocation numeric values redirected inside a context.
+_QSP_REDIRECTS = {
+    0: ("home", "Desktop"),
+    1: ("home", "Documents"),
+    4: ("home", "Music"),
+    5: ("home", "Videos"),
+    6: ("home", "Pictures"),
+    7: ("tmp",),
+    8: ("home",),
+    9: ("localappdata", "AppLocal"),
+    10: ("localappdata", "Cache"),
+    11: ("localappdata", "GenericData"),
+    12: ("tmp", "Runtime"),
+    13: ("appdata", "Config"),
+    14: ("downloads_root",),
+    15: ("localappdata", "GenericCache"),
+    16: ("appdata", "GenericConfig"),
+    17: ("appdata", "AppData"),
+    18: ("appdata", "AppConfig"),
+    20: ("home", "Templates"),
+    21: ("localappdata", "State"),
+    22: ("localappdata", "GenericState"),
+}
 
 from PySide6.QtCore import QObject, QStandardPaths, QTimer, Signal  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-QStandardPaths.setTestModeEnabled(True)
+if importlib.util.find_spec("link_downloader") is None and str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from link_downloader import hotkey as hotkey_module  # noqa: E402
 from link_downloader.next_ui.app import create_production_engine  # noqa: E402
@@ -59,17 +78,193 @@ from link_downloader.next_ui.desktop_parity import DesktopController, SingleInst
 from link_downloader.settings import SettingsStore  # noqa: E402
 from link_downloader.video_queue import VideoQueue  # noqa: E402
 
-SAMPLE = ROOT / ".tmp" / "parity127" / "B1" / "work" / "slow_sample.mp4"
-_WORK_ROOT = ROOT / ".tmp" / "parity127" / "B1" / "work"
-if not SAMPLE.is_file():
-    # 1x1 PNG bytes are enough for product_check.fingerprint (size + mtime).
-    SAMPLE.parent.mkdir(parents=True, exist_ok=True)
-    SAMPLE.write_bytes(
-        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
-        b"\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x01\x01\x01\x00\x18\xdd\x8d\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
-    )
-
 _APP = None
+
+
+def _active_context() -> "DesktopIsolation | None":
+    return _CONTEXT_STACK[-1] if _CONTEXT_STACK else None
+
+
+def _remove_owned_dir(path: Path, allowed_parent: Path, token: str) -> bool:
+    """Remove only an exclusive directory carrying our matching owner marker."""
+    try:
+        if path.is_symlink() or not path.exists():
+            return False
+        resolved = path.resolve()
+        parent_resolved = allowed_parent.resolve()
+        if resolved.parent != parent_resolved:
+            return False
+        marker = resolved / _OWNER_MARKER
+        if not marker.is_file() or marker.read_text(encoding="utf-8") != token:
+            return False
+        shutil.rmtree(resolved, ignore_errors=True)
+        return not resolved.exists()
+    except OSError:
+        return False
+
+
+def _cleanup_process_runs() -> None:
+    for path, parent in list(_OWNED_RUNS.items()):
+        _remove_owned_dir(path, parent, _PROCESS_TOKEN)
+    _OWNED_RUNS.clear()
+
+
+atexit.register(_cleanup_process_runs)
+
+
+def _sample_path() -> Path:
+    global SAMPLE
+    ctx = _active_context()
+    if ctx is not None and ctx.root is not None:
+        folder = ctx.root / "samples"
+    else:
+        folder = HARNESS_TMP_BASE / "samples" / f"proc-{os.getpid()}-{_PROCESS_TOKEN[:8]}"
+    path = folder / "slow_sample.mp4"
+    if not path.is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(_SAMPLE_BYTES)
+    SAMPLE = path
+    return path
+
+
+def _validate_run_name(name: str) -> str:
+    if not isinstance(name, str) or not name or name in (".", "..") or len(name) > 120:
+        raise ValueError(f"invalid run name: {name!r}")
+    if any(ch in name for ch in ("\x00", "/", "\\", ":")) or name != name.rstrip(" ."):
+        raise ValueError(f"invalid run name: {name!r}")
+    if Path(name).is_absolute() or PureWindowsPath(name).drive or ".." in Path(name).parts:
+        raise ValueError(f"invalid run name: {name!r}")
+    return name
+
+
+class DesktopIsolation:
+    """Bind isolated env, tempfile cache, QStandardPaths and runs to one context."""
+
+    def __init__(self, *, keep: bool = False):
+        self.keep = keep
+        self.root: Path | None = None
+        self.token = uuid.uuid4().hex
+        self._env_saved: dict[str, str] = {}
+        self._tempdir_saved = None
+        self._qsp_wl_saved = None
+        self._qsp_testmode_saved = None
+        self._harnesses: list = []
+        self._entered = False
+
+    def __enter__(self) -> "DesktopIsolation":
+        if self._entered:
+            raise RuntimeError("DesktopIsolation cannot be re-entered")
+        base = HARNESS_TMP_BASE / "contexts"
+        base.mkdir(parents=True, exist_ok=True)
+        self.root = Path(tempfile.mkdtemp(prefix=f"iso-{os.getpid()}-", dir=str(base))).resolve()
+        (self.root / _OWNER_MARKER).write_text(self.token, encoding="utf-8")
+        dirs = {
+            "tmp": self.root / "tmp",
+            "home": self.root / "home",
+            "appdata": self.root / "appdata",
+            "localappdata": self.root / "localappdata",
+            "xdg_config": self.root / "xdg_config",
+            "xdg_cache": self.root / "xdg_cache",
+            "xdg_data": self.root / "xdg_data",
+            "downloads_root": self.root / "Downloads",
+            "runs": self.root / "runs",
+        }
+        loc_dirs: dict[int, str] = {}
+        try:
+            for path in dirs.values():
+                path.mkdir(parents=True, exist_ok=True)
+            for loc_id, parts in _QSP_REDIRECTS.items():
+                target = dirs[parts[0]]
+                for sub in parts[1:]:
+                    target = target / sub
+                target.mkdir(parents=True, exist_ok=True)
+                loc_dirs[loc_id] = str(target)
+
+            mapping = {
+                "TEMP": str(dirs["tmp"]),
+                "TMP": str(dirs["tmp"]),
+                "TMPDIR": str(dirs["tmp"]),
+                "HOME": str(dirs["home"]),
+                "USERPROFILE": str(dirs["home"]),
+                "APPDATA": str(dirs["appdata"]),
+                "LOCALAPPDATA": str(dirs["localappdata"]),
+                "XDG_CONFIG_HOME": str(dirs["xdg_config"]),
+                "XDG_CACHE_HOME": str(dirs["xdg_cache"]),
+                "XDG_DATA_HOME": str(dirs["xdg_data"]),
+                "QT_QPA_PLATFORM": "offscreen",
+                "QT_QUICK_CONTROLS_STYLE": "Basic",
+                "QML_DISABLE_DISK_CACHE": "1",
+                "QT_DISABLE_SHADER_CACHE": "1",
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "NO_PROXY": "127.0.0.1,localhost",
+                "HTTP_PROXY": "http://127.0.0.1:9",
+                "HTTPS_PROXY": "http://127.0.0.1:9",
+                "ALL_PROXY": "http://127.0.0.1:9",
+            }
+            self._env_saved = dict(os.environ)
+            for key in ("HOMEDRIVE", "HOMEPATH"):
+                os.environ.pop(key, None)
+            os.environ.update(mapping)
+
+            self._tempdir_saved = tempfile.tempdir
+            tempfile.tempdir = str(dirs["tmp"])
+
+            self._qsp_wl_saved = QStandardPaths.writableLocation
+            self._qsp_testmode_saved = QStandardPaths.isTestModeEnabled()
+            QStandardPaths.setTestModeEnabled(True)
+            orig_wl = self._qsp_wl_saved
+
+            def _redirected(location, _orig=orig_wl, _map=loc_dirs):
+                key = int(getattr(location, "value", location))
+                return _map.get(key, _orig(location))
+
+            QStandardPaths.writableLocation = staticmethod(_redirected)
+            _CONTEXT_STACK.append(self)
+            self._entered = True
+        except Exception:
+            self._restore_state()
+            _remove_owned_dir(self.root, base, self.token)
+            raise
+        return self
+
+    def register_harness(self, h) -> None:
+        if h not in self._harnesses:
+            self._harnesses.append(h)
+
+    def _restore_state(self) -> None:
+        if self in _CONTEXT_STACK:
+            _CONTEXT_STACK.remove(self)
+        if self._env_saved:
+            for key in list(os.environ):
+                if key not in self._env_saved:
+                    os.environ.pop(key, None)
+            for key, value in self._env_saved.items():
+                if os.environ.get(key) != value:
+                    os.environ[key] = value
+        if self._qsp_wl_saved is not None:
+            QStandardPaths.writableLocation = self._qsp_wl_saved
+        if self._qsp_testmode_saved is not None:
+            QStandardPaths.setTestModeEnabled(self._qsp_testmode_saved)
+        tempfile.tempdir = self._tempdir_saved
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        try:
+            for h in reversed(list(self._harnesses)):
+                try:
+                    h.close()
+                except Exception:
+                    pass
+            self._harnesses.clear()
+        finally:
+            self._restore_state()
+            self._entered = False
+            if self.root is not None and not self.keep:
+                _remove_owned_dir(self.root, HARNESS_TMP_BASE / "contexts", self.token)
+        return False
+
+
+def desktop_isolation(*, keep: bool = False) -> DesktopIsolation:
+    return DesktopIsolation(keep=keep)
 
 
 def app():
@@ -155,7 +350,7 @@ class SlowJob(QObject):
             self._timer.stop()
             self.active = False
             target = self._dir / self.file_name
-            shutil.copyfile(SAMPLE, target)
+            shutil.copyfile(_sample_path(), target)
             self.completed.emit({"kind": "result", "path": str(target)})
 
     def cancel(self):
@@ -243,11 +438,22 @@ class FakeHotkey(QObject):
 
 
 def make_run(name: str) -> Path:
-    base = GROUP_WORK / "runs" / name
-    if base.exists():
-        shutil.rmtree(base)
-    (base / "data").mkdir(parents=True)
-    (base / "downloads").mkdir(parents=True)
+    """Create a fresh exclusive run directory; never rmtree an existing path."""
+    name = _validate_run_name(name)
+    ctx = _active_context()
+    if ctx is not None and ctx.root is not None:
+        runs_root = ctx.root / "runs"
+        runs_root.mkdir(parents=True, exist_ok=True)
+        base = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=str(runs_root))).resolve()
+        (base / _OWNER_MARKER).write_text(ctx.token, encoding="utf-8")
+    else:
+        runs_root = HARNESS_TMP_BASE / "runs"
+        runs_root.mkdir(parents=True, exist_ok=True)
+        base = Path(tempfile.mkdtemp(prefix=f"{name}-p{os.getpid()}-", dir=str(runs_root))).resolve()
+        (base / _OWNER_MARKER).write_text(_PROCESS_TOKEN, encoding="utf-8")
+        _OWNED_RUNS[base] = runs_root
+    (base / "data").mkdir()
+    (base / "downloads").mkdir()
     return base
 
 
@@ -267,44 +473,59 @@ class DesktopHarness:
                  hotkey_supported: bool = False, hotkey_factory=None, system_mode=None,
                  directory_chooser=None, video_queue: VideoQueue | None = None, ticks: int = 10,
                  job: SlowJob | None = None, quit_fn=None):
-        self.run = run
-        app()
-        self.data = run / "data"
-        self.downloads = run / "downloads"
-        self.store = settings or seeded_store(run)
-        self.tray = FakeTray()
-        self.tray_mode = tray_available
-        self.hotkey = hotkey_factory or FakeHotkey()
-        self.quit_calls = 0
-        self._quit_fn = quit_fn
-        self.job = job or SlowJob(ticks=ticks, name="slow.mp4")
-        if video_queue is None:
-            video_queue = VideoQueue(self.data, worker=self.job, web_worker=self.job)
-        self.queue = video_queue
-        options = {
-            "tray_factory": (lambda: self.tray) if tray_available else None,
-            "tray_available": lambda: self.tray_mode,
-            "hotkey_supported": lambda: hotkey_supported,
-            "hotkey_factory": (lambda seq: self.hotkey) if hotkey_supported else None,
-            "directory_chooser": directory_chooser,
-            "quit_fn": self._quit if quit_fn is None else quit_fn,
-        }
-        if system_mode is not None:
-            options["system_mode_fn"] = system_mode
-        self.engine, self.ctrl, self.win, self.provider, self.warnings = create_production_engine(
-            data_dir=self.data,
-            start_engine=False,
-            enable_preview_jobs=False,
-            forced_render_tier="safe",
-            width=940,
-            height=620,
-            hide_offscreen_window=True,
-            video_queue=video_queue,
-            settings_store=self.store,
-            desktop_options=options,
-        )
-        self.desktop: DesktopController = self.engine._luma_desktop
-        pump(0.08)
+        self._closed = False
+        self._owns_context = False
+        ctx = _active_context()
+        if ctx is None:
+            ctx = desktop_isolation()
+            ctx.__enter__()
+            self._owns_context = True
+        self._context = ctx
+        ctx.register_harness(self)
+        try:
+            self.run = Path(run)
+            self.run.mkdir(parents=True, exist_ok=True)
+            app()
+            self.data = self.run / "data"
+            self.downloads = self.run / "downloads"
+            self.store = settings or seeded_store(self.run)
+            self.tray = FakeTray()
+            self.tray_mode = tray_available
+            self.hotkey = hotkey_factory or FakeHotkey()
+            self.quit_calls = 0
+            self._quit_fn = quit_fn
+            self.job = job or SlowJob(ticks=ticks, name="slow.mp4")
+            if video_queue is None:
+                video_queue = VideoQueue(self.data, worker=self.job, web_worker=self.job)
+            self.queue = video_queue
+            options = {
+                "tray_factory": (lambda: self.tray) if tray_available else None,
+                "tray_available": lambda: self.tray_mode,
+                "hotkey_supported": lambda: hotkey_supported,
+                "hotkey_factory": (lambda seq: self.hotkey) if hotkey_supported else None,
+                "directory_chooser": directory_chooser,
+                "quit_fn": self._quit if quit_fn is None else quit_fn,
+                "popup_available": lambda: False,
+            }
+            if system_mode is not None:
+                options["system_mode_fn"] = system_mode
+            self.engine, self.ctrl, self.win, self.provider, self.warnings = create_production_engine(
+                data_dir=self.data,
+                start_engine=False,
+                enable_preview_jobs=False,
+                forced_render_tier="safe",
+                width=940,
+                height=620,
+                hide_offscreen_window=True,
+                video_queue=video_queue,
+                settings_store=self.store,
+                desktop_options=options,
+            )
+            self.desktop: DesktopController = self.engine._luma_desktop
+            pump(0.08)
+        except Exception:
+            self.close()
+            raise
 
     def _quit(self, *args):
         self.quit_calls += 1
@@ -319,17 +540,35 @@ class DesktopHarness:
         return result
 
     def close(self):
+        if self._closed:
+            return
+        self._closed = True
         try:
-            self.desktop.ensure_shutdown()
+            if getattr(self, "desktop", None) is not None:
+                self.desktop.ensure_shutdown()
         finally:
             try:
-                self.win.close()
+                if getattr(self, "win", None) is not None:
+                    self.win.close()
             finally:
-                self.engine.deleteLater()
-                pump(0.05)
+                if getattr(self, "engine", None) is not None:
+                    self.engine.deleteLater()
+                if QApplication.instance() is not None:
+                    pump(0.05)
+                if self in self._context._harnesses:
+                    self._context._harnesses.remove(self)
+                if self._owns_context:
+                    self._owns_context = False
+                    self._context.__exit__(None, None, None)
 
 
 class DesktopTestCase(unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self._isolation = desktop_isolation()
+        self._isolation.__enter__()
+        self.addCleanup(self._isolation.__exit__, None, None, None)
+
     def harness(self, name: str, **kwargs) -> DesktopHarness:
         h = DesktopHarness(make_run(name), **kwargs)
         self.addCleanup(h.close)
@@ -906,15 +1145,19 @@ class TestClassicSettings(DesktopTestCase):
         chosen["default"] = str(new_default)
         d.chooseDirectory("default")
         self.assertEqual(store.get("default_download_dir"), str(new_default))
+        from unittest.mock import patch
+        # Missing system directory must leave the custom path intact.
+        with patch("link_downloader.next_ui.desktop_parity.system_download_dir",
+                   return_value=str(run / "does-not-exist")):
+            d.resetDirectory("default")
+            self.assertTrue(d.directoryError)
+            self.assertEqual(store.get("default_download_dir"), str(new_default))
+        # Use the actual isolated Qt mapping for the successful reset.
         d.resetDirectory("default")
-        self.assertEqual(store.get("default_download_dir"), str(new_default))  # already system default location in test mode?
-        # When a custom default was set, reset restores the system download location.
-        store.set("default_download_dir", str(new_default))
-        d.setDownloadDirectory("default", str(new_default))
-        d.resetDirectory("default")
-        from link_downloader.next_ui.desktop_parity import system_download_dir
-        if Path(system_download_dir()).is_dir():
-            self.assertEqual(store.get("default_download_dir"), system_download_dir())
+        expected = str(self._isolation.root / "Downloads")
+        self.assertFalse(d.directoryError)
+        self.assertEqual(store.get("default_download_dir"), expected)
+        self.assertEqual(h2.ctrl._params["saveDirectory"], expected)
 
     def test_video_default_output_audio_applies_to_single_entry_and_user_override_kept(self):
         run = make_run("default_output")

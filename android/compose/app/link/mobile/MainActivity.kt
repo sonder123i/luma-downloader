@@ -3,6 +3,7 @@ package app.link.mobile
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -18,24 +19,31 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddLink
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Queue
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -49,6 +57,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -59,6 +70,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.link.mobile.ui.theme.LinkExpressiveTheme
+import app.link.mobile.AboutSheet
 
 class MainActivity : ComponentActivity() {
     private val viewModel: LinkViewModel by viewModels()
@@ -104,6 +116,11 @@ class MainActivity : ComponentActivity() {
                     viewModel.events.collect { ev ->
                         when (ev) {
                             is UiEvent.Toast -> Toast.makeText(this@MainActivity, ev.message, Toast.LENGTH_SHORT).show()
+                            UiEvent.PickDocument -> try {
+                                openDocsLauncher.launch(arrayOf("*/*"))
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(this@MainActivity, "未找到系统文件选择器。", Toast.LENGTH_SHORT).show()
+                            }
                             UiEvent.RequestNotifyPermission -> {
                                 if (Build.VERSION.SDK_INT >= 33 &&
                                     checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -175,10 +192,24 @@ private fun LinkAppShell(
     viewModel: LinkViewModel,
     onPickDocuments: () -> Unit,
 ) {
+    var showAbout by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val comicController = remember {
+        ComicController(context, context.getSharedPreferences("linkComicPrefs", Context.MODE_PRIVATE))
+    }
+    DisposableEffect(Unit) {
+        onDispose { comicController.dispose() }
+    }
+    val comicUiState by comicController.state.collectAsStateWithLifecycle()
+    val generalController = remember {
+        GeneralDownloadController(context)
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 840.dp
 
-        BackHandler(enabled = !isExpanded && uiState.tab == MainTab.TASKS) {
+        BackHandler(enabled = showAbout) { showAbout = false }
+        BackHandler(enabled = !isExpanded && (uiState.tab == MainTab.TASKS || uiState.tab == MainTab.COMICS || uiState.tab == MainTab.FILES || uiState.tab == MainTab.SMART_LIBRARY) && !showAbout) {
             viewModel.navigate(MainTab.CREATE)
         }
 
@@ -211,9 +242,30 @@ private fun LinkAppShell(
                         )
                     }
                 }
+                val actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+                    androidx.compose.material3.TextButton(onClick = { viewModel.navigate(MainTab.SMART_LIBRARY) }) {
+                        Text("资源库", style = MaterialTheme.typography.labelLarge)
+                    }
+                    androidx.compose.material3.TextButton(onClick = { viewModel.navigate(MainTab.FILES) }) {
+                        Text("文件", style = MaterialTheme.typography.labelLarge)
+                    }
+                    if (isExpanded && comicUiState.enabled) {
+                        androidx.compose.material3.TextButton(onClick = { viewModel.navigate(MainTab.COMICS) }) {
+                            Text("漫画", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    IconButton(onClick = { showAbout = true }) {
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = "关于、权限与开源许可",
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
                 if (isExpanded) {
                     TopAppBar(
                         title = titleContent,
+                        actions = actions,
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.background,
                         ),
@@ -221,6 +273,7 @@ private fun LinkAppShell(
                 } else {
                     CenterAlignedTopAppBar(
                         title = titleContent,
+                        actions = actions,
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.background,
                         ),
@@ -235,6 +288,18 @@ private fun LinkAppShell(
                             onClick = { viewModel.navigate(MainTab.CREATE) },
                             icon = { Icon(Icons.Rounded.AddLink, contentDescription = null) },
                             label = { Text("新建下载") },
+                        )
+                        NavigationBarItem(
+                            selected = uiState.tab == MainTab.FILES,
+                            onClick = { viewModel.navigate(MainTab.FILES) },
+                            icon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                            label = { Text("文件") },
+                        )
+                        NavigationBarItem(
+                            selected = uiState.tab == MainTab.COMICS,
+                            onClick = { viewModel.navigate(MainTab.COMICS) },
+                            icon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null) },
+                            label = { Text("漫画") },
                         )
                         NavigationBarItem(
                             selected = uiState.tab == MainTab.TASKS,
@@ -256,7 +321,34 @@ private fun LinkAppShell(
                 }
             },
         ) { innerPadding ->
-            if (isExpanded) {
+            if (isExpanded && uiState.tab == MainTab.COMICS && comicUiState.enabled) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    Column(modifier = Modifier.width(220.dp).fillMaxHeight().padding(12.dp)) {
+                        Text("漫画工作台", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onClick = { viewModel.navigate(MainTab.CREATE) }, modifier = Modifier.fillMaxWidth()) { Text("返回新建下载") }
+                        Spacer(Modifier.height(12.dp))
+                        Text("任务 ${comicUiState.tasks.size} · 成品库 ${comicUiState.library.size}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    VerticalDivider()
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        ComicScreen(controller = comicController)
+                    }
+                }
+            } else if (isExpanded && uiState.tab == MainTab.FILES) {
+                Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    GeneralDownloadScreen(controller = generalController)
+                }
+            } else if (isExpanded && uiState.tab == MainTab.SMART_LIBRARY) {
+                val smartLibVm: SmartLibraryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    SmartLibraryScreen(controller = smartLibVm)
+                }
+            } else if (isExpanded) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -283,6 +375,9 @@ private fun LinkAppShell(
                             onInspectBili = viewModel::inspectBiliVideo,
                             onCancelBili = viewModel::cancelBiliInspect,
                             onOpenBiliPartPicker = viewModel::openBiliPartPicker,
+                            onOpenBiliMultiPicker = viewModel::openBiliMultiPicker,
+                                onConfirmBiliMulti = viewModel::confirmBiliMultiEnqueue,
+                                onCancelBiliBatch = viewModel::cancelBiliBatchEnqueue,
                             onOpenBiliQualityPicker = viewModel::openBiliQualityPicker,
                             onLoadBiliStream = viewModel::loadBiliStream,
                             onCancelBiliStream = viewModel::cancelBiliStream,
@@ -350,6 +445,9 @@ private fun LinkAppShell(
                                 onInspectBili = viewModel::inspectBiliVideo,
                                 onCancelBili = viewModel::cancelBiliInspect,
                                 onOpenBiliPartPicker = viewModel::openBiliPartPicker,
+                                onOpenBiliMultiPicker = viewModel::openBiliMultiPicker,
+                                onConfirmBiliMulti = viewModel::confirmBiliMultiEnqueue,
+                                    onCancelBiliBatch = viewModel::cancelBiliBatchEnqueue,
                                 onOpenBiliQualityPicker = viewModel::openBiliQualityPicker,
                                 onLoadBiliStream = viewModel::loadBiliStream,
                                 onCancelBiliStream = viewModel::cancelBiliStream,
@@ -360,6 +458,19 @@ private fun LinkAppShell(
                                 onPickDocuments = onPickDocuments,
                                 onCancelDocuments = viewModel::cancelDocuments,
                             )
+                        }
+
+                        MainTab.COMICS -> {
+                            ComicScreen(controller = comicController)
+                        }
+
+                        MainTab.FILES -> {
+                            GeneralDownloadScreen(controller = generalController)
+                        }
+
+                        MainTab.SMART_LIBRARY -> {
+                            val smartLibVm: SmartLibraryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                            SmartLibraryScreen(controller = smartLibVm)
                         }
 
                         MainTab.TASKS -> {
@@ -419,6 +530,20 @@ private fun LinkAppShell(
             onDismissBiliPicker = viewModel::dismissBiliPicker,
             onSelectBiliPart = viewModel::selectBiliPart,
             onSelectBiliQuality = viewModel::loadBiliStream,
+            biliMultiConfirm = uiState.biliMultiConfirm,
+            onConfirmBiliMultiDialog = viewModel::confirmBiliMultiDialog,
+            onBiliMultiRangeInput = viewModel::setBiliMultiRangeInput,
+            onBiliMultiApplyRange = viewModel::applyBiliMultiRange,
+            onBiliMultiTargetQuality = viewModel::setBiliMultiTargetQuality,
+            biliMultiCardState = { uiState.biliStates[it] },
+            onToggleBiliMultiPart = viewModel::toggleBiliMultiPart,
+            onBiliMultiToggleVisible = { rowKey, cids, checked -> viewModel.setBiliMultiVisible(rowKey, cids, checked) },
+            onBiliMultiQuery = viewModel::setBiliMultiQuery,
+            onConfirmBiliMulti = viewModel::confirmBiliMultiEnqueue,
         )
+
+        if (showAbout) {
+            AboutSheet(onDismiss = { showAbout = false })
+        }
     }
 }

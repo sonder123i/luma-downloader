@@ -37,6 +37,15 @@ jobs:
           $venvBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           & "$venvBin\python.exe" -c "import PySide6, yt_dlp; print('locked env ready')"
 
+      - name: Check Windows test inventory
+        run: python -B scripts/windows_test_inventory.py --check
+
+      - name: Strict Windows offline core
+        run: python -B scripts/gate.py --suite fast
+
+      - name: Isolated storage and recovery faults
+        run: python -B scripts/gate.py --suite fault
+
       - name: Leak scan
         run: python scripts/scan_leaks.py
 
@@ -89,3 +98,9 @@ jobs:
 
       - name: Upstream parity regressions
         run: python -m unittest tests.test_upstream_parity_abc tests.test_upstream_parity_d tests.test_upstream_parity_e tests.test_upstream_parity_f tests.test_upstream_parity_g tests.test_upstream_parity_h tests.test_upstream_parity_i
+
+      - name: Prepare SHA-256 locked media archives
+        run: python -B scripts/fetch_engines.py --media-cache
+
+      - name: Isolated FFmpeg, FFprobe and Deno pipeline
+        run: python -B scripts/gate.py --suite media

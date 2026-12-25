@@ -3,22 +3,35 @@ package app.link.mobile
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,7 +45,7 @@ import app.link.mobile.BiliPickerModal
 import app.link.mobile.DirectBatch
 import app.link.mobile.DocProposal
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun LinkDialogsAndSheets(
     batchModal: BatchConfirmModal?,
@@ -51,6 +64,16 @@ internal fun LinkDialogsAndSheets(
     onDismissBiliPicker: () -> Unit,
     onSelectBiliPart: (rowKey: Int, index: Int) -> Unit,
     onSelectBiliQuality: (rowKey: Int, app.link.mobile.PublicMedia.Video, app.link.mobile.PublicMedia.Part, Int) -> Unit,
+    biliMultiConfirm: BiliMultiConfirmDialog?,
+    onConfirmBiliMultiDialog: (Boolean) -> Unit,
+    onBiliMultiRangeInput: (rowKey: Int, text: String) -> Unit,
+    onBiliMultiApplyRange: (rowKey: Int) -> Unit,
+    onBiliMultiTargetQuality: (rowKey: Int, quality: Int) -> Unit,
+    biliMultiCardState: (Int) -> BiliCardState?,
+    onToggleBiliMultiPart: (rowKey: Int, cid: Long, checked: Boolean) -> Unit,
+    onBiliMultiToggleVisible: (rowKey: Int, visibleCids: List<Long>, checked: Boolean) -> Unit,
+    onBiliMultiQuery: (rowKey: Int, query: String) -> Unit,
+    onConfirmBiliMulti: (rowKey: Int) -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -149,16 +172,169 @@ internal fun LinkDialogsAndSheets(
         )
     }
 
+    biliMultiConfirm?.let { dlg ->
+        AlertDialog(
+            onDismissRequest = { onConfirmBiliMultiDialog(false) },
+            title = { Text("加入 ${dlg.labels.size} 集到下载队列？") },
+            text = {
+                Text(
+                    "将下载：${dlg.labels.joinToString("、")}\n" +
+                        "目标画质：${dlg.qualityLabel}\n\n" +
+                        "每个分集作为独立任务排队下载；已在队列或已完成的会自动跳过。点取消不会发起解析或下载。",
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { onConfirmBiliMultiDialog(false) }) { Text("取消") }
+            },
+            confirmButton = {
+                Button(onClick = { onConfirmBiliMultiDialog(true) }) { Text("确认下载") }
+            },
+        )
+    }
+
     if (biliPickerModal != null) {
-        ModalBottomSheet(onDismissRequest = onDismissBiliPicker) {
+        ModalBottomSheet(
+            onDismissRequest = onDismissBiliPicker,
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .fillMaxHeight(0.88f)
+                    .imePadding()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 when (biliPickerModal) {
+                    is BiliPickerModal.MultiParts -> {
+                        val allCids = biliPickerModal.video.parts.map { it.cid }
+                        val numbers = biliPickerModal.video.parts.map { it.number }
+                        val titles = biliPickerModal.video.parts.map { it.title }
+                        val indices = BiliMultiSelect.filterIndices(allCids, numbers, titles, biliPickerModal.query)
+                        val visCids = indices.map { allCids[it] }
+                        val curCard = biliMultiCardState(biliPickerModal.rowKey)
+                        val selected = curCard?.checkedPartCids ?: emptySet()
+                        val sum = BiliMultiSelect.summary(selected, allCids, visCids)
+
+                        Text("多选分集", style = MaterialTheme.typography.titleLarge)
+                        OutlinedTextField(
+                            value = biliPickerModal.query,
+                            onValueChange = { onBiliMultiQuery(biliPickerModal.rowKey, it) },
+                            placeholder = { Text("筛选预览（如 8、完结）—不改勾选") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedTextField(
+                                value = biliPickerModal.rangeInput,
+                                onValueChange = { onBiliMultiRangeInput(biliPickerModal.rowKey, it) },
+                                placeholder = { Text("范围勾选 如 1-3,8") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = { onBiliMultiApplyRange(biliPickerModal.rowKey) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            ) { Text("加入勾选") }
+                        }
+                        biliPickerModal.rangeHint?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            val tq = curCard?.multiTargetQuality ?: 0
+                            Text("批量画质:", style = MaterialTheme.typography.bodySmall)
+                            listOf(0 to "自动", 80 to "1080P", 64 to "720P", 32 to "480P").forEach { (q, label) ->
+                                FilterChip(
+                                    selected = tq == q,
+                                    onClick = { onBiliMultiTargetQuality(biliPickerModal.rowKey, q) },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
+                        ) {
+                            TextButton(onClick = { onBiliMultiToggleVisible(biliPickerModal.rowKey, visCids, true) }) {
+                                Text("勾选当前可见 ${visCids.size} 集")
+                            }
+                            TextButton(onClick = { onBiliMultiToggleVisible(biliPickerModal.rowKey, visCids, false) }) {
+                                Text("取消可见")
+                            }
+                            TextButton(onClick = { onBiliMultiToggleVisible(biliPickerModal.rowKey, allCids, false) }) {
+                                Text("清空全部")
+                            }
+                        }
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            itemsIndexed(indices) { _, partIdx ->
+                                val part = biliPickerModal.video.parts[partIdx]
+                                val checked = part.cid in selected
+                                Surface(
+                                    color = if (checked) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 52.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .toggleable(
+                                                value = checked,
+                                                onValueChange = { c -> onToggleBiliMultiPart(biliPickerModal.rowKey, part.cid, c) },
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Checkbox(
+                                            checked = checked,
+                                            onCheckedChange = null,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(part.toString(), style = MaterialTheme.typography.bodyLarge)
+                                    }
+                                }
+                            }
+                            if (indices.isEmpty()) {
+                                item { Text("没有符合筛选的分集。已勾选的分集仍会保留。") }
+                            }
+                        }
+                        Text(sum.label(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            TextButton(
+                                onClick = onDismissBiliPicker,
+                                modifier = Modifier.weight(1f),
+                            ) { Text("取消") }
+                            Button(
+                                onClick = { onConfirmBiliMulti(biliPickerModal.rowKey) },
+                                enabled = sum.selectedCount > 0,
+                                modifier = Modifier.weight(2f).defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text(if (sum.hiddenSelectedCount > 0)
+                                    "下载全部已选 ${sum.selectedCount} 集（含隐藏 ${sum.hiddenSelectedCount} 集）"
+                                    else "下载已选 ${sum.selectedCount} 集")
+                            }
+                        }
+                    }
+
                     is BiliPickerModal.Parts -> {
                         Text("选择分集", style = MaterialTheme.typography.titleLarge)
                         LazyColumn(

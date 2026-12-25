@@ -3,15 +3,14 @@
 The tests run with an offscreen Qt platform and isolated temporary data
 directories. They never sign in to a cloud drive and never download from a
 real service: the video worker is replaced by a synthetic job, the pan UI is
-driven by synthetic engine events, and the real ``pan-engine`` process is only
-asked to load a local ``tasks.json``.
+driven by synthetic engine events. Real ``pan-engine`` smoke tests live in
+``tests/pan_engine_recovery_smoke.py`` behind ``--run-real-engine``.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -32,8 +31,6 @@ from link_downloader.download_queue import DownloadQueue  # noqa: E402
 from link_downloader.storage import PAN_STORAGE_ERROR  # noqa: E402
 from link_downloader.video_queue import VIDEO_STORAGE_ERROR, VideoQueue  # noqa: E402
 
-
-PAN_BINARY = ROOT / ".tools" / "bin" / "pan-engine.exe"
 
 _APP = None
 
@@ -614,64 +611,6 @@ class QueueTestCase(unittest.TestCase):
         self.assertEqual(video.worker.starts, [])
         self.assertEqual(queue.video_notice.text(), VIDEO_STORAGE_ERROR)
         self.assertFalse(queue.video_notice.isHidden())
-
-
-@unittest.skipUnless(PAN_BINARY.is_file(), "pan-engine.exe is not available")
-class PanEngineRecoveryTest(unittest.TestCase):
-    """Start the pinned engine locally, but only read a synthetic task file."""
-
-    def setUp(self):
-        self._temp = tempfile.TemporaryDirectory(prefix="queue-engine-", dir=_scratch())
-        self.addCleanup(self._temp.cleanup)
-        self.dir = Path(self._temp.name)
-
-    def _run_engine(self, data, download):
-        requests = [{"id": 1, "method": "listTasks"}, {"id": 2, "method": "shutdown"}]
-        completed = subprocess.run(
-            [str(PAN_BINARY), "-data", str(data), "-download", str(download)],
-            input="".join(json.dumps(request) + "\n" for request in requests),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=20,
-        )
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        frames = [json.loads(line) for line in completed.stdout.splitlines() if line.strip()]
-        replies = {frame.get("id"): frame.get("result") for frame in frames if "id" in frame}
-        self.assertTrue(replies.get(2), "pan-engine did not acknowledge shutdown")
-        return replies.get(1) or []
-
-    def test_two_provider_tasks_survive_engine_restart(self):
-        data = self.dir / "pan"
-        data.mkdir()
-        download = self.dir / "downloads"
-        fixture = {"tasks": [
-            {"id": "baidu-1", "provider": "baidu", "name": "baidu.bin",
-             "status": "paused", "size": 100, "downloaded": 10, "state": {"size": -1}},
-            {"id": "quark-1", "provider": "quark", "name": "quark.bin",
-             "status": "failed", "size": 200, "downloaded": 20, "state": {"size": -1}},
-        ]}
-        (data / "tasks.json").write_text(
-            json.dumps(fixture, ensure_ascii=False), encoding="utf-8"
-        )
-
-        first = self._run_engine(data, download)
-        self.assertEqual(
-            {(task["id"], task["provider"], task["status"]) for task in first},
-            {("baidu-1", "baidu", "paused"), ("quark-1", "quark", "failed")},
-        )
-        self.assertFalse((data / "tasks.json.tmp").exists())
-        snapshot = json.loads((data / "tasks.json").read_text(encoding="utf-8"))["tasks"]
-        self.assertEqual(
-            {task["id"]: task["status"] for task in snapshot},
-            {"baidu-1": "paused", "quark-1": "failed"},
-        )
-
-        second = self._run_engine(data, download)
-        self.assertEqual(
-            {task["id"]: task["status"] for task in second},
-            {"baidu-1": "paused", "quark-1": "failed"},
-        )
 
 
 if __name__ == "__main__":

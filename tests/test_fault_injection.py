@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
+import secrets
 import sqlite3
 import subprocess
 import sys
@@ -18,17 +19,16 @@ import unittest
 from unittest.mock import patch
 
 BASE = Path(__file__).resolve().parents[1]
-ROOT = BASE / ".tmp" / "stage8-faults-20261220"
+FAULT_BASE = BASE / ".tmp" / "fault-tests"
 if __name__ == "__main__":
     sys.path.insert(0, str(BASE))
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QSaveFile, QStandardPaths
 from PySide6.QtWidgets import QApplication
 
 from link_downloader import diagnostics, history, subscriptions, video_queue, worker
 from link_downloader.download_job import DownloadJob
-from public_network_fixture import LoopbackResolver
+from tests.public_network_fixture import LoopbackResolver
 from link_downloader.next_ui.controller import RealStageController
 from link_downloader.settings import APP_FOLDER
 from tests import test_extension_bridge as ext, test_library_v1 as library
@@ -38,6 +38,7 @@ from tests.test_queue_regression import FakeDownloadJob
 
 def setUpModule():
     global app
+    unittest.enterModuleContext(patch.dict(os.environ, QT_QPA_PLATFORM="offscreen"))
     app = QApplication.instance() or QApplication([])
 
 
@@ -73,8 +74,8 @@ def enqueue(queue, number):
 
 class Isolated(unittest.TestCase):
     def setUp(self):
-        ROOT.mkdir(parents=True, exist_ok=True)
-        temp = tempfile.TemporaryDirectory(dir=ROOT)
+        FAULT_BASE.mkdir(parents=True, exist_ok=True)
+        temp = tempfile.TemporaryDirectory(prefix="run-", dir=FAULT_BASE)
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / APP_FOLDER
         self.root.mkdir()
@@ -224,9 +225,20 @@ class Storage(Isolated):
         self.assertEqual(json.loads((folder/"classic.previous.json").read_bytes())["reason"], "unclean_exit")
 
 
-def classic_owner(root):
-    if not root.resolve().is_relative_to(ROOT.resolve()) or root.name != APP_FOLDER:
+def validate_owner(root, token):
+    root = root.resolve(strict=True)
+    if (root.name != APP_FOLDER or root.parent.parent != FAULT_BASE.resolve()
+            or not root.parent.name.startswith("run-") or not token
+            or not root.is_dir() or any(root.iterdir())):
         raise ValueError("unexpected owner root")
+    marker = root.parent / "owner.token"
+    if marker.is_symlink() or marker.read_text(encoding="ascii") != token:
+        raise ValueError("unexpected owner token")
+    return root
+
+
+def classic_owner(root):
+    root = validate_owner(root, os.environ.pop("LUMA_TEST_OWNER", ""))
     from link_downloader.__main__ import VideoWindow
     from link_downloader.pan_engine import PanEngine
     setUpModule()
@@ -239,8 +251,9 @@ def classic_owner(root):
         window.history.record_parsed("video", feeds.part(1))
         tid = enqueue(q, 1)
         q.start_next()
-        assert q.tasks[tid]["status"] == "running"
-        (root / "starting").write_text(tid)
+        if q.tasks[tid]["status"] != "running":
+            raise RuntimeError("owner did not start")
+        (root / "starting").write_text(json.dumps([os.getpid(), tid]), encoding="ascii")
         (root / "starting").replace(root / "ready")
         time.sleep(60)
         return 1
@@ -250,18 +263,47 @@ def classic_owner(root):
 
 
 class Ownership(Isolated):
+    def test_owner_rejects_wrong_workspace_token_and_reuse(self):
+        base = self.root.parent / "allowed"
+        folder = base / "run-unique" / APP_FOLDER
+        folder.mkdir(parents=True)
+        (folder.parent / "owner.token").write_text("fixture", encoding="ascii")
+        outside = self.root.parent / "run-other" / APP_FOLDER
+        outside.mkdir(parents=True)
+        (outside.parent / "owner.token").write_text("fixture", encoding="ascii")
+        with patch.object(sys.modules[__name__], "FAULT_BASE", base):
+            for path, token in [(folder, ""), (folder, "wrong"), (outside, "fixture")]:
+                with self.assertRaises(ValueError):
+                    validate_owner(path, token)
+            self.assertEqual(validate_owner(folder, "fixture"), folder.resolve())
+            (folder / "ready").touch()
+            with self.assertRaises(ValueError):
+                validate_owner(folder, "fixture")
+
     def test_kill_and_restart(self):
         ready = self.root / "ready"
         diag = self.root / "diagnostics"
-        env = dict(os.environ, TEMP=str(self.root), TMP=str(self.root), TMPDIR=str(self.root),
-                   APPDATA=str(self.root), LOCALAPPDATA=str(self.root), QT_QPA_PLATFORM="offscreen")
-        with subprocess.Popen([sys.executable, "-B", __file__, "--owner", str(self.root)], cwd=BASE, env=env) as proc:
+        token = secrets.token_hex(24)
+        (self.root.parent / "owner.token").write_text(token, encoding="ascii")
+        from scripts.probe_core_suites import child_environment
+        env = child_environment(self.root.parent / "profile")
+        env["LUMA_TEST_OWNER"] = token
+        # Windows venv python.exe may be a launcher with a different PID.
+        # Start the interpreter directly with only this project's site-packages.
+        import sysconfig
+        bootstrap = ("import sys,runpy; sys.path[:0]=sys.argv[1:3]; del sys.argv[1:3]; "
+                     "runpy.run_module('tests.test_fault_injection',run_name='__main__')")
+        cmd = [sys._base_executable, "-I", "-S", "-B", "-c", bootstrap,
+               str(BASE), sysconfig.get_path("purelib"), "--owner", str(self.root)]
+        with subprocess.Popen(cmd, cwd=BASE, env=env, stdin=subprocess.DEVNULL) as proc:
             try:
                 deadline = time.monotonic() + 20
                 while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
                     time.sleep(.02)
                 self.assertTrue(ready.exists(), proc.poll())
-                tid = ready.read_text()
+                pid, tid = json.loads(ready.read_text(encoding="ascii"))
+                self.assertEqual(pid, proc.pid)
+                self.assertIsNone(proc.poll())
                 snapshot = (self.root / "video-tasks.json").read_bytes()
 
                 def probe():
@@ -284,6 +326,7 @@ class Ownership(Isolated):
                 self.assertEqual(diagnostics.run_with_recovery(self.root, "classic", contender), 0)
                 self.assertFalse((diag / "classic.previous.json").exists())
                 self.assertEqual(diagnostics.run_with_recovery(self.root, "workbench", probe), 0)
+                self.assertIsNone(proc.poll(), "owner exited before injected crash")
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -441,7 +484,8 @@ class Transfers(Isolated):
         self.server.handle_error = lambda *_: errors.append(sys.exception())
         thread = threading.Thread(target=self.server.serve_forever, args=(.01,))
         thread.start()
-        self.addCleanup(thread.join)
+        self.addCleanup(lambda: self.assertFalse(thread.is_alive()))
+        self.addCleanup(thread.join, 5)
         self.addCleanup(self.server.shutdown)
         self.base = f"http://fixture.public.test:{self.server.server_port}"
         opener = worker.YoutubeDL.urlopen

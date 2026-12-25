@@ -1,0 +1,3190 @@
+{
+  "meta": {
+    "audit": "Luma Downloader 工程质量审计 AI-03（原任务第 8、12 节）",
+    "audit_date": "2026-12-24",
+    "baseline": {
+      "repo": "E:/link",
+      "branch": "main",
+      "head": "7349831460df991b769a8d0bcbab0643299b51ed",
+      "tag": {
+        "v0.1.0": "22bd81327ddc776b0c36f21c89c4b39da42bb9ed"
+      },
+      "dirty": [
+        "M docs/NEXT.md",
+        "M docs/README.md",
+        "?? docs/plans/ANDROID-OSS-RESEARCH.md"
+      ]
+    },
+    "method": [
+      "Python AST 扫描 tests/*.py 的 import，生成每个 link_downloader 模块的直接测试列表；文本引用/动态 patch/子进程引用列入 indirect_tests 并标注仅参考。",
+      "人工核对 scripts/ 与 android/tests/ 的入口脚本、CI/Release 工作流和文档历史验收记录。",
+      "未运行全量测试、未运行模拟器/真机、未运行真实账号/联网测试；所有 estimated_time 为 null 或引用文档历史值并注明。"
+    ],
+    "counts": {
+      "python_test_modules_tracked": 194,
+      "python_test_files_total": 194,
+      "test_defs_static_total": 2741,
+      "python_modules_analyzed_static": 165,
+      "modules_with_direct_import_tests": 153,
+      "modules_without_direct_import_or_text_reference": 7,
+      "android_java_check_classes": 9,
+      "android_python_check_scripts": 5,
+      "ci_workflow_test_modules": 15,
+      "release_workflow_test_modules": 16
+    },
+    "modules_without_any_test_reference": [
+      "link_downloader/ui/gemini_workspace.py",
+      "link_downloader/ui/media_card_cover.py",
+      "link_downloader/next_ui/pan_recovery_bridge.py",
+      "link_downloader/next_ui/site_window.py",
+      "link_downloader/torrent_verify.py",
+      "link_downloader/url_guard.py",
+      "link_downloader/next_ui/win_frame.py"
+    ],
+    "timing_evidence": [
+      "docs/NEXT.md:5 — 历史候选 verify_portable.py --expect-pan123 39.3s（0.1.0 冻结源码；非本轮实测）",
+      "docs/WINDOWS-OVERNIGHT-2026-12-20.md:35-38 — Stage 11 覆盖 117 模块、去重 1,913 项；A 批运行 6 分钟后人工中止，B 批按模块分进程续跑",
+      "docs/WINDOWS-FAULT-INJECTION.md:27-28 — fault_injection 11/11、相关回归 30/30（未记录耗时）",
+      "docs/R2-MIRROR.md:66 — 5 个测试模块 65 项通过（未记录耗时）",
+      "未发现按测试模块记录的耗时统计；.github/workflows/ci.yml:15 timeout 15 分钟，release.yml:26 timeout 30 分钟，acceptance-install.yml:18 timeout 45 分钟"
+    ],
+    "limitations": [
+      "直接测试映射基于静态 AST import；经 subprocess、importlib、字符串 patch、QML/UI 间接触发的测试归入 indirect_tests，不代表行为覆盖。",
+      "无覆盖率数据；未生成或引用任何行/分支覆盖百分比。",
+      "未执行任何耗时测试、模拟器/真机、真实账号或联网测试；Android A11 设备结论未取证。",
+      "行号以审计基线 HEAD 工作树为准（含未提交 docs 修改，但未引用未提交内容）。"
+    ]
+  },
+  "modules": [
+    {
+      "module": "link_downloader/next_ui/controller.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/next_ui/controller.py"
+      ],
+      "direct_tests": [
+        "test_account_center",
+        "test_batch_b_details_gallery",
+        "test_batch_b_gallery_preview_and_undo",
+        "test_bilibili_opus",
+        "test_business_audit_regressions",
+        "test_channels_window",
+        "test_extension_bridge",
+        "test_fault_injection",
+        "test_kernel_v2",
+        "test_next_ui_contracts",
+        "test_next_ui_integration",
+        "test_next_ui_receipt_ledger",
+        "test_output_confirmation_parity",
+        "test_parity127_b6_persistence",
+        "test_parity127_batch_support",
+        "test_parity127_desktop",
+        "test_parity127_desktop_followup",
+        "test_parity127_input",
+        "test_parity127_media_consistency",
+        "test_parity127_pan_task3",
+        "test_parity127_pan_wiring",
+        "test_parser_v2",
+        "test_parser_workbench",
+        "test_queue_v2",
+        "test_reliability_v2",
+        "test_review_controller",
+        "test_review_controller_audio",
+        "test_review_controller_d1",
+        "test_review_controller_f1_evidence",
+        "test_review_controller_f1_extra",
+        "test_review_queue_d1_boundary",
+        "test_site_media",
+        "test_task_delete_parity",
+        "test_upstream_parity_h"
+      ],
+      "indirect_tests": [
+        "pan_detect_sim",
+        "test_bilibili_login",
+        "test_next_ui_motion",
+        "test_orca_gallery_widget",
+        "test_parity127_attachment_queue",
+        "test_parity127_b6_round3_followup",
+        "test_parity127_batch",
+        "test_parity127_pan_bridge",
+        "test_upstream_parity_i"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_account_center tests.test_batch_b_details_gallery tests.test_batch_b_gallery_preview_and_undo tests.test_bilibili_opus tests.test_business_audit_regressions tests.test_channels_window tests.test_extension_bridge tests.test_fault_injection tests.test_kernel_v2 tests.test_next_ui_contracts tests.test_next_ui_integration tests.test_next_ui_receipt_ledger tests.test_output_confirmation_parity tests.test_parity127_b6_persistence tests.test_parity127_batch_support tests.test_parity127_desktop tests.test_parity127_desktop_followup tests.test_parity127_input tests.test_parity127_media_consistency tests.test_parity127_pan_task3 tests.test_parity127_pan_wiring tests.test_parser_v2 tests.test_parser_workbench tests.test_queue_v2 tests.test_reliability_v2 tests.test_review_controller tests.test_review_controller_audio tests.test_review_controller_d1 tests.test_review_controller_f1_evidence tests.test_review_controller_f1_extra tests.test_review_queue_d1_boundary tests.test_site_media tests.test_task_delete_parity tests.test_upstream_parity_h",
+      "dependencies": [
+        ".venv (Python 3.12.16, PySide6-Essentials 6.12.0)",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（部分用例本地回环 HTTP）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/architecture/ARCHITECTURE.md:3",
+        "link_downloader/next_ui/controller.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/next_ui/app.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/next_ui/app.py"
+      ],
+      "direct_tests": [
+        "test_energy20_queue_hints",
+        "test_entry_defaults",
+        "test_extension_bridge",
+        "test_library_v1",
+        "test_next_ui_motion",
+        "test_parity127_b6_round3_followup",
+        "test_parity127_desktop",
+        "test_parity127_desktop_followup",
+        "test_parity127_input",
+        "test_phase4_experience",
+        "test_subscriptions",
+        "test_toolbox"
+      ],
+      "indirect_tests": [
+        "test_account_center",
+        "test_bilibili_opus",
+        "test_business_audit_regressions",
+        "test_channels_window",
+        "test_clip_download",
+        "test_danmaku_download",
+        "test_failure_panel",
+        "test_fault_injection",
+        "test_gallery_bridge",
+        "test_history_copy_path",
+        "test_history_relocate_ui",
+        "test_installer_ui",
+        "test_kernel_v2",
+        "test_m4_platform_ui",
+        "test_m4_ui",
+        "test_m6_media",
+        "test_m6_recovery",
+        "test_m6_search_ui",
+        "test_media_resume",
+        "test_mega",
+        "test_next_ui_receipt_ledger",
+        "test_parity127_attachment_queue",
+        "test_parity127_attachments",
+        "test_parity127_b6_persistence",
+        "test_parity127_batch_support",
+        "test_parity127_media_consistency",
+        "test_parity127_pan_bridge",
+        "test_parity127_pan_task3",
+        "test_parser_v2",
+        "test_parser_workbench",
+        "test_pikpak_download",
+        "test_preview_service",
+        "test_qr_import",
+        "test_queue_v2",
+        "test_release_readiness",
+        "test_reliability_v2",
+        "test_result_dialog",
+        "test_review_controller",
+        "test_review_controller_d1",
+        "test_review_queue_a3",
+        "test_review_queue_c1",
+        "test_review_queue_c2",
+        "test_review_queue_c3",
+        "test_review_queue_d1",
+        "test_review_queue_d1_boundary",
+        "test_reward",
+        "test_site_media",
+        "test_subtitle_download",
+        "test_telegram_dialog",
+        "test_torrent_queue",
+        "test_tray_coalesce",
+        "test_ui_shell",
+        "test_upstream_parity_f",
+        "test_upstream_parity_g",
+        "test_upstream_parity_h",
+        "test_xiaohongshu_real_bugs"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_energy20_queue_hints tests.test_entry_defaults tests.test_extension_bridge tests.test_library_v1 tests.test_next_ui_motion tests.test_parity127_b6_round3_followup tests.test_parity127_desktop tests.test_parity127_desktop_followup tests.test_parity127_input tests.test_phase4_experience tests.test_subscriptions tests.test_toolbox",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/architecture/ARCHITECTURE.md:3",
+        "link_downloader/next_ui/app.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/next_ui/models.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/next_ui/models.py"
+      ],
+      "direct_tests": [
+        "test_next_ui_contracts",
+        "test_phase4_experience",
+        "test_queue_speed_and_5113",
+        "test_queue_v2"
+      ],
+      "indirect_tests": [
+        "test_next_ui_motion"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_next_ui_contracts tests.test_phase4_experience tests.test_queue_speed_and_5113 tests.test_queue_v2",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "link_downloader/next_ui/models.py:1",
+        "link_downloader/next_ui/models.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/next_ui/desktop_parity.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/next_ui/desktop_parity.py"
+      ],
+      "direct_tests": [
+        "test_parity127_b6_persistence",
+        "test_parity127_b6_round3_followup",
+        "test_parity127_desktop",
+        "test_parity127_desktop_followup",
+        "test_tray_coalesce"
+      ],
+      "indirect_tests": [
+        "test_parity127_pan_task3"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_parity127_b6_persistence tests.test_parity127_b6_round3_followup tests.test_parity127_desktop tests.test_parity127_desktop_followup tests.test_tray_coalesce",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/architecture/ARCHITECTURE.md:3",
+        "link_downloader/next_ui/desktop_parity.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/next_ui/receipt_ledger.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/next_ui/receipt_ledger.py"
+      ],
+      "direct_tests": [
+        "test_business_audit_regressions",
+        "test_next_ui_receipt_ledger",
+        "test_review_controller"
+      ],
+      "indirect_tests": [
+        "test_entry_defaults"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_business_audit_regressions tests.test_next_ui_receipt_ledger tests.test_review_controller",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_next_ui_receipt_ledger.py:1",
+        "link_downloader/next_ui/receipt_ledger.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/next_ui/updater_bridge.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/next_ui/updater_bridge.py"
+      ],
+      "direct_tests": [
+        "test_core_update_prefs",
+        "test_inno_setup",
+        "test_updater_bridge"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_core_update_prefs tests.test_inno_setup tests.test_updater_bridge",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟 HTTP）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/R2-MIRROR.md:12",
+        "link_downloader/next_ui/updater_bridge.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/next_ui/preview_bridge.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/next_ui/preview_bridge.py"
+      ],
+      "direct_tests": [
+        "test_bili_merge_audio",
+        "test_bilibili_opus",
+        "test_next_ui_contracts",
+        "test_next_ui_integration",
+        "test_next_ui_motion",
+        "test_parity127_b7_audio",
+        "test_parser_v2",
+        "test_parser_workbench",
+        "test_review_controller_d1",
+        "test_upstream_parity_h"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_bili_merge_audio tests.test_bilibili_opus tests.test_next_ui_contracts tests.test_next_ui_integration tests.test_next_ui_motion tests.test_parity127_b7_audio tests.test_parser_v2 tests.test_parser_workbench tests.test_review_controller_d1 tests.test_upstream_parity_h",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "link_downloader/next_ui/preview_bridge.py:1",
+        "link_downloader/next_ui/preview_bridge.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/next_ui/accounts.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/next_ui/accounts.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [
+        "test_account_center",
+        "test_cn_pan",
+        "test_integrated_workflow",
+        "test_m6_recovery",
+        "test_m6_search_ui",
+        "test_mega",
+        "test_output_confirmation_parity",
+        "test_output_plan",
+        "test_pan123",
+        "test_parity127_pan_wiring",
+        "test_parser_v2",
+        "test_pikpak_download",
+        "test_reliability_v2",
+        "test_site_media",
+        "test_transfer_metrics",
+        "test_youtube_login"
+      ],
+      "recommended_command": "",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "indirect_or_dynamic_reference_only",
+      "evidence": [
+        "tests/test_account_center.py:11",
+        "link_downloader/next_ui/accounts.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/next_ui/pan_recovery_bridge.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/next_ui/pan_recovery_bridge.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [],
+      "recommended_command": "",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "no_automated_test_found",
+      "evidence": [
+        "link_downloader/next_ui/controller.py",
+        "link_downloader/next_ui/pan_recovery_bridge.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/next_ui/site_window.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/next_ui/site_window.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [],
+      "recommended_command": "",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "no_automated_test_found",
+      "evidence": [
+        "link_downloader/next_ui/accounts.py",
+        "link_downloader/next_ui/site_window.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/next_ui/win_frame.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/next_ui/win_frame.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [],
+      "recommended_command": "",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "no_automated_test_found",
+      "evidence": [
+        "link_downloader/next_ui/app.py",
+        "link_downloader/next_ui/win_frame.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/next_ui/toolbox.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/next_ui/toolbox.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [
+        "test_entry_defaults",
+        "test_toolbox"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_toolbox",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "indirect_or_dynamic_reference_only",
+      "evidence": [
+        "tests/test_entry_defaults.py",
+        "link_downloader/next_ui/toolbox.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/video_queue.py",
+      "platform": "shared",
+      "main_files": [
+        "link_downloader/video_queue.py"
+      ],
+      "direct_tests": [
+        "test_audio_extract",
+        "test_batch_b_details_gallery",
+        "test_batch_b_gallery_preview_and_undo",
+        "test_batch_output",
+        "test_bilibili_collection",
+        "test_bilibili_favorites",
+        "test_bilibili_opus",
+        "test_bilibili_parts",
+        "test_bilibili_space",
+        "test_business_audit_regressions",
+        "test_channels_window",
+        "test_clip_download",
+        "test_cn_batch",
+        "test_cn_bili",
+        "test_cover_download",
+        "test_danmaku_download",
+        "test_douyin_gallery",
+        "test_energy20_queue_hints",
+        "test_fault_injection",
+        "test_instagram_gallery",
+        "test_integrated_workflow",
+        "test_kuaishou_gallery",
+        "test_m4_platform_ui",
+        "test_m5_bundle_ui",
+        "test_m5_ui",
+        "test_media_resume",
+        "test_mega",
+        "test_next_ui_contracts",
+        "test_next_ui_integration",
+        "test_next_ui_receipt_ledger",
+        "test_output_confirmation_parity",
+        "test_output_pipeline",
+        "test_pan123",
+        "test_parity127_attachment_queue",
+        "test_parity127_attachments",
+        "test_parity127_b6_persistence",
+        "test_parity127_b6_round3_followup",
+        "test_parity127_batch_support",
+        "test_parity127_desktop",
+        "test_parity127_desktop_followup",
+        "test_parity127_input",
+        "test_parity127_media_consistency",
+        "test_parity127_pan_task3",
+        "test_parity127_pan_wiring",
+        "test_phase2_core",
+        "test_queue_filters",
+        "test_queue_priority",
+        "test_queue_regression",
+        "test_reliability_v2",
+        "test_remove_completed",
+        "test_retry_directory",
+        "test_review_controller",
+        "test_review_controller_audio",
+        "test_review_controller_d1",
+        "test_review_controller_f1_evidence",
+        "test_review_controller_f1_extra",
+        "test_review_media_c5",
+        "test_review_media_c6",
+        "test_review_queue_a3",
+        "test_review_queue_c1",
+        "test_review_queue_c2",
+        "test_review_queue_c3",
+        "test_review_queue_d1",
+        "test_review_queue_d1_boundary",
+        "test_subscriptions",
+        "test_subtitle_download",
+        "test_task_delete_parity",
+        "test_torrent_queue",
+        "test_transfer_recovery_local",
+        "test_web_media",
+        "test_x_gallery",
+        "test_xiaohongshu_gallery",
+        "test_youtube_login",
+        "test_youtube_playlist"
+      ],
+      "indirect_tests": [
+        "test_media_binding",
+        "test_release_build_fixes"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_audio_extract tests.test_batch_b_details_gallery tests.test_batch_b_gallery_preview_and_undo tests.test_batch_output tests.test_bilibili_collection tests.test_bilibili_favorites tests.test_bilibili_opus tests.test_bilibili_parts tests.test_bilibili_space tests.test_business_audit_regressions tests.test_channels_window tests.test_clip_download tests.test_cn_batch tests.test_cn_bili tests.test_cover_download tests.test_danmaku_download tests.test_douyin_gallery tests.test_energy20_queue_hints tests.test_fault_injection tests.test_instagram_gallery tests.test_integrated_workflow tests.test_kuaishou_gallery tests.test_m4_platform_ui tests.test_m5_bundle_ui tests.test_m5_ui tests.test_media_resume tests.test_mega tests.test_next_ui_contracts tests.test_next_ui_integration tests.test_next_ui_receipt_ledger tests.test_output_confirmation_parity tests.test_output_pipeline tests.test_pan123 tests.test_parity127_attachment_queue tests.test_parity127_attachments tests.test_parity127_b6_persistence tests.test_parity127_b6_round3_followup tests.test_parity127_batch_support tests.test_parity127_desktop tests.test_parity127_desktop_followup tests.test_parity127_input tests.test_parity127_media_consistency tests.test_parity127_pan_task3 tests.test_parity127_pan_wiring tests.test_phase2_core tests.test_queue_filters tests.test_queue_priority tests.test_queue_regression tests.test_reliability_v2 tests.test_remove_completed tests.test_retry_directory tests.test_review_controller tests.test_review_controller_audio tests.test_review_controller_d1 tests.test_review_controller_f1_evidence tests.test_review_controller_f1_extra tests.test_review_media_c5 tests.test_review_media_c6 tests.test_review_queue_a3 tests.test_review_queue_c1 tests.test_review_queue_c2 tests.test_review_queue_c3 tests.test_review_queue_d1 tests.test_review_queue_d1_boundary tests.test_subscriptions tests.test_subtitle_download tests.test_task_delete_parity tests.test_torrent_queue tests.test_transfer_recovery_local tests.test_web_media tests.test_x_gallery tests.test_xiaohongshu_gallery tests.test_youtube_login tests.test_youtube_playlist",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen (QSaveFile/QStandardPaths)"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/WINDOWS-FAULT-INJECTION.md:9-10",
+        "link_downloader/video_queue.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/download_queue.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/download_queue.py"
+      ],
+      "direct_tests": [
+        "test_mega",
+        "test_pan123",
+        "test_pikpak_download",
+        "test_queue_filters",
+        "test_queue_priority",
+        "test_queue_recovery_hint",
+        "test_queue_regression",
+        "test_remove_completed",
+        "test_retry_directory",
+        "test_telegram_dialog",
+        "test_torrent_queue"
+      ],
+      "indirect_tests": [
+        "test_failure_panel"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_mega tests.test_pan123 tests.test_pikpak_download tests.test_queue_filters tests.test_queue_priority tests.test_queue_recovery_hint tests.test_queue_regression tests.test_remove_completed tests.test_retry_directory tests.test_telegram_dialog tests.test_torrent_queue",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/architecture/ARCHITECTURE.md:40",
+        "link_downloader/download_queue.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/download_job.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/download_job.py"
+      ],
+      "direct_tests": [
+        "test_attach_failure",
+        "test_audio_extract",
+        "test_bilibili_favorites",
+        "test_bilibili_space",
+        "test_clip_download",
+        "test_danmaku_download",
+        "test_douyin_gallery",
+        "test_fault_injection",
+        "test_kernel_v2",
+        "test_kuaishou_gallery",
+        "test_m5_finish_ui",
+        "test_m5_ui",
+        "test_next_ui_contracts",
+        "test_phase2_core",
+        "test_preview_service",
+        "test_review_media_c5",
+        "test_review_media_c6",
+        "test_review_queue_c1",
+        "test_review_queue_c2",
+        "test_review_queue_c3",
+        "test_subtitle_download",
+        "test_transfer_flow",
+        "test_x_gallery",
+        "test_xiaohongshu_gallery",
+        "test_youtube_playlist"
+      ],
+      "indirect_tests": [
+        "test_release_build_fixes"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_attach_failure tests.test_audio_extract tests.test_bilibili_favorites tests.test_bilibili_space tests.test_clip_download tests.test_danmaku_download tests.test_douyin_gallery tests.test_fault_injection tests.test_kernel_v2 tests.test_kuaishou_gallery tests.test_m5_finish_ui tests.test_m5_ui tests.test_next_ui_contracts tests.test_phase2_core tests.test_preview_service tests.test_review_media_c5 tests.test_review_media_c6 tests.test_review_queue_c1 tests.test_review_queue_c2 tests.test_review_queue_c3 tests.test_subtitle_download tests.test_transfer_flow tests.test_x_gallery tests.test_xiaohongshu_gallery tests.test_youtube_playlist",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen",
+        "可选 .tools/bin/ffmpeg.exe,ffprobe.exe"
+      ],
+      "network_required": "offline（本地回环 HTTP）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/WINDOWS-FAULT-INJECTION.md:17-23",
+        "link_downloader/download_job.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/worker.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/worker.py"
+      ],
+      "direct_tests": [
+        "test_audio_extract",
+        "test_bilibili_opus",
+        "test_bilibili_parts",
+        "test_clip_download",
+        "test_cover_download",
+        "test_danmaku_download",
+        "test_dash_resume",
+        "test_domestic_short_links",
+        "test_fault_injection",
+        "test_gallery_pacer",
+        "test_http_resume",
+        "test_kernel_v2",
+        "test_m5_sources",
+        "test_parity127_b7_order_download",
+        "test_parser_v2",
+        "test_parser_workbench",
+        "test_phase2_core",
+        "test_platform_error_propagation",
+        "test_public_network",
+        "test_reliability_v2",
+        "test_review_media_c6",
+        "test_site_media",
+        "test_subscriptions",
+        "test_subtitle_download",
+        "test_transfer_metrics",
+        "test_transfer_recovery_local",
+        "test_upstream_parity_abc",
+        "test_upstream_parity_d",
+        "test_upstream_parity_e",
+        "test_upstream_parity_g",
+        "test_upstream_parity_i",
+        "test_worker_phases"
+      ],
+      "indirect_tests": [
+        "test_batch_b_details_gallery",
+        "test_batch_output",
+        "test_bilibili_collection",
+        "test_bilibili_favorites",
+        "test_bilibili_login",
+        "test_bilibili_space",
+        "test_business_audit_regressions",
+        "test_channels_window",
+        "test_cn_batch",
+        "test_cn_bili",
+        "test_douyin_gallery",
+        "test_gallery_bridge",
+        "test_instagram_gallery",
+        "test_integrated_workflow",
+        "test_kuaishou_gallery",
+        "test_m4_dispatch",
+        "test_m4_platform_ui",
+        "test_m5",
+        "test_m5_bundle",
+        "test_m5_bundle_ui",
+        "test_m5_finish_ui",
+        "test_m5_sources_ui",
+        "test_m5_ui",
+        "test_media_resume",
+        "test_mega",
+        "test_next_ui_contracts",
+        "test_next_ui_integration",
+        "test_next_ui_motion",
+        "test_next_ui_receipt_ledger",
+        "test_output_confirmation_parity",
+        "test_output_pipeline",
+        "test_pan123",
+        "test_parity127_attachment_queue",
+        "test_parity127_attachments",
+        "test_parity127_b7_audio",
+        "test_parity127_batch_support",
+        "test_parity127_desktop",
+        "test_parity127_desktop_followup",
+        "test_parity127_e2e_attachments",
+        "test_parity127_input",
+        "test_parity127_media_consistency",
+        "test_parity127_pan_task3",
+        "test_parity127_pan_wiring",
+        "test_preview_service",
+        "test_queue_phase",
+        "test_queue_priority",
+        "test_queue_regression",
+        "test_release_build_fixes",
+        "test_remove_completed",
+        "test_retry_directory",
+        "test_review_controller",
+        "test_review_controller_audio",
+        "test_review_controller_d1",
+        "test_review_controller_f1_evidence",
+        "test_review_controller_f1_extra",
+        "test_review_media_c5",
+        "test_review_queue_a3",
+        "test_review_queue_c1",
+        "test_review_queue_c2",
+        "test_review_queue_c3",
+        "test_review_queue_d1",
+        "test_review_queue_d1_boundary",
+        "test_review_release",
+        "test_torrent_queue",
+        "test_transfer_flow",
+        "test_video_details",
+        "test_web_media",
+        "test_x_gallery",
+        "test_xiaohongshu_gallery",
+        "test_youtube_login",
+        "test_youtube_playlist"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_audio_extract tests.test_bilibili_opus tests.test_bilibili_parts tests.test_clip_download tests.test_cover_download tests.test_danmaku_download tests.test_dash_resume tests.test_domestic_short_links tests.test_fault_injection tests.test_gallery_pacer tests.test_http_resume tests.test_kernel_v2 tests.test_m5_sources tests.test_parity127_b7_order_download tests.test_parser_v2 tests.test_parser_workbench tests.test_phase2_core tests.test_platform_error_propagation tests.test_public_network tests.test_reliability_v2 tests.test_review_media_c6 tests.test_site_media tests.test_subscriptions tests.test_subtitle_download tests.test_transfer_metrics tests.test_transfer_recovery_local tests.test_upstream_parity_abc tests.test_upstream_parity_d tests.test_upstream_parity_e tests.test_upstream_parity_g tests.test_upstream_parity_i tests.test_worker_phases",
+      "dependencies": [
+        ".venv",
+        ".tools/bin (ffmpeg/ffprobe/deno/pan-engine)",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/WINDOWS-FAULT-INJECTION.md:19-21",
+        "link_downloader/worker.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/pan_engine.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/pan_engine.py"
+      ],
+      "direct_tests": [
+        "test_fault_injection",
+        "test_m5_bundle_ui",
+        "test_mega",
+        "test_pan123",
+        "test_parity127_pan_bridge",
+        "test_pikpak_download",
+        "test_queue_regression",
+        "test_queue_speed_and_5113",
+        "test_ui_shell",
+        "test_upstream_parity_e",
+        "test_upstream_parity_g"
+      ],
+      "indirect_tests": [
+        "test_next_ui_contracts",
+        "test_release_build_fixes"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_fault_injection tests.test_m5_bundle_ui tests.test_mega tests.test_pan123 tests.test_parity127_pan_bridge tests.test_pikpak_download tests.test_queue_regression tests.test_queue_speed_and_5113 tests.test_ui_shell tests.test_upstream_parity_e tests.test_upstream_parity_g",
+      "dependencies": [
+        ".venv",
+        ".tools/bin/pan-engine.exe（存在时部分用例运行真实引擎进程）"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "scripts/check.py:133-221",
+        "link_downloader/pan_engine.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/storage.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/storage.py"
+      ],
+      "direct_tests": [
+        "test_queue_regression"
+      ],
+      "indirect_tests": [
+        "test_business_audit_regressions",
+        "test_clip_download",
+        "test_parity127_pan_bridge",
+        "test_queue_v2",
+        "test_r2_mirror",
+        "test_r2_smoke",
+        "test_review_controller",
+        "test_review_controller_f1_extra"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_queue_regression",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "link_downloader/storage.py",
+        "link_downloader/storage.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/settings.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/settings.py"
+      ],
+      "direct_tests": [
+        "test_batch_b_details_gallery",
+        "test_batch_b_gallery_preview_and_undo",
+        "test_bilibili_opus",
+        "test_business_audit_regressions",
+        "test_default_output_core",
+        "test_default_output_ui",
+        "test_fault_injection",
+        "test_next_ui_contracts",
+        "test_next_ui_integration",
+        "test_next_ui_receipt_ledger",
+        "test_output_confirmation_parity",
+        "test_pan123",
+        "test_parity127_b6_persistence",
+        "test_parity127_b6_round3_followup",
+        "test_parity127_batch_support",
+        "test_parity127_desktop",
+        "test_parity127_desktop_followup",
+        "test_parity127_input",
+        "test_parity127_media_consistency",
+        "test_parity127_pan_bridge",
+        "test_parity127_pan_task3",
+        "test_parity127_pan_wiring",
+        "test_review_controller",
+        "test_review_controller_audio",
+        "test_review_controller_d1",
+        "test_review_controller_f1_evidence",
+        "test_review_controller_f1_extra",
+        "test_review_queue_d1_boundary",
+        "test_tray_coalesce",
+        "test_ui_shell",
+        "test_video_directory_core",
+        "test_video_directory_ui"
+      ],
+      "indirect_tests": [
+        "test_torrent_queue"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_batch_b_details_gallery tests.test_batch_b_gallery_preview_and_undo tests.test_bilibili_opus tests.test_business_audit_regressions tests.test_default_output_core tests.test_default_output_ui tests.test_fault_injection tests.test_next_ui_contracts tests.test_next_ui_integration tests.test_next_ui_receipt_ledger tests.test_output_confirmation_parity tests.test_pan123 tests.test_parity127_b6_persistence tests.test_parity127_b6_round3_followup tests.test_parity127_batch_support tests.test_parity127_desktop tests.test_parity127_desktop_followup tests.test_parity127_input tests.test_parity127_media_consistency tests.test_parity127_pan_bridge tests.test_parity127_pan_task3 tests.test_parity127_pan_wiring tests.test_review_controller tests.test_review_controller_audio tests.test_review_controller_d1 tests.test_review_controller_f1_evidence tests.test_review_controller_f1_extra tests.test_review_queue_d1_boundary tests.test_tray_coalesce tests.test_ui_shell tests.test_video_directory_core tests.test_video_directory_ui",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/WINDOWS-FAULT-INJECTION.md:9-13",
+        "link_downloader/settings.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/history.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/history.py"
+      ],
+      "direct_tests": [
+        "test_fault_injection",
+        "test_history",
+        "test_history_relocate_store",
+        "test_history_relocate_ui",
+        "test_integrated_workflow",
+        "test_library_v1",
+        "test_mega",
+        "test_pan123",
+        "test_parity127_b6_persistence",
+        "test_parity127_b6_round3_followup",
+        "test_review_controller_f1_extra",
+        "test_web_media"
+      ],
+      "indirect_tests": [
+        "test_audio_extract",
+        "test_batch_b_details_gallery",
+        "test_batch_b_gallery_preview_and_undo",
+        "test_bilibili_collection",
+        "test_bilibili_favorites",
+        "test_bilibili_login",
+        "test_bilibili_opus",
+        "test_bilibili_parts",
+        "test_bilibili_space",
+        "test_business_audit_regressions",
+        "test_clip_download",
+        "test_cn_batch",
+        "test_cn_social",
+        "test_completed_history",
+        "test_cover_clear_ui",
+        "test_cover_download",
+        "test_danmaku_download",
+        "test_douyin_gallery",
+        "test_extension_bridge",
+        "test_history_copy_path",
+        "test_instagram_gallery",
+        "test_kuaishou_gallery",
+        "test_next_ui_contracts",
+        "test_next_ui_integration",
+        "test_next_ui_motion",
+        "test_next_ui_receipt_ledger",
+        "test_orca_media_card",
+        "test_orca_media_states",
+        "test_output_confirmation_parity",
+        "test_output_pipeline",
+        "test_parity127_batch_support",
+        "test_parity127_input",
+        "test_parity127_media_consistency",
+        "test_parity127_pan_task3",
+        "test_parity127_pan_wiring",
+        "test_phase2_core",
+        "test_quality_details",
+        "test_release_build_fixes",
+        "test_result_dialog",
+        "test_review_controller",
+        "test_review_controller_audio",
+        "test_review_controller_d1",
+        "test_review_controller_f1_evidence",
+        "test_review_media_c5",
+        "test_review_media_c6",
+        "test_review_queue_c1",
+        "test_review_queue_d1",
+        "test_review_queue_d1_boundary",
+        "test_setup_uninstall",
+        "test_subscriptions",
+        "test_subtitle_download",
+        "test_toolbox",
+        "test_ui_shell",
+        "test_x_gallery",
+        "test_xiaohongshu_gallery",
+        "test_youtube_login",
+        "test_youtube_playlist"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_fault_injection tests.test_history tests.test_history_relocate_store tests.test_history_relocate_ui tests.test_integrated_workflow tests.test_library_v1 tests.test_mega tests.test_pan123 tests.test_parity127_b6_persistence tests.test_parity127_b6_round3_followup tests.test_review_controller_f1_extra tests.test_web_media",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/WINDOWS-FAULT-INJECTION.md:11",
+        "link_downloader/history.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/history_bridge.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/history_bridge.py"
+      ],
+      "direct_tests": [
+        "test_batch_b_details_gallery",
+        "test_batch_b_gallery_preview_and_undo",
+        "test_bilibili_opus",
+        "test_bilibili_parts",
+        "test_business_audit_regressions",
+        "test_completed_history",
+        "test_douyin_gallery",
+        "test_history_copy_path",
+        "test_history_relocate_ui",
+        "test_instagram_gallery",
+        "test_integrated_workflow",
+        "test_kuaishou_gallery",
+        "test_library_v1",
+        "test_mega",
+        "test_next_ui_contracts",
+        "test_next_ui_integration",
+        "test_next_ui_receipt_ledger",
+        "test_output_confirmation_parity",
+        "test_output_pipeline",
+        "test_pan123",
+        "test_parity127_b6_persistence",
+        "test_parity127_b6_round3_followup",
+        "test_parity127_batch_support",
+        "test_parity127_media_consistency",
+        "test_parity127_pan_task3",
+        "test_parity127_pan_wiring",
+        "test_review_controller",
+        "test_review_controller_audio",
+        "test_review_controller_d1",
+        "test_review_controller_f1_evidence",
+        "test_review_controller_f1_extra",
+        "test_review_media_c5",
+        "test_review_media_c6",
+        "test_review_queue_c1",
+        "test_review_queue_d1",
+        "test_review_queue_d1_boundary",
+        "test_subscriptions",
+        "test_web_media",
+        "test_x_gallery",
+        "test_xiaohongshu_gallery",
+        "test_youtube_login"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_batch_b_details_gallery tests.test_batch_b_gallery_preview_and_undo tests.test_bilibili_opus tests.test_bilibili_parts tests.test_business_audit_regressions tests.test_completed_history tests.test_douyin_gallery tests.test_history_copy_path tests.test_history_relocate_ui tests.test_instagram_gallery tests.test_integrated_workflow tests.test_kuaishou_gallery tests.test_library_v1 tests.test_mega tests.test_next_ui_contracts tests.test_next_ui_integration tests.test_next_ui_receipt_ledger tests.test_output_confirmation_parity tests.test_output_pipeline tests.test_pan123 tests.test_parity127_b6_persistence tests.test_parity127_b6_round3_followup tests.test_parity127_batch_support tests.test_parity127_media_consistency tests.test_parity127_pan_task3 tests.test_parity127_pan_wiring tests.test_review_controller tests.test_review_controller_audio tests.test_review_controller_d1 tests.test_review_controller_f1_evidence tests.test_review_controller_f1_extra tests.test_review_media_c5 tests.test_review_media_c6 tests.test_review_queue_c1 tests.test_review_queue_d1 tests.test_review_queue_d1_boundary tests.test_subscriptions tests.test_web_media tests.test_x_gallery tests.test_xiaohongshu_gallery tests.test_youtube_login",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/architecture/ARCHITECTURE.md:42",
+        "link_downloader/history_bridge.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/history_page.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/history_page.py"
+      ],
+      "direct_tests": [
+        "test_bilibili_parts",
+        "test_history_copy_path",
+        "test_history_relocate_ui",
+        "test_integrated_workflow",
+        "test_mega",
+        "test_result_dialog"
+      ],
+      "indirect_tests": [
+        "test_bilibili_collection",
+        "test_bilibili_favorites",
+        "test_bilibili_space",
+        "test_cover_clear_ui",
+        "test_media_binding",
+        "test_pan123",
+        "test_phase2_core",
+        "test_ui_shell",
+        "test_youtube_playlist"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_bilibili_parts tests.test_history_copy_path tests.test_history_relocate_ui tests.test_integrated_workflow tests.test_mega tests.test_result_dialog",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/architecture/ARCHITECTURE.md:28",
+        "link_downloader/history_page.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/link_input.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/link_input.py"
+      ],
+      "direct_tests": [
+        "test_audio_extract",
+        "test_clip_download",
+        "test_cn_share",
+        "test_cover_download",
+        "test_danmaku_download",
+        "test_douyin_gallery",
+        "test_instagram_gallery",
+        "test_kuaishou_gallery",
+        "test_link_input",
+        "test_link_recovery",
+        "test_m6_media",
+        "test_m6_recovery",
+        "test_mega",
+        "test_mobile_shares",
+        "test_pan123",
+        "test_parity127_pan_bridge",
+        "test_qr_import",
+        "test_reliability_v2",
+        "test_result_tools",
+        "test_review_queue_d1",
+        "test_subtitle_download",
+        "test_ui_shell",
+        "test_upstream_parity_abc",
+        "test_x_gallery",
+        "test_xiaohongshu_gallery"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_audio_extract tests.test_clip_download tests.test_cn_share tests.test_cover_download tests.test_danmaku_download tests.test_douyin_gallery tests.test_instagram_gallery tests.test_kuaishou_gallery tests.test_link_input tests.test_link_recovery tests.test_m6_media tests.test_m6_recovery tests.test_mega tests.test_mobile_shares tests.test_pan123 tests.test_parity127_pan_bridge tests.test_qr_import tests.test_reliability_v2 tests.test_result_tools tests.test_review_queue_d1 tests.test_subtitle_download tests.test_ui_shell tests.test_upstream_parity_abc tests.test_x_gallery tests.test_xiaohongshu_gallery",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/architecture/ARCHITECTURE.md:29",
+        "link_downloader/link_input.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/import_links.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/import_links.py"
+      ],
+      "direct_tests": [
+        "test_qr_import",
+        "test_ui_shell"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_qr_import tests.test_ui_shell",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/architecture/ARCHITECTURE.md:29",
+        "link_downloader/import_links.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/link_page.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/link_page.py"
+      ],
+      "direct_tests": [
+        "test_audio_extract",
+        "test_bilibili_collection",
+        "test_bilibili_favorites",
+        "test_bilibili_parts",
+        "test_bilibili_space",
+        "test_clip_download",
+        "test_cn_batch",
+        "test_cn_share",
+        "test_cn_social",
+        "test_cover_download",
+        "test_danmaku_download",
+        "test_douyin_gallery",
+        "test_instagram_gallery",
+        "test_integrated_workflow",
+        "test_kuaishou_gallery",
+        "test_m4_platform_ui",
+        "test_m4_ui",
+        "test_m6_media",
+        "test_m6_recovery",
+        "test_mega",
+        "test_output_pipeline",
+        "test_pan123",
+        "test_pikpak_download",
+        "test_qr_import",
+        "test_result_dialog",
+        "test_review_queue_c3",
+        "test_review_queue_d1",
+        "test_review_queue_d1_boundary",
+        "test_subtitle_download",
+        "test_web_media",
+        "test_x_gallery",
+        "test_xiaohongshu_gallery",
+        "test_youtube_login",
+        "test_youtube_playlist"
+      ],
+      "indirect_tests": [
+        "test_batch_output",
+        "test_cover_clear_ui",
+        "test_joined_picker",
+        "test_media_binding",
+        "test_phase2_core",
+        "test_quality_details",
+        "test_ui_shell",
+        "test_video_details",
+        "test_video_directory_core"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_audio_extract tests.test_bilibili_collection tests.test_bilibili_favorites tests.test_bilibili_parts tests.test_bilibili_space tests.test_clip_download tests.test_cn_batch tests.test_cn_share tests.test_cn_social tests.test_cover_download tests.test_danmaku_download tests.test_douyin_gallery tests.test_instagram_gallery tests.test_integrated_workflow tests.test_kuaishou_gallery tests.test_m4_platform_ui tests.test_m4_ui tests.test_m6_media tests.test_m6_recovery tests.test_mega tests.test_output_pipeline tests.test_pan123 tests.test_pikpak_download tests.test_qr_import tests.test_result_dialog tests.test_review_queue_c3 tests.test_review_queue_d1 tests.test_review_queue_d1_boundary tests.test_subtitle_download tests.test_web_media tests.test_x_gallery tests.test_xiaohongshu_gallery tests.test_youtube_login tests.test_youtube_playlist",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/architecture/ARCHITECTURE.md:3",
+        "link_downloader/link_page.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/page_sniff.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/page_sniff.py"
+      ],
+      "direct_tests": [
+        "test_upstream_parity_d",
+        "test_upstream_parity_e"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_upstream_parity_d tests.test_upstream_parity_e",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "link_downloader/page_sniff.py",
+        "link_downloader/page_sniff.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/bilibili.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/bilibili.py"
+      ],
+      "direct_tests": [
+        "test_bilibili_login",
+        "test_bilibili_parts",
+        "test_danmaku_download",
+        "test_joined_picker",
+        "test_m4",
+        "test_next_ui_integration",
+        "test_reliability_v2"
+      ],
+      "indirect_tests": [
+        "test_account_center",
+        "test_audio_extract",
+        "test_batch_b_details_gallery",
+        "test_batch_b_gallery_preview_and_undo",
+        "test_batch_output",
+        "test_bilibili_collection",
+        "test_bilibili_favorites",
+        "test_bilibili_opus",
+        "test_bilibili_space",
+        "test_business_audit_regressions",
+        "test_clip_download",
+        "test_cn_bili",
+        "test_cn_share",
+        "test_cover_download",
+        "test_douyin_gallery",
+        "test_extension_bridge",
+        "test_history",
+        "test_history_copy_path",
+        "test_history_relocate_ui",
+        "test_identity_part_contract",
+        "test_instagram_gallery",
+        "test_integrated_workflow",
+        "test_kuaishou_gallery",
+        "test_library_v1",
+        "test_link_input",
+        "test_m4_platforms",
+        "test_m5",
+        "test_m5_sources",
+        "test_m6_recovery",
+        "test_next_ui_contracts",
+        "test_next_ui_motion",
+        "test_output_confirmation_parity",
+        "test_output_pipeline",
+        "test_pan123",
+        "test_parity127_attachment_queue",
+        "test_parity127_attachments",
+        "test_parity127_b6_persistence",
+        "test_parity127_b6_round3_followup",
+        "test_parity127_b7_audio",
+        "test_parity127_b7_order_download",
+        "test_parity127_batch_support",
+        "test_parity127_desktop",
+        "test_parity127_desktop_followup",
+        "test_parity127_input",
+        "test_parity127_media_consistency",
+        "test_parser_v2",
+        "test_parser_workbench",
+        "test_phase2_core",
+        "test_phase4_experience",
+        "test_result_tools",
+        "test_review_controller_audio",
+        "test_review_controller_d1",
+        "test_review_media_c6",
+        "test_review_queue_a3",
+        "test_review_queue_c1",
+        "test_review_queue_c2",
+        "test_review_queue_c3",
+        "test_review_queue_d1",
+        "test_review_queue_d1_boundary",
+        "test_review_release",
+        "test_subscriptions",
+        "test_subtitle_download",
+        "test_task_delete_parity",
+        "test_telegram_dialog",
+        "test_toolbox",
+        "test_ui_shell",
+        "test_upstream_parity_abc",
+        "test_upstream_parity_e",
+        "test_upstream_parity_f",
+        "test_upstream_parity_g",
+        "test_upstream_parity_h",
+        "test_web_media",
+        "test_x_gallery",
+        "test_xiaohongshu_gallery",
+        "test_youtube_login",
+        "test_youtube_playlist"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_bilibili_login tests.test_bilibili_parts tests.test_danmaku_download tests.test_joined_picker tests.test_m4 tests.test_next_ui_integration tests.test_reliability_v2",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/KNOWN-ISSUES.md:33",
+        "link_downloader/bilibili.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/bilibili_collection.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/bilibili_collection.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [
+        "test_bilibili_collection"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_bilibili_collection",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen",
+        ".tools/bin/ffmpeg.exe"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "indirect_or_dynamic_reference_only",
+      "evidence": [
+        "docs/KNOWN-ISSUES.md:33",
+        "link_downloader/bilibili_collection.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/bilibili_login.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/bilibili_login.py"
+      ],
+      "direct_tests": [
+        "test_account_center",
+        "test_audio_extract",
+        "test_bilibili_login",
+        "test_bilibili_parts",
+        "test_clip_download",
+        "test_parity127_b7_order_download",
+        "test_review_release",
+        "test_youtube_login"
+      ],
+      "indirect_tests": [
+        "test_cn_bili",
+        "test_cover_download",
+        "test_danmaku_download",
+        "test_m4_dispatch",
+        "test_m5_sources",
+        "test_m6_recovery",
+        "test_phase2_core",
+        "test_review_media_c6",
+        "test_subscriptions",
+        "test_subtitle_download",
+        "test_telegram_dialog"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_account_center tests.test_audio_extract tests.test_bilibili_login tests.test_bilibili_parts tests.test_clip_download tests.test_parity127_b7_order_download tests.test_review_release tests.test_youtube_login",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen",
+        "Windows DPAPI"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_bilibili_login.py:677",
+        "link_downloader/bilibili_login.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/youtube_login.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/youtube_login.py"
+      ],
+      "direct_tests": [
+        "test_parity127_b7_order_download",
+        "test_youtube_login"
+      ],
+      "indirect_tests": [
+        "test_audio_extract",
+        "test_clip_download",
+        "test_cn_bili",
+        "test_cover_download",
+        "test_danmaku_download",
+        "test_m4_dispatch",
+        "test_m5_sources",
+        "test_phase2_core",
+        "test_review_media_c6",
+        "test_subtitle_download"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_parity127_b7_order_download tests.test_youtube_login",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen",
+        "Windows DPAPI"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/KNOWN-ISSUES.md:28",
+        "link_downloader/youtube_login.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/youtube_playlist.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/youtube_playlist.py"
+      ],
+      "direct_tests": [
+        "test_joined_picker"
+      ],
+      "indirect_tests": [
+        "test_youtube_playlist"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_joined_picker",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/KNOWN-ISSUES.md:33",
+        "link_downloader/youtube_playlist.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/douyin_gallery.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/douyin_gallery.py"
+      ],
+      "direct_tests": [
+        "test_douyin_gallery",
+        "test_gallery_limit_message",
+        "test_gallery_pacer",
+        "test_instagram_gallery",
+        "test_kuaishou_gallery",
+        "test_mobile_shares",
+        "test_next_ui_contracts",
+        "test_next_ui_integration",
+        "test_reliability_v2",
+        "test_site_media",
+        "test_upstream_parity_abc",
+        "test_x_gallery"
+      ],
+      "indirect_tests": [
+        "test_cn_batch",
+        "test_domestic_short_links",
+        "test_gallery_bridge"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_douyin_gallery tests.test_gallery_limit_message tests.test_gallery_pacer tests.test_instagram_gallery tests.test_kuaishou_gallery tests.test_mobile_shares tests.test_next_ui_contracts tests.test_next_ui_integration tests.test_reliability_v2 tests.test_site_media tests.test_upstream_parity_abc tests.test_x_gallery",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/KNOWN-ISSUES.md:33",
+        "link_downloader/douyin_gallery.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/kuaishou_gallery.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/kuaishou_gallery.py"
+      ],
+      "direct_tests": [
+        "test_gallery_limit_message",
+        "test_instagram_gallery",
+        "test_kuaishou_gallery",
+        "test_next_ui_contracts",
+        "test_next_ui_integration",
+        "test_site_media",
+        "test_x_gallery"
+      ],
+      "indirect_tests": [
+        "test_cn_batch",
+        "test_domestic_short_links",
+        "test_gallery_bridge"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_gallery_limit_message tests.test_instagram_gallery tests.test_kuaishou_gallery tests.test_next_ui_contracts tests.test_next_ui_integration tests.test_site_media tests.test_x_gallery",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/KNOWN-ISSUES.md:33",
+        "link_downloader/kuaishou_gallery.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/xiaohongshu_gallery.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/xiaohongshu_gallery.py"
+      ],
+      "direct_tests": [
+        "test_gallery_limit_message",
+        "test_next_ui_contracts",
+        "test_next_ui_integration",
+        "test_upstream_parity_abc",
+        "test_xiaohongshu_gallery",
+        "test_xiaohongshu_real_bugs"
+      ],
+      "indirect_tests": [
+        "test_cn_batch",
+        "test_domestic_short_links",
+        "test_gallery_bridge",
+        "test_site_media"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_gallery_limit_message tests.test_next_ui_contracts tests.test_next_ui_integration tests.test_upstream_parity_abc tests.test_xiaohongshu_gallery tests.test_xiaohongshu_real_bugs",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/KNOWN-ISSUES.md:33",
+        "link_downloader/xiaohongshu_gallery.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/x_gallery.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/x_gallery.py"
+      ],
+      "direct_tests": [
+        "test_instagram_gallery",
+        "test_m4",
+        "test_next_ui_contracts",
+        "test_next_ui_integration",
+        "test_parser_workbench",
+        "test_x_gallery"
+      ],
+      "indirect_tests": [
+        "test_gallery_bridge"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_instagram_gallery tests.test_m4 tests.test_next_ui_contracts tests.test_next_ui_integration tests.test_parser_workbench tests.test_x_gallery",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/KNOWN-ISSUES.md:33",
+        "link_downloader/x_gallery.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/instagram_gallery.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/instagram_gallery.py"
+      ],
+      "direct_tests": [
+        "test_instagram_gallery",
+        "test_next_ui_contracts",
+        "test_next_ui_integration"
+      ],
+      "indirect_tests": [
+        "test_gallery_bridge"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_instagram_gallery tests.test_next_ui_contracts tests.test_next_ui_integration",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/KNOWN-ISSUES.md:33",
+        "link_downloader/instagram_gallery.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/web_media.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/web_media.py"
+      ],
+      "direct_tests": [
+        "public_network_fixture",
+        "test_channels_window",
+        "test_clip_download",
+        "test_cn_bili",
+        "test_cn_share",
+        "test_cn_social",
+        "test_cover_download",
+        "test_danmaku_download",
+        "test_domestic_short_links",
+        "test_gallery_limit_message",
+        "test_gallery_pacer",
+        "test_link_recovery",
+        "test_m4_platforms",
+        "test_media_ranges",
+        "test_media_resume",
+        "test_mobile_shares",
+        "test_parity127_b7_order_download",
+        "test_public_network",
+        "test_reliability_v2",
+        "test_review_media_c5",
+        "test_site_media",
+        "test_subtitle_download",
+        "test_upstream_parity_abc",
+        "test_web_media",
+        "test_xiaohongshu_gallery",
+        "test_xiaohongshu_real_bugs"
+      ],
+      "indirect_tests": [
+        "test_bilibili_opus",
+        "test_douyin_gallery",
+        "test_gallery_bridge",
+        "test_instagram_gallery",
+        "test_kuaishou_gallery",
+        "test_output_pipeline",
+        "test_x_gallery"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.public_network_fixture tests.test_channels_window tests.test_clip_download tests.test_cn_bili tests.test_cn_share tests.test_cn_social tests.test_cover_download tests.test_danmaku_download tests.test_domestic_short_links tests.test_gallery_limit_message tests.test_gallery_pacer tests.test_link_recovery tests.test_m4_platforms tests.test_media_ranges tests.test_media_resume tests.test_mobile_shares tests.test_parity127_b7_order_download tests.test_public_network tests.test_reliability_v2 tests.test_review_media_c5 tests.test_site_media tests.test_subtitle_download tests.test_upstream_parity_abc tests.test_web_media tests.test_xiaohongshu_gallery tests.test_xiaohongshu_real_bugs",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "CONTRIBUTING.md:43",
+        "link_downloader/web_media.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/public_network.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/public_network.py"
+      ],
+      "direct_tests": [
+        "test_clip_download",
+        "test_public_network"
+      ],
+      "indirect_tests": [
+        "public_network_fixture"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_clip_download tests.test_public_network",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline（本地回环/地址校验桩）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "CONTRIBUTING.md:43",
+        "tests/test_public_network.py:5",
+        "link_downloader/public_network.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/url_guard.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/url_guard.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [],
+      "recommended_command": "",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "no_automated_test_found",
+      "evidence": [
+        "link_downloader/url_guard.py:14",
+        "link_downloader/url_guard.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/clip_download.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/clip_download.py"
+      ],
+      "direct_tests": [
+        "test_clip_download",
+        "test_output_confirmation_parity",
+        "test_upstream_parity_f"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_clip_download tests.test_output_confirmation_parity tests.test_upstream_parity_f",
+      "dependencies": [
+        ".venv",
+        ".tools/bin/ffmpeg.exe,ffprobe.exe"
+      ],
+      "network_required": "offline（本地回环 HTTP）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_clip_download.py:519",
+        "link_downloader/clip_download.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/cover_download.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/cover_download.py"
+      ],
+      "direct_tests": [
+        "test_cover_download",
+        "test_output_pipeline"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_cover_download tests.test_output_pipeline",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（本地回环 HTTP）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_cover_download.py:384",
+        "link_downloader/cover_download.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/subtitle_download.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/subtitle_download.py"
+      ],
+      "direct_tests": [
+        "test_cn_bili",
+        "test_output_pipeline",
+        "test_upstream_parity_g"
+      ],
+      "indirect_tests": [
+        "test_subtitle_download"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_cn_bili tests.test_output_pipeline tests.test_upstream_parity_g",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_subtitle_download.py",
+        "link_downloader/subtitle_download.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/danmaku_download.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/danmaku_download.py"
+      ],
+      "direct_tests": [
+        "test_output_pipeline"
+      ],
+      "indirect_tests": [
+        "test_danmaku_download"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_output_pipeline",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟响应/回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_danmaku_download.py:496",
+        "link_downloader/danmaku_download.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/native_audio.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/native_audio.py"
+      ],
+      "direct_tests": [
+        "test_m5_sources",
+        "test_parity127_b7_audio"
+      ],
+      "indirect_tests": [
+        "test_audio_extract"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_m5_sources tests.test_parity127_b7_audio",
+      "dependencies": [
+        ".venv",
+        ".tools/bin/ffmpeg.exe,ffprobe.exe"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_audio_extract.py:154",
+        "link_downloader/native_audio.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/media_ranges.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/media_ranges.py"
+      ],
+      "direct_tests": [
+        "test_media_ranges",
+        "test_transfer_recovery_local"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_media_ranges tests.test_transfer_recovery_local",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline（本地回环 HTTP）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_media_ranges.py",
+        "link_downloader/media_ranges.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/dash_resume.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/dash_resume.py"
+      ],
+      "direct_tests": [
+        "test_dash_resume",
+        "test_http_resume",
+        "test_transfer_recovery_local"
+      ],
+      "indirect_tests": [
+        "test_fault_injection"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_dash_resume tests.test_http_resume tests.test_transfer_recovery_local",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline（本地回环 HTTP）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_dash_resume.py:11",
+        "link_downloader/dash_resume.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/http_resume.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/http_resume.py"
+      ],
+      "direct_tests": [
+        "test_http_resume",
+        "test_media_ranges",
+        "test_transfer_recovery_local"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_http_resume tests.test_media_ranges tests.test_transfer_recovery_local",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline（本地回环 HTTP）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_http_resume.py:11",
+        "link_downloader/http_resume.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/output_plan.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/output_plan.py"
+      ],
+      "direct_tests": [
+        "test_m5",
+        "test_output_confirmation_parity",
+        "test_output_pipeline",
+        "test_output_plan",
+        "test_retry_directory"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_m5 tests.test_output_confirmation_parity tests.test_output_pipeline tests.test_output_plan tests.test_retry_directory",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_output_plan.py",
+        "link_downloader/output_plan.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/output_confirmation.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/output_confirmation.py"
+      ],
+      "direct_tests": [
+        "test_output_pipeline"
+      ],
+      "indirect_tests": [
+        "test_output_confirmation_parity"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_output_pipeline",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_output_confirmation_parity.py",
+        "link_downloader/output_confirmation.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/output_verify.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/output_verify.py"
+      ],
+      "direct_tests": [
+        "test_output_pipeline",
+        "test_review_media_c5",
+        "test_worker_phases"
+      ],
+      "indirect_tests": [
+        "test_parity127_b7_order_download"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_output_pipeline tests.test_review_media_c5 tests.test_worker_phases",
+      "dependencies": [
+        ".venv",
+        ".tools/bin/ffprobe.exe"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_output_pipeline.py",
+        "link_downloader/output_verify.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/video_output.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/video_output.py"
+      ],
+      "direct_tests": [
+        "test_bili_merge_audio",
+        "test_m5_bundle",
+        "test_m5_sources",
+        "test_parity127_b7_audio",
+        "test_upstream_parity_d"
+      ],
+      "indirect_tests": [
+        "test_parity127_b7_order_download"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_bili_merge_audio tests.test_m5_bundle tests.test_m5_sources tests.test_parity127_b7_audio tests.test_upstream_parity_d",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_output_pipeline.py",
+        "link_downloader/video_output.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/stage_cleanup.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/stage_cleanup.py"
+      ],
+      "direct_tests": [
+        "test_business_audit_regressions",
+        "test_review_queue_c1",
+        "test_review_queue_c2"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_business_audit_regressions tests.test_review_queue_c1 tests.test_review_queue_c2",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_business_audit_regressions.py:25",
+        "link_downloader/stage_cleanup.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/queue_publish.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/queue_publish.py"
+      ],
+      "direct_tests": [
+        "test_business_audit_regressions",
+        "test_parity127_b6_round3_followup",
+        "test_review_queue_c1",
+        "test_transfer_recovery_local"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_business_audit_regressions tests.test_parity127_b6_round3_followup tests.test_review_queue_c1 tests.test_transfer_recovery_local",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_business_audit_regressions.py:25",
+        "link_downloader/queue_publish.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/queue_privacy.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/queue_privacy.py"
+      ],
+      "direct_tests": [
+        "test_next_ui_integration",
+        "test_review_queue_d1"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_next_ui_integration tests.test_review_queue_d1",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "link_downloader/queue_privacy.py",
+        "link_downloader/queue_privacy.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/torrent_input.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/torrent_input.py"
+      ],
+      "direct_tests": [
+        "test_m6_recovery",
+        "test_parity127_pan_bridge",
+        "test_torrent_queue"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_m6_recovery tests.test_parity127_pan_bridge tests.test_torrent_queue",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_torrent_queue.py:13",
+        "link_downloader/torrent_input.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/torrent_verify.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/torrent_verify.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [],
+      "recommended_command": "",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "no_automated_test_found",
+      "evidence": [
+        "link_downloader/torrent_verify.py:1-94",
+        "link_downloader/torrent_verify.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/pan_dialogs.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/pan_dialogs.py"
+      ],
+      "direct_tests": [
+        "test_pan123"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_pan123",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_pan123.py",
+        "link_downloader/pan_dialogs.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/release_meta.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/release_meta.py"
+      ],
+      "direct_tests": [
+        "test_release_build_fixes",
+        "test_release_readiness",
+        "test_review_release"
+      ],
+      "indirect_tests": [
+        "test_entry_defaults"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_release_build_fixes tests.test_release_readiness tests.test_review_release",
+      "dependencies": [
+        ".venv",
+        ".tools/bin + .tools/downloads (锁定引擎归档)"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/WINDOWS-RELEASE-CHECKLIST.md:8-9",
+        "link_downloader/release_meta.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/update_manifest.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/update_manifest.py"
+      ],
+      "direct_tests": [
+        "test_core_update_prefs",
+        "test_r2_mirror",
+        "test_update_manifest",
+        "test_updater_bridge"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_core_update_prefs tests.test_r2_mirror tests.test_update_manifest tests.test_updater_bridge",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_update_manifest.py:14",
+        "link_downloader/update_manifest.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/update_check.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/update_check.py"
+      ],
+      "direct_tests": [
+        "test_release_readiness"
+      ],
+      "indirect_tests": [
+        "test_entry_defaults"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_release_readiness",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_release_readiness.py:10",
+        "link_downloader/update_check.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/core_update.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/core_update.py"
+      ],
+      "direct_tests": [
+        "test_core_update_prefs",
+        "test_upstream_parity_f"
+      ],
+      "indirect_tests": [
+        "test_upstream_parity_h"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_core_update_prefs tests.test_upstream_parity_f",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline（模拟响应）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_core_update_prefs.py",
+        "link_downloader/core_update.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/diagnostics.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/diagnostics.py"
+      ],
+      "direct_tests": [
+        "test_fault_injection",
+        "test_parity127_pan_task3",
+        "test_release_readiness"
+      ],
+      "indirect_tests": [
+        "test_entry_defaults",
+        "test_parity127_desktop_followup"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_fault_injection tests.test_parity127_pan_task3 tests.test_release_readiness",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/WINDOWS-RELEASE-CHECKLIST.md:10-11",
+        "link_downloader/diagnostics.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/subscriptions.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/subscriptions.py"
+      ],
+      "direct_tests": [
+        "test_fault_injection",
+        "test_subscriptions"
+      ],
+      "indirect_tests": [
+        "test_entry_defaults",
+        "test_extension_bridge",
+        "test_release_readiness"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_fault_injection tests.test_subscriptions",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/WINDOWS-FAULT-INJECTION.md:12",
+        "link_downloader/subscriptions.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/toolbox.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/toolbox.py"
+      ],
+      "direct_tests": [
+        "test_toolbox"
+      ],
+      "indirect_tests": [
+        "test_entry_defaults"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_toolbox",
+      "dependencies": [
+        ".venv",
+        ".tools/bin/ffmpeg.exe,ffprobe.exe"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_toolbox.py",
+        "link_downloader/toolbox.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/extension_bridge.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/extension_bridge.py"
+      ],
+      "direct_tests": [
+        "test_extension_bridge"
+      ],
+      "indirect_tests": [
+        "test_entry_defaults"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_extension_bridge",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "docs/WINDOWS-FAULT-INJECTION.md:13",
+        "link_downloader/extension_bridge.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/tray.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/tray.py"
+      ],
+      "direct_tests": [
+        "test_tray_coalesce"
+      ],
+      "indirect_tests": [
+        "test_batch_naming_ui",
+        "test_default_output_ui",
+        "test_orca_gallery_widget",
+        "test_parity127_desktop",
+        "test_parity127_desktop_followup",
+        "test_ui_shell"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_tray_coalesce",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_tray_coalesce.py",
+        "link_downloader/tray.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/ui/media_card.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/ui/media_card.py"
+      ],
+      "direct_tests": [
+        "test_orca_media_card",
+        "test_orca_media_states",
+        "test_quality_details"
+      ],
+      "indirect_tests": [
+        "test_batch_naming_ui",
+        "test_cover_clear_ui",
+        "test_default_output_ui",
+        "test_history_relocate_ui",
+        "test_media_binding",
+        "test_orca_gallery_scale",
+        "test_orca_gallery_widget",
+        "test_orca_media_list",
+        "test_orca_output_states",
+        "test_orca_output_widget",
+        "test_orca_picker_scale",
+        "test_orca_picker_widget",
+        "test_phase2_core",
+        "test_qt_labels",
+        "test_queue_phase",
+        "test_video_details",
+        "test_video_directory_ui"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_orca_media_card tests.test_orca_media_states tests.test_quality_details",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_orca_media_card.py",
+        "link_downloader/ui/media_card.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/ui/media_card_format.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/ui/media_card_format.py"
+      ],
+      "direct_tests": [
+        "test_batch_naming_ui",
+        "test_cover_clear_ui",
+        "test_default_output_ui",
+        "test_history_relocate_ui",
+        "test_orca_gallery_scale",
+        "test_orca_gallery_widget",
+        "test_orca_media_card",
+        "test_orca_media_list",
+        "test_orca_media_states",
+        "test_orca_output_states",
+        "test_orca_output_widget",
+        "test_orca_picker_scale",
+        "test_orca_picker_widget",
+        "test_qt_labels",
+        "test_quality_details",
+        "test_video_details",
+        "test_video_directory_ui"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_batch_naming_ui tests.test_cover_clear_ui tests.test_default_output_ui tests.test_history_relocate_ui tests.test_orca_gallery_scale tests.test_orca_gallery_widget tests.test_orca_media_card tests.test_orca_media_list tests.test_orca_media_states tests.test_orca_output_states tests.test_orca_output_widget tests.test_orca_picker_scale tests.test_orca_picker_widget tests.test_qt_labels tests.test_quality_details tests.test_video_details tests.test_video_directory_ui",
+      "dependencies": [
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_orca_media_card.py",
+        "link_downloader/ui/media_card_format.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/ui/components.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/ui/components.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [
+        "test_parity127_desktop",
+        "test_parity127_desktop_followup"
+      ],
+      "recommended_command": "",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "indirect_or_dynamic_reference_only",
+      "evidence": [
+        "tests/test_ui_shell.py",
+        "link_downloader/ui/components.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/ui/gemini_workspace.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/ui/gemini_workspace.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [],
+      "recommended_command": "",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "no_automated_test_found",
+      "evidence": [
+        "tests/test_ui_shell.py:626",
+        "link_downloader/ui/gemini_workspace.py:1"
+      ]
+    },
+    {
+      "module": "link_downloader/ui/theme.py",
+      "platform": "windows",
+      "main_files": [
+        "link_downloader/ui/theme.py"
+      ],
+      "direct_tests": [
+        "test_batch_naming_ui",
+        "test_cover_clear_ui",
+        "test_default_output_ui",
+        "test_history_relocate_ui",
+        "test_orca_gallery_scale",
+        "test_orca_gallery_widget",
+        "test_orca_media_card",
+        "test_orca_media_list",
+        "test_orca_media_states",
+        "test_orca_output_states",
+        "test_orca_output_widget",
+        "test_orca_picker_scale",
+        "test_orca_picker_widget",
+        "test_output_pipeline",
+        "test_qt_labels",
+        "test_quality_details",
+        "test_ui_shell",
+        "test_video_details",
+        "test_video_directory_ui"
+      ],
+      "indirect_tests": [
+        "test_entry_defaults",
+        "test_next_ui_integration",
+        "test_next_ui_motion",
+        "test_parity127_b6_persistence",
+        "test_parity127_b6_round3_followup",
+        "test_parity127_desktop",
+        "test_parity127_desktop_followup",
+        "test_parity127_pan_bridge",
+        "test_parity127_pan_wiring",
+        "test_torrent_queue",
+        "test_tray_coalesce"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_batch_naming_ui tests.test_cover_clear_ui tests.test_default_output_ui tests.test_history_relocate_ui tests.test_orca_gallery_scale tests.test_orca_gallery_widget tests.test_orca_media_card tests.test_orca_media_list tests.test_orca_media_states tests.test_orca_output_states tests.test_orca_output_widget tests.test_orca_picker_scale tests.test_orca_picker_widget tests.test_output_pipeline tests.test_qt_labels tests.test_quality_details tests.test_ui_shell tests.test_video_details tests.test_video_directory_ui",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；仓库无分模块耗时记录（仅历史汇总，见 meta.timing_evidence）",
+      "automation_status": "direct_import_tests",
+      "evidence": [
+        "tests/test_orca_media_states.py",
+        "link_downloader/ui/theme.py:1"
+      ]
+    },
+    {
+      "module": "scripts/build_portable.py",
+      "platform": "windows",
+      "main_files": [
+        "scripts/build_portable.py"
+      ],
+      "direct_tests": [
+        "tests.test_entry_defaults",
+        "tests.test_next_ui_contracts",
+        "tests.test_next_ui_integration"
+      ],
+      "indirect_tests": [
+        "tests.test_r2_mirror",
+        "tests.test_release_build_fixes",
+        "tests.test_review_release"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_entry_defaults tests.test_next_ui_contracts tests.test_next_ui_integration",
+      "dependencies": [
+        ".venv",
+        ".tools/python (CPython 3.12.16)",
+        ".tools/bin (FFmpeg/FFprobe/Deno/pan-engine)",
+        ".tools/downloads (已下载归档)"
+      ],
+      "network_required": "offline（首次环境需 setup.ps1 联网下载锁定引擎）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "direct_contract_tests_only（真实打包仅在 release/acceptance 运行）",
+      "evidence": [
+        "scripts/build_portable.py:614-696",
+        "scripts/build_portable.py:894-944",
+        "docs/NEXT.md:4-5"
+      ]
+    },
+    {
+      "module": "scripts/verify_portable.py",
+      "platform": "windows",
+      "main_files": [
+        "scripts/verify_portable.py"
+      ],
+      "direct_tests": [
+        "tests.test_entry_defaults"
+      ],
+      "indirect_tests": [
+        "tests.test_release_build_fixes",
+        "tests.test_review_release"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe scripts\\verify_portable.py --zip build\\release\\LumaDownloader-0.1.0-win64-portable.zip --work build\\release-verify --expect-pan123",
+      "dependencies": [
+        "已构建便携 ZIP",
+        "Windows 宿主",
+        ".venv",
+        "包内运行时与引擎"
+      ],
+      "network_required": "offline（仅本机回环 HTTP 夹具；输出含 BLOCKED 真实 123 账号项）",
+      "estimated_time_seconds": 39.3,
+      "estimated_time_note": "仅引用历史候选 0.1.0 文档记录 39.3s（docs/NEXT.md:5），非本轮实测，不代表当前源码",
+      "automation_status": "release_workflow_runs_on_tag",
+      "evidence": [
+        "docs/NEXT.md:5",
+        "scripts/verify_portable.py:1297-1430",
+        ".github/workflows/release.yml:137"
+      ]
+    },
+    {
+      "module": "scripts/build_inno_setup.py + scripts/build_modern_ui.py + scripts/luma_installer.iss + scripts/LumaInstallerUI.cs",
+      "platform": "windows",
+      "main_files": [
+        "scripts/build_inno_setup.py",
+        "scripts/build_modern_ui.py",
+        "scripts/luma_installer.iss",
+        "scripts/LumaInstallerUI.cs"
+      ],
+      "direct_tests": [
+        "tests.test_inno_setup",
+        "tests.test_installer_ui"
+      ],
+      "indirect_tests": [
+        "tests.test_release_build_fixes",
+        "tests.test_setup_uninstall"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_inno_setup tests.test_installer_ui tests.test_setup_uninstall",
+      "dependencies": [
+        "Inno Setup 6 (ISCC.exe)",
+        ".NET Framework 4.x 编译器",
+        "Windows"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测（CI 含 Inno 静默安装冒烟步骤，日志耗时未在仓库保留）",
+      "automation_status": "contract_tests_plus_ci_stub_smoke；真实产物安装由手动 workflow 验收",
+      "evidence": [
+        ".github/workflows/ci.yml:48-80",
+        ".github/workflows/release.yml:124-142",
+        "tests/test_inno_setup.py:1-25",
+        "tests/test_installer_ui.py:1-20"
+      ]
+    },
+    {
+      "module": "scripts/acceptance_install_check.py",
+      "platform": "windows",
+      "main_files": [
+        "scripts/acceptance_install_check.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [
+        "tests.test_installer_ui（仅静态引用/契约）"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe scripts\\acceptance_install_check.py <Luma-Setup.exe> <portable.zip> <隔离工作目录>",
+      "dependencies": [
+        "Windows runner",
+        "真实 Luma-Setup.exe 与便携 ZIP",
+        "HKCU 卸载注册表（仅隔离测试环境应运行）"
+      ],
+      "network_required": "offline（仅本地安装与启动探针）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测；workflow timeout 45 分钟（.github/workflows/acceptance-install.yml:18）",
+      "automation_status": "manual_workflow_only（workflow_dispatch，版本硬编码 0.1.0）",
+      "evidence": [
+        ".github/workflows/acceptance-install.yml:1-102",
+        "scripts/acceptance_install_check.py:155-353"
+      ]
+    },
+    {
+      "module": "scripts/scan_leaks.py",
+      "platform": "shared",
+      "main_files": [
+        "scripts/scan_leaks.py"
+      ],
+      "direct_tests": [
+        "tests.test_upstream_parity_e"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe scripts\\scan_leaks.py",
+      "dependencies": [
+        "git（或回退目录遍历）",
+        ".venv"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测（纯文本规则扫描，规模小但未计时）",
+      "automation_status": "ci_and_release_gate",
+      "evidence": [
+        ".github/workflows/ci.yml:40-41",
+        ".github/workflows/release.yml:104",
+        "scripts/scan_leaks.py:16-24"
+      ]
+    },
+    {
+      "module": "scripts/workspace_audit.ps1",
+      "platform": "shared",
+      "main_files": [
+        "scripts/workspace_audit.ps1"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [],
+      "recommended_command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\workspace_audit.ps1",
+      "dependencies": [
+        ".venv",
+        "PowerShell"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "ci_runs_inline_equivalent_not_script（规则与脚本存在差异）",
+      "evidence": [
+        "scripts/workspace_audit.ps1:1-40",
+        ".github/workflows/ci.yml:43-46",
+        "CONTRIBUTING.md:27-28"
+      ]
+    },
+    {
+      "module": "scripts/check.py",
+      "platform": "windows",
+      "main_files": [
+        "scripts/check.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe scripts\\check.py",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen",
+        ".tools/bin (ffmpeg.exe, ffprobe.exe, deno.exe, pan-engine.exe)",
+        "Windows DPAPI（可 BLOCKED）"
+      ],
+      "network_required": "offline（本机回环 HTTP）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "setup_ps1_and_release_bootstrap_but_not_ci；DPAPI 不可用时打印 BLOCKED 仍 exit 0",
+      "evidence": [
+        "scripts/check.py:42-58",
+        "scripts/check.py:224-236",
+        "setup.ps1:32",
+        ".github/workflows/release.yml:103"
+      ]
+    },
+    {
+      "module": "scripts/make_update_manifest.py",
+      "platform": "windows",
+      "main_files": [
+        "scripts/make_update_manifest.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [
+        "tests.test_update_manifest"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_update_manifest",
+      "dependencies": [
+        ".venv (pycryptodomex)",
+        "外部签名私钥（仅真实发布时由 Secret 注入）"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "unit_tests_and_release_signing_step",
+      "evidence": [
+        "tests/test_update_manifest.py:1-25",
+        ".github/workflows/release.yml:144-212"
+      ]
+    },
+    {
+      "module": "scripts/publish_r2_mirror.py + scripts/r2_smoke_test.py",
+      "platform": "shared",
+      "main_files": [
+        "scripts/publish_r2_mirror.py",
+        "scripts/r2_smoke_test.py"
+      ],
+      "direct_tests": [
+        "tests.test_r2_mirror",
+        "tests.test_r2_smoke"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe -m unittest tests.test_r2_mirror tests.test_r2_smoke",
+      "dependencies": [
+        ".venv",
+        "pycryptodomex（CI 手动 workflow 单独安装）"
+      ],
+      "network_required": "离线单测使用假传输/假 HTTP；r2-smoke workflow 访问真实 R2（仅手动）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "unit_tests_not_in_ci（仅文档记录执行）；手动 workflow 未在审计中运行",
+      "evidence": [
+        "docs/R2-MIRROR.md:56-66",
+        ".github/workflows/r2-preflight.yml",
+        ".github/workflows/r2-smoke.yml",
+        "tests/test_r2_mirror.py:679-712"
+      ]
+    },
+    {
+      "module": "scripts/fetch_engines.py + engines.lock.json",
+      "platform": "windows",
+      "main_files": [
+        "scripts/fetch_engines.py",
+        "engines.lock.json"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [
+        "tests.test_release_build_fixes",
+        "tests.test_release_readiness"
+      ],
+      "recommended_command": ".venv\\Scripts\\python.exe scripts\\fetch_engines.py",
+      "dependencies": [
+        "GitHub Releases 网络访问（下载锁定归档）",
+        "已锁定 SHA-256"
+      ],
+      "network_required": "real-network-download（首次或缓存缺失时）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "setup_script_no_dedicated_automated_test（校验逻辑由 release_meta 测试部分覆盖）",
+      "evidence": [
+        "scripts/fetch_engines.py:13-64",
+        "engines.lock.json:1-25",
+        "docs/WINDOWS-RELEASE-CHECKLIST.md:9"
+      ]
+    },
+    {
+      "module": "android: ShareParser.java",
+      "platform": "android",
+      "main_files": [
+        "android/src/app/link/mobile/ShareParser.java"
+      ],
+      "direct_tests": [
+        "android/tests/check_parser.py",
+        "android/tests/check_a09.py (core,batch)"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe android/tests/check_parser.py  # 需设置 JAVA_HOME",
+      "dependencies": [
+        "JAVA_HOME JDK bin/javac.exe,java.exe",
+        "tests/fixtures/share-import.json（与 Windows 共享）"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "jvm_offline_checks（非 JUnit、未接入 CI）",
+      "evidence": [
+        "android/tests/check_parser.py:8-37",
+        "android/README.md:64-70",
+        "android/checks.json:11"
+      ]
+    },
+    {
+      "module": "android: RangeFile.java",
+      "platform": "android",
+      "main_files": [
+        "android/src/app/link/mobile/RangeFile.java"
+      ],
+      "direct_tests": [
+        "android/tests/check_range.py",
+        "android/tests/check_a09.py (core)"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe android/tests/check_range.py  # 需设置 JAVA_HOME",
+      "dependencies": [
+        "JAVA_HOME JDK",
+        "本机回环 HTTP 夹具（脚本内置）"
+      ],
+      "network_required": "offline（JVM 本地回环）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "jvm_offline_checks（非 JUnit、未接入 CI）",
+      "evidence": [
+        "android/tests/check_range.py:1-12",
+        "android/checks.json:12-27"
+      ]
+    },
+    {
+      "module": "android: DirectBatch/TransferQueue/TaskIndex/ServiceExit/DocumentCopy.java",
+      "platform": "android",
+      "main_files": [
+        "android/src/app/link/mobile/DirectBatch.java",
+        "android/src/app/link/mobile/TransferQueue.java",
+        "android/src/app/link/mobile/TaskIndex.java",
+        "android/src/app/link/mobile/ServiceExit.java",
+        "android/src/app/link/mobile/DocumentCopy.java"
+      ],
+      "direct_tests": [
+        "android/tests/check_a08.py",
+        "android/tests/check_a09.py (batch,queue,index,exit,document)"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe android/tests/check_a09.py  # 需设置 JAVA_HOME；已包含 check_a08 的 5 组套件",
+      "dependencies": [
+        "JAVA_HOME JDK"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "jvm_offline_checks；check_a08 与 check_a09 重复运行 5 组套件（TEST-007）",
+      "evidence": [
+        "android/tests/check_a08.py:19-30",
+        "android/tests/check_a09.py:14-29",
+        "android/checks.json:28-38"
+      ]
+    },
+    {
+      "module": "android: LinkPlanner/TaskSnapshot/ErrorMapper/Sources.java",
+      "platform": "android",
+      "main_files": [
+        "android/src/app/link/mobile/LinkPlanner.java",
+        "android/src/app/link/mobile/TaskSnapshot.java",
+        "android/src/app/link/mobile/ErrorMapper.java",
+        "android/src/app/link/mobile/Sources.java"
+      ],
+      "direct_tests": [
+        "android/tests/check_a09.py (core, CoreChecks.java)"
+      ],
+      "indirect_tests": [],
+      "recommended_command": ".venv\\Scripts\\python.exe android/tests/check_a09.py  # core 套件，需 JAVA_HOME",
+      "dependencies": [
+        "JAVA_HOME JDK"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "jvm_offline_checks（未接入 CI）",
+      "evidence": [
+        "android/tests/check_a09.py:14-18",
+        "android/checks.json:28-33"
+      ]
+    },
+    {
+      "module": "android: Pan123/PublicMedia/JoinTracks/ResumeLink/PanChecks.java",
+      "platform": "android",
+      "main_files": [
+        "android/src/app/link/mobile/Pan123.java",
+        "android/src/app/link/mobile/PublicMedia.java",
+        "android/src/app/link/mobile/JoinTracks.java",
+        "android/src/app/link/mobile/ResumeLink.java"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [
+        "android/tests/PanChecks.java（模拟连接，需模拟器 app_process）",
+        "android/tests/MediaChecks.java（模拟器 app_process + check_mux.py）"
+      ],
+      "recommended_command": "无单一离线脚本；按 android/README.md:85-101 在 Android 11 模拟器 app_process 运行 PanChecks/MediaChecks；合流比对用 python android/tests/check_mux.py video.mp4 audio.m4a joined.mp4 --ffmpeg <FFmpeg>",
+      "dependencies": [
+        "Android SDK / AVD Android 11 x86_64",
+        "adb",
+        "FFmpeg（check_mux.py）"
+      ],
+      "network_required": "offline（PanChecks 模拟连接；MediaChecks 使用已授权本地 H.264/AAC 样本）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "manual_emulator_evidence_only（记录见 android/checks.json:A10，未覆盖 A11）",
+      "evidence": [
+        "android/README.md:85-101",
+        "android/tests/PanChecks.java",
+        "android/tests/MediaChecks.java",
+        "android/tests/check_mux.py:1-28"
+      ]
+    },
+    {
+      "module": "android: TransferService.java + Kotlin Compose UI (MainActivity/LinkViewModel/GeminiWorkspace/TasksSurface/DialogsAndSheets/PanBrowserSheet/LinkTheme)",
+      "platform": "android",
+      "main_files": [
+        "android/src/app/link/mobile/TransferService.java",
+        "android/compose/app/link/mobile/MainActivity.kt",
+        "android/compose/app/link/mobile/LinkViewModel.kt",
+        "android/compose/app/link/mobile/ui/components/GeminiWorkspace.kt",
+        "android/compose/app/link/mobile/ui/components/TasksSurface.kt",
+        "android/compose/app/link/mobile/ui/components/DialogsAndSheets.kt",
+        "android/compose/app/link/mobile/ui/components/PanBrowserSheet.kt",
+        "android/compose/app/link/mobile/ui/theme/LinkTheme.kt"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [
+        "android/tests/fixture_https.py（人工模拟器夹具：build/serve/list，非自动断言）"
+      ],
+      "recommended_command": "无自动化测试命令；历史 A10 人工模拟器验收见 android/checks.json 与 android/README.md:75，A11 未记录",
+      "dependencies": [
+        "Android SDK (compileSdk 37, Build Tools 36.0.0)",
+        "JDK 21 / Gradle 9.4.1 / AGP 9.1.0",
+        "Android 11 x86_64 模拟器 + adb",
+        "OpenSSL（fixture_https.py）"
+      ],
+      "network_required": "emulator_loopback（10.0.2.2 本地 HTTPS 夹具）",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "manual_emulator_only（无可重复自动断言；checks.json 仍为 A10）",
+      "evidence": [
+        "android/build.gradle.kts:18-19",
+        "android/checks.json:1-89",
+        "android/README.md:74-91",
+        "android/tests/fixture_https.py:1-40"
+      ]
+    },
+    {
+      "module": "tests/WindowsSetupTest.cs (legacy WindowsSetup.cs)",
+      "platform": "windows",
+      "main_files": [
+        "tests/WindowsSetupTest.cs",
+        "scripts/WindowsSetup.cs"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [],
+      "recommended_command": "",
+      "dependencies": [
+        "旧版 C# 安装器 WindowsSetup.cs；正式路径已改为 WPF/Inno"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "no_automated_test_runner_found（未被 CI/README 引用，属遗留）",
+      "evidence": [
+        "tests/WindowsSetupTest.cs:1-40",
+        "README.md:58",
+        "scripts/WindowsSetup.cs"
+      ]
+    },
+    {
+      "module": "tests/test_parity127_batch_support.py (helper)",
+      "platform": "windows",
+      "main_files": [
+        "tests/test_parity127_batch_support.py"
+      ],
+      "direct_tests": [],
+      "indirect_tests": [
+        "被 tests/test_parity127_batch.py 引用（docstring 标注）"
+      ],
+      "recommended_command": "不应单独作为测试模块运行（无 unittest 用例）",
+      "dependencies": [
+        ".venv",
+        "Qt offscreen",
+        "tests/parity127_fixtures 证书需 make_assets.py 生成"
+      ],
+      "network_required": "offline",
+      "estimated_time_seconds": null,
+      "estimated_time_note": "未实测",
+      "automation_status": "helper_named_like_test（命名易被 unittest discovery 误收集为空测试）",
+      "evidence": [
+        "tests/test_parity127_batch_support.py:1-10",
+        "CONTRIBUTING.md:38"
+      ]
+    }
+  ]
+}

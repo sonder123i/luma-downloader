@@ -1,0 +1,38 @@
+{
+  "versionCode": 11,
+  "versionName": "0.11.0-a11",
+  "applicationId": "app.link.mobile",
+  "targetSdk": 35,
+  "scope": "Local source snapshot with cached dependencies and isolated Android user home",
+  "variant": "dev",
+  "apk_bytes": 2812700,
+  "apk_sha256": "dd3703b3abea8f817f44961863827cadaeb9738c8e11acd5571d9559ad8e5eea",
+  "signing": "isolated SDK debug, development only",
+  "passed": [
+    "offlineJvm",
+    "assembleDebug",
+    "assembleDev",
+    "lintDebug",
+    "runtimeInventory",
+    "build.py --offline",
+    "apksigner",
+    "zipalign",
+    "aapt",
+    "runtime_notices.py --check"
+  ],
+  "lint_baseline": 11,
+  "runtime_modules": 106,
+  "expected_rejections": [
+    "missing credentials via build.py",
+    "missing credentials via assembleRelease",
+    "wrong signer SHA-256 on actual dev APK"
+  ],
+  "not_run": [
+    "remote CI",
+    "production signing",
+    "installation",
+    "upgrade",
+    "physical device",
+    "distribution"
+  ]
+}

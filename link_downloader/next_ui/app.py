@@ -106,6 +106,20 @@ def create_production_engine(
     engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
     engine.addImageProvider("stage", provider)
     engine.rootContext().setContextProperty("stage", ctrl)
+    from .comic_bridge import ComicBridge
+    comic_bridge = ComicBridge(data_dir=data_dir if data_dir is not None else getattr(ctrl, "_data_dir", None), settings=getattr(ctrl, "_settings", None))
+    ctrl._comic_bridge = comic_bridge
+    engine.rootContext().setContextProperty("comic", comic_bridge)
+    from link_downloader.downloads.bridge import DownloadBridge
+    files_bridge = DownloadBridge(data_dir=data_dir if data_dir is not None else getattr(ctrl, "_data_dir", None), settings=getattr(ctrl, "_settings", None))
+    ctrl._files_bridge = files_bridge
+    engine.rootContext().setContextProperty("files", files_bridge)
+    if getattr(ctrl, "_extension", None) is not None:
+        files_bridge.attach_inbox(ctrl._extension)
+    # S01–S08 unified resource library / bookshelf / subscriptions / automation bridge.
+    smart_bridge = ctrl.smartBridge
+    engine.rootContext().setContextProperty("smart", smart_bridge)
+    smart_bridge.toast.connect(lambda msg, level="info": ctrl.toast.emit(msg, level))
     desktop = DesktopController(
         ctrl,
         app=QApplication.instance(),

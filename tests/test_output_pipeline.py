@@ -13,7 +13,7 @@ from link_downloader.output_verify import verify
 from link_downloader.video_queue import VideoQueue
 
 APP = QApplication.instance() or QApplication([])
-BIN = Path(__file__).resolve().parents[1] / ".tools/bin"
+BIN = Path(os.environ.get("LUMA_TEST_MEDIA_BIN", Path(__file__).resolve().parents[1] / ".tools/bin"))
 
 
 class Worker(QObject):
@@ -26,7 +26,7 @@ class Worker(QObject):
 
 class Pipeline(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(dir=Path(".tmp").resolve())
+        tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.spec = dict(stem="样片", conflict="skip", required_bytes=None)
@@ -112,8 +112,8 @@ class Pipeline(unittest.TestCase):
             "from link_downloader import web_media, worker; import socket; "
             "web_media.resolve_public_host=lambda host, port: "
             "[(socket.AF_INET, ('127.0.0.1', %d))] if host == 'fixture.public.test' else []; "
-            "worker.main()"
-        ) % server.server_port
+            "from pathlib import Path; worker.ENGINE_DIR=Path(%r); worker.main()"
+        ) % (server.server_port, str(BIN))
         q.worker.process.setArguments(["-c", script])
         loop = QEventLoop()
         timer = QTimer(loop, singleShot=True)
@@ -129,7 +129,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(path.read_bytes(), Path(saved["filePath"]).read_bytes())
 
     def test_four_output_confirmation(self):
-        from test_clip_download import _FakePan, _SignalHistory, _SignalJob, add_ready_entry
+        from tests.test_clip_download import _FakePan, _SignalHistory, _SignalJob, add_ready_entry
         from link_downloader.link_page import LinkPage
         from link_downloader.output_confirmation import Confirmation
         from link_downloader.ui.output_options import OutputChoice
@@ -155,7 +155,7 @@ class Pipeline(unittest.TestCase):
             dialog.resize(900, 560)
             dialog.show()
             APP.processEvents()
-            self.assertTrue(dialog.grab().save(".tmp/c10-confirm.png"))
+            self.assertTrue(dialog.grab().save(str(self.root / "c10-confirm.png")))
         dialog.submit()
         self.assertEqual(len(self.queue.tasks), 4)
         self.assertEqual(list(self.queue.tasks.values())[2]["subtitle_track"]["language"], "zh")

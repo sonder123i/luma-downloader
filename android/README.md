@@ -2,7 +2,15 @@
 
 > **实验性状态说明**：本目录是独立演进的 Android 伴生端，不参与 Windows 桌面安装包构建，当前代码版本为 `versionCode 11 / 0.11.0-a11`（见 `build.gradle.kts`）。下文 A10/A09 等段落保留为各阶段的历史验收记录，其中 A10 的文件哈希与包名对应历史 A10 构建，不代表当前 A11 产物。
 
-Android 10 及以上内测，沿用 A01 开发签名（当前 versionCode 11）。本版基于 **Kotlin + Jetpack Compose + Material 3 Expressive（material3 1.5.0）** 重构移动端界面，复用 A09 纯 Java 下载与队列内核。
+Android 10 及以上内测，优先沿用 A01 开发签名（当前 versionCode 11）。本版基于 **Kotlin + Jetpack Compose + Material 3 Expressive（material3 1.5.0）** 重构移动端界面，复用 A09 纯 Java 下载与队列内核。
+
+## 通用 HTTPS 文件下载（当前源码新增，未打入已发布正式 APK）
+
+- 新增底部「文件」标签（`MainTab.FILES`）与顶部「文件」入口（`GeneralDownloadScreen.kt` / `GeneralDownloadController.kt` / `GeneralDownloadManager.java`）。
+- 复用 `RangeFile`（强 ETag 断点恢复与重定向校验）与 `GeneralStore`/`Publication`（MediaStore `IS_PENDING` 无覆盖发布，目录为 `Download/LumaFiles/`），独立 `SharedPreferences` 命名空间 `linkGeneralPrefs` 与任务目录 `filesDir/general-transfers/`，不污染视频任务索引 `TaskIndex`。
+- 支持 HTTPS 直链单任务确认、批量粘贴去重（保留 query 差异）、暂停/继续/取消与批量操作、任务优先级、单任务与全局动态限速（`TokenBucket`）、仅 Wi-Fi、并发任务预算、应用重启后断点保留与历史恢复，以及可选 SHA-256 完整性校验（校验失败不发布）。
+- **安全边界**：遵循 Android 默认 `usesCleartextTraffic="false"`，仅接受 `https://` 链接（明文 HTTP 提示不支持，不放宽全局明文策略）；不引入 aria2（E01 准入 C，原生引擎满足业务目标且无外部可执行程序维护负担）；功能总开关关闭后旧任务与已下载文件保留。
+- **纯 JVM 测试**：`python -B android/tests/check_general_download.py`（共享契约夹具 `tests/fixtures/contracts/general-download-v1.json` 与 Windows 端共用，另含回环下载取消与断流恢复测试），并已加入 `offlineJvm` 门禁列表。
 
 ## A10 · Material 3 Expressive + Gemini 式交互重构
 1. **视觉与动效体系**（[LinkTheme.kt](compose/app/link/mobile/ui/theme/LinkTheme.kt)）：接入 `MaterialExpressiveTheme` 与 `MotionScheme.expressive()` 弹簧物理动效；Android 12+ 支持壁纸动态取色（Material You），Android 10/11 回退至 Gemini 风格蓝紫浅色与深色（Dark Mode）色调层级，启用 Edge-to-Edge 与等宽数字排版（`tnum`）。
@@ -43,6 +51,7 @@ Android 10 及以上内测，沿用 A01 开发签名（当前 versionCode 11）�
 
 这是已有令牌的内测入口，未接入一键登录、转存或普通分享站内选文件。目录和下载地址接口使用模拟响应验证，未实测真实账号。协议参考 [开放平台接入说明镜像](https://github.com/25class/123Open-Docs) 和 [OpenList 的 123 开放平台实现](https://github.com/OpenListTeam/OpenList/tree/main/drivers/123_open)。
 
+- B 站多分集视频支持「多选分集」按集号（如 2、8、60）或标题筛选勾选，勾选默认全不选；筛选时保留已选分集并明示「其中 N 集被筛选隐藏」，单次最多提交 50 集，取消不入队。未实现之前该能力标 FUTURE，现在见 [增量验收](../docs/plans/android-next/BILI-MULTI-RESULT.md)。
 ## 使用
 - 链接下载在发起连接或重试时如无可用网络，最多等待 2 分钟。期间可暂停，超时后可手动继续。网络恢复可能使用移动数据。系统选择器任务由文件提供方处理网络。
 - 新建下载 → 网盘与设备文件 → 选择文件。支持系统文件选择器中可见的网盘与本机文件。一次最多选 20 个，核对名称和大小后点保存。网盘是否出现取决于对应应用的系统文件集成和登录状态。没有接入的网盘请使用官方页面。
@@ -55,11 +64,18 @@ Android 10 及以上内测，沿用 A01 开发签名（当前 versionCode 11）�
 - 任务卡可暂停和继续。未选择加密保存时，原进程退出后需重新导入原链接。强 ETag、地址、文件长度、已保存内容摘要和范围响应符合条件时才接续。弱校验、链接变化、服务器忽略范围或断点损坏时重新下载。暂停或失败后可以移除未完成任务，确认后清理对应的私有断点和临时文件。
 
 ## 构建
-使用 JDK 21（Gradle 构建）+ JDK 17（离线检查）、Gradle 9.4.1、AGP 9.1.0、Android SDK（compileSdk 37 / targetSdk 35）、Build Tools 36.0.0、Python 3.12。`android/build.py` 不内置任何开发者机器专属路径，调用前须显式设置：
+使用 JDK 21（Gradle 构建）+ JDK 17 或 21（离线检查）、Gradle 9.4.1、AGP 9.1.0、Android SDK（compileSdk 37 / targetSdk 35）、Build Tools 36.0.0、Python 3.12。`android/build.py` 不内置任何开发者机器专属路径，调用前须显式设置：
 
 - `ANDROID_HOME`（或在 `android/local.properties` 中写 `sdk.dir=...`）：Android SDK 路径，需已安装 Build Tools `36.0.0`。
 - `JAVA_HOME`：JDK 21 路径（AGP 9.1 / Gradle 9.4 要求）。
-- Gradle 入口优先级：`android/gradlew.bat` → `GRADLE_HOME` → 本机缓存中精确版本 `gradle-9.4.1-bin` → `PATH` 中的 `gradle`。首次准备 wrapper 可在 `android/` 目录运行 `gradle wrapper --gradle-version 9.4.1`（其 SHA-256 官方值为 `2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6cb`）。
+- 已提供 Gradle 9.4.1 Wrapper，发行包 SHA-256 见 [Wrapper 配置](gradle/wrapper/gradle-wrapper.properties)。依赖已缓存时，在仓库根运行以下命令。尚未填充缓存时需要先准备发行包、SDK 与依赖。Lint 将新增警告作为错误，既有 11 项记录在 [基线](lint-baseline.xml)，禁止为消除新错误直接覆盖基线。
+
+    $env:LUMA_PYTHON = (Resolve-Path .\.venv\Scripts\python.exe).Path
+    .\android\gradlew.bat -p android --offline offlineJvm lintDebug assembleDebug runtimeInventory
+    .\.venv\Scripts\python.exe -B android/tests/check_publication.py
+    .\.venv\Scripts\python.exe -B android/tests/check_recovery.py
+
+[Android 15 独立模拟器验收记录](../docs/plans/engineering-audit/ANDROID-DEVICE-REVIEW.md)包含独立测试包的构建、强停演练与未验证范围。
 
 在仓库根目录运行：
 
@@ -69,7 +85,7 @@ Android 10 及以上内测，沿用 A01 开发签名（当前 versionCode 11）�
     python android/tests/check_a09.py
     python android/build.py
 
-`android/build.py` 调用 Gradle 构建并开启 R8 压缩与资源裁剪，使用 `.tmp/a01/debug.keystore` 签名。当前产物为 `build/a11/Link-A11-android.apk`（每次构建后哈希以实际文件为准）。历史 A10 包（`build/a10/Link-A10-android.apk`）的 2,752,068 字节与哈希记录仅对应 A10 验收。源码包不含密钥、Gradle 本地缓存或测试证书。
+`android/build.py` 调用 Gradle 构建并开启 R8 压缩与资源裁剪，默认 Dev 优先使用 `.tmp/a01/debug.keystore`，缺失时使用 SDK Debug 身份。正式 Release 缺材料即失败。[构建、签名和迁移](RELEASE.md) · [安装、权限与隐私说明](INSTALL-AND-PRIVACY.md) · [A11 本地验收](a11/checks.json) · [运行时依赖清单](RUNTIME-NOTICES.md)。当前产物为 `build/a11/Link-A11-android.apk`（每次构建后哈希以实际文件为准）。历史 A10 包（`build/a10/Link-A10-android.apk`）的 2,752,068 字节与哈希记录仅对应 A10 验收。源码包不含密钥、Gradle 本地缓存或测试证书。
 
 ## 复核
 A10 在 Android 11 x86_64 模拟器（`LinkX`，`-P 5089`）覆盖 A09（`versionCode 9 → 10`），已加密任务与「恢复下载」按钮完整保留。独立测试包（`app.link.mobile.fixture`）验证：Gemini 引导页与深色模式渲染、123 云盘安全 `ModalBottomSheet` 开关、剪贴板粘贴/清空、常驻批量条与默认不勾选、302 跳转与 503 重试成品 SHA-256 一致、HTTP 404/403 明确报错、下载中 `LinearWavyProgressIndicator` 实时渲染与 0.66s 暂停断连、排队项自动接续完成、强停显示「已缓存断点 18.9 MB / 96.0 MB」并从 19,791,872 字节续传完成 96 MiB 样本。记录见 [build/a10/checks.json](../build/a10/checks.json)。复测可运行 `python android/tests/fixture_https.py build --work .tmp/a10/fixture` 与 `serve --work .tmp/a10/fixture`。

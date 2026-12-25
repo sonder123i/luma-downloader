@@ -1,0 +1,189 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "mixed-punctuation",
+      "intent": "中文混排与尾随全角标点、括号不进入链接",
+      "lines": [
+        "分享链接：https://example.org/media/demo.mp4，",
+        "也可以看（https://example.org/media/sample.mp4）。"
+      ],
+      "expected": [
+        {"line": 1, "source": "video", "url": "https://example.org/media/demo.mp4", "has_password": false},
+        {"line": 2, "source": "video", "url": "https://example.org/media/sample.mp4", "has_password": false}
+      ]
+    },
+    {
+      "id": "blank-lines-line-numbers",
+      "intent": "空行与空白行不产生结果但原行号保留",
+      "lines": [
+        "",
+        "https://example.org/media/first.mp4",
+        "",
+        "   ",
+        "https://example.org/media/second.mp4"
+      ],
+      "expected": [
+        {"line": 2, "source": "video", "url": "https://example.org/media/first.mp4", "has_password": false},
+        {"line": 5, "source": "video", "url": "https://example.org/media/second.mp4", "has_password": false}
+      ]
+    },
+    {
+      "id": "duplicate-url-first-wins",
+      "intent": "重复 URL 只保留首次出现",
+      "lines": [
+        "https://example.org/media/repeat.mp4",
+        "https://example.org/media/repeat.mp4",
+        "https://example.org/media/other.mp4"
+      ],
+      "expected": [
+        {"line": 1, "source": "video", "url": "https://example.org/media/repeat.mp4", "has_password": false},
+        {"line": 3, "source": "video", "url": "https://example.org/media/other.mp4", "has_password": false}
+      ]
+    },
+    {
+      "id": "duplicate-netdisk-same-code",
+      "intent": "重复网盘链接汇总相同提取码后保留首次",
+      "lines": [
+        "https://pan.baidu.com/s/FixtureB1?pwd=Tst9",
+        "https://pan.baidu.com/s/FixtureB1?pwd=Tst9"
+      ],
+      "expected": [
+        {"line": 1, "source": "baidu", "url": "https://pan.baidu.com/s/FixtureB1", "has_password": true}
+      ]
+    },
+    {
+      "id": "multiple-urls-same-line",
+      "intent": "同一行多个 URL 按出现顺序输出",
+      "lines": [
+        "https://example.org/media/one.mp4 和 https://example.org/media/two.mp4"
+      ],
+      "expected": [
+        {"line": 1, "source": "video", "url": "https://example.org/media/one.mp4", "has_password": false},
+        {"line": 1, "source": "video", "url": "https://example.org/media/two.mp4", "has_password": false}
+      ]
+    },
+    {
+      "id": "no-url-text",
+      "intent": "非空文本没有 URL 报 no_url",
+      "lines": [
+        "这里只有说明文字，没有链接"
+      ],
+      "expected": [
+        {"line": 1, "code": "no_url"}
+      ]
+    },
+    {
+      "id": "invalid-url-userinfo",
+      "intent": "带用户信息的链接判为 invalid_url",
+      "lines": [
+        "https://user@example.org/media/demo.mp4"
+      ],
+      "expected": [
+        {"line": 1, "code": "invalid_url"}
+      ]
+    },
+    {
+      "id": "invalid-url-port-range",
+      "intent": "越界端口链接判为 invalid_url",
+      "lines": [
+        "https://example.org:70000/media/demo.mp4"
+      ],
+      "expected": [
+        {"line": 1, "code": "invalid_url"}
+      ]
+    },
+    {
+      "id": "public-direct-links",
+      "intent": "公开直链路由到 video 并保持原 URL",
+      "lines": [
+        "直链 https://example.org/files/report.pdf 下载",
+        "https://example.org/media/clip.webm"
+      ],
+      "expected": [
+        {"line": 1, "source": "video", "url": "https://example.org/files/report.pdf", "has_password": false},
+        {"line": 2, "source": "video", "url": "https://example.org/media/clip.webm", "has_password": false}
+      ]
+    },
+    {
+      "id": "netdisk-sources",
+      "intent": "百度、夸克、123、MEGA、PikPak 来源识别与 URL 归一",
+      "lines": [
+        "百度 https://pan.baidu.com/s/FixtureB2",
+        "夸克 https://pan.quark.cn/s/FixtureQ1",
+        "123 https://www.123pan.com/s/FixtureP1",
+        "MEGA https://mega.nz/file/AbCd1234",
+        "PikPak https://mypikpak.com/s/FixtureK1"
+      ],
+      "expected": [
+        {"line": 1, "source": "baidu", "url": "https://pan.baidu.com/s/FixtureB2", "has_password": false},
+        {"line": 2, "source": "quark", "url": "https://pan.quark.cn/s/FixtureQ1", "has_password": false},
+        {"line": 3, "source": "pan123", "url": "https://www.123pan.com/s/FixtureP1", "has_password": false},
+        {"line": 4, "source": "mega", "url": "https://mega.nz/file/AbCd1234", "has_password": false},
+        {"line": 5, "source": "pikpak", "url": "https://mypikpak.com/s/FixtureK1", "has_password": false}
+      ]
+    },
+    {
+      "id": "query-and-inline-marker",
+      "intent": "提取 pwd 后保留其余查询参数并识别同行提取码",
+      "lines": [
+        "https://pan.baidu.com/s/FixtureB3?pwd=Tst3&part=1",
+        "https://pan.quark.cn/s/FixtureQ2 提取码：Qk12"
+      ],
+      "expected": [
+        {"line": 1, "source": "baidu", "url": "https://pan.baidu.com/s/FixtureB3?part=1", "has_password": true},
+        {"line": 2, "source": "quark", "url": "https://pan.quark.cn/s/FixtureQ2", "has_password": true}
+      ]
+    },
+    {
+      "id": "marker-next-line",
+      "intent": "下一行独立提取码归入上一条网盘链接且不产生自身结果",
+      "lines": [
+        "https://pan.quark.cn/s/FixtureQ3",
+        "提取码：Qk34"
+      ],
+      "expected": [
+        {"line": 1, "source": "quark", "url": "https://pan.quark.cn/s/FixtureQ3", "has_password": true}
+      ]
+    },
+    {
+      "id": "marker-separated-from-video",
+      "intent": "提取信息不附着到非网盘链接且自身报 no_url",
+      "lines": [
+        "https://example.org/media/plain.mp4",
+        "提取码：Zz78"
+      ],
+      "expected": [
+        {"line": 1, "source": "video", "url": "https://example.org/media/plain.mp4", "has_password": false},
+        {"line": 2, "code": "no_url"}
+      ]
+    },
+    {
+      "id": "mixed-issue-and-success",
+      "intent": "错误与成功项在同一输入中按原行号与顺序共存",
+      "lines": [
+        "这一段没有链接",
+        "https://pan.baidu.com/s/FixtureB4",
+        "https://user@example.org/media/bad.mp4",
+        "https://example.org/media/good.mp4"
+      ],
+      "expected": [
+        {"line": 1, "code": "no_url"},
+        {"line": 2, "source": "baidu", "url": "https://pan.baidu.com/s/FixtureB4", "has_password": false},
+        {"line": 3, "code": "invalid_url"},
+        {"line": 4, "source": "video", "url": "https://example.org/media/good.mp4", "has_password": false}
+      ]
+    },
+    {
+      "id": "duplicate-conflicting-codes",
+      "intent": "同一网盘链接携带不同 pwd 时报冲突且不输出链接",
+      "lines": [
+        "https://pan.baidu.com/s/FixtureB5?pwd=Tst5",
+        "https://pan.baidu.com/s/FixtureB5?pwd=Tst6"
+      ],
+      "expected": [
+        {"line": 1, "code": "conflicting_password"}
+      ]
+    }
+  ]
+}

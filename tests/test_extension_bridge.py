@@ -245,7 +245,7 @@ class Extension(unittest.TestCase):
     def test_extension_scope(self):
         manifest = json.loads((EXT/"manifest.json").read_text("utf-8"))
         self.assertEqual(manifest["manifest_version"], 3)
-        self.assertEqual(set(manifest["permissions"]), {"activeTab", "nativeMessaging"})
+        self.assertEqual(set(manifest["permissions"]), {"activeTab", "nativeMessaging", "contextMenus"})
         for key in ("host_permissions", "content_scripts", "optional_permissions", "externally_connectable"):
             self.assertNotIn(key, manifest)
         source = "\n".join(p.read_text("utf-8") for p in EXT.iterdir())

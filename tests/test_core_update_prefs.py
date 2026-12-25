@@ -113,7 +113,7 @@ class TestCoreUpdateRemote(unittest.TestCase):
             self.assertTrue(marker.is_file())
 
     def test_desktop_bridge_honors_core_prefs(self):
-        from tests.test_parity127_desktop import DesktopHarness, FakeHotkey, make_run
+        from tests.test_parity127_desktop import DesktopHarness, FakeHotkey, desktop_isolation, make_run
 
         blob, sha = _make_wheel("yt_dlp", "2026.12.25")
         url = "https://files.pythonhosted.org/packages/yt_dlp-2026.12.25-py3-none-any.whl"
@@ -129,31 +129,32 @@ class TestCoreUpdateRemote(unittest.TestCase):
         def fake_json(target_url: str):
             return _payload({}) if "yt-dlp-ejs" in target_url else meta
 
-        run = make_run("core_prefs")
-        h = DesktopHarness(run, tray_available=True, hotkey_supported=True, hotkey_factory=FakeHotkey())
-        self.addCleanup(h.close)
+        with desktop_isolation():
+            run = make_run("core_prefs")
+            h = DesktopHarness(run, tray_available=True, hotkey_supported=True, hotkey_factory=FakeHotkey())
+            self.addCleanup(h.close)
 
-        # Disabled startup check does nothing.
-        h.desktop.setPref("core_check_on_start", False)
-        self.assertFalse(h.desktop.maybeAutoCheckCoreUpdate(fetch_json=fake_json, background=False))
+            # Disabled startup check does nothing.
+            h.desktop.setPref("core_check_on_start", False)
+            self.assertFalse(h.desktop.maybeAutoCheckCoreUpdate(fetch_json=fake_json, background=False))
 
-        # Enabled startup check runs once and respects core_auto_download=True.
-        h.desktop.setPref("core_check_on_start", True)
-        h.desktop.setPref("core_auto_download", True)
-        h.desktop.setPref("core_update_channel", "stable")
-        self.assertTrue(h.desktop.maybeAutoCheckCoreUpdate(fetch_json=fake_json, fetch_bytes=lambda _u: blob, background=False))
-        self.assertIn("2026.12.25", h.desktop.coreUpdateMessage)
-        self.assertTrue((Path(h.ctrl._data_dir) / "core_update.next" / "versions.json").is_file())
-        # Second startup call in same session is deduplicated.
-        self.assertFalse(h.desktop.maybeAutoCheckCoreUpdate(fetch_json=fake_json, background=False))
+            # Enabled startup check runs once and respects core_auto_download=True.
+            h.desktop.setPref("core_check_on_start", True)
+            h.desktop.setPref("core_auto_download", True)
+            h.desktop.setPref("core_update_channel", "stable")
+            self.assertTrue(h.desktop.maybeAutoCheckCoreUpdate(fetch_json=fake_json, fetch_bytes=lambda _u: blob, background=False))
+            self.assertIn("2026.12.25", h.desktop.coreUpdateMessage)
+            self.assertTrue((Path(h.ctrl._data_dir) / "core_update.next" / "versions.json").is_file())
+            # Second startup call in same session is deduplicated.
+            self.assertFalse(h.desktop.maybeAutoCheckCoreUpdate(fetch_json=fake_json, background=False))
 
-        # Reset writes core_update.reset marker rather than rmtree.
-        msg = h.desktop.resetCoreToBuiltin()
-        self.assertIn("重启", msg)
-        self.assertTrue((Path(h.ctrl._data_dir) / "core_update.reset").is_file())
+            # Reset writes core_update.reset marker rather than rmtree.
+            msg = h.desktop.resetCoreToBuiltin()
+            self.assertIn("重启", msg)
+            self.assertTrue((Path(h.ctrl._data_dir) / "core_update.reset").is_file())
 
     def test_desktop_bridge_background_check_finishes(self):
-        from tests.test_parity127_desktop import DesktopHarness, FakeHotkey, make_run, wait_until
+        from tests.test_parity127_desktop import DesktopHarness, FakeHotkey, desktop_isolation, make_run, wait_until
 
         meta = _payload({
             "2026.12.12": [{
@@ -167,16 +168,17 @@ class TestCoreUpdateRemote(unittest.TestCase):
         def fake_json(target_url: str):
             return _payload({}) if "yt-dlp-ejs" in target_url else meta
 
-        run = make_run("core_bg")
-        h = DesktopHarness(run, tray_available=True, hotkey_supported=True, hotkey_factory=FakeHotkey())
-        self.addCleanup(h.close)
-        h.desktop.setPref("core_update_channel", "stable")
-        self.assertTrue(h.desktop.startCoreUpdateCheck(
-            auto_download=False, fetch_json=fake_json, background=True
-        ))
-        self.assertTrue(wait_until(lambda: not h.desktop.coreUpdateBusy, 3.0))
-        self.assertNotIn("正在检查", h.desktop.coreUpdateMessage)
-        self.assertTrue(h.desktop.coreUpdateMessage)
+        with desktop_isolation():
+            run = make_run("core_bg")
+            h = DesktopHarness(run, tray_available=True, hotkey_supported=True, hotkey_factory=FakeHotkey())
+            self.addCleanup(h.close)
+            h.desktop.setPref("core_update_channel", "stable")
+            self.assertTrue(h.desktop.startCoreUpdateCheck(
+                auto_download=False, fetch_json=fake_json, background=True
+            ))
+            self.assertTrue(wait_until(lambda: not h.desktop.coreUpdateBusy, 3.0))
+            self.assertNotIn("正在检查", h.desktop.coreUpdateMessage)
+            self.assertTrue(h.desktop.coreUpdateMessage)
 
     def test_prune_saved_dirs_and_old_installers(self):
         import os

@@ -3,5 +3,10 @@
 # with core.autocrlf=true do not change their SHA-256 digests.
 /pyproject.toml text eol=lf
 /uv.lock text eol=lf
+/android/gradlew text eol=lf
+/android/gradlew.bat text eol=crlf
+/android/gradle/wrapper/gradle-wrapper.jar binary
+/android/gradle/wrapper/gradle-wrapper.properties text eol=lf
+/android/lint-baseline.xml text eol=lf
 /engines.lock.json text eol=lf
 /.python-version text eol=lf

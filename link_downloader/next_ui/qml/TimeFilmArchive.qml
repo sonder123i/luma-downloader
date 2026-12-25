@@ -185,6 +185,7 @@ Item {
                     onClicked: archive.cards = !archive.cards
                 }
                 Action { text: "刷新"; soft: true; onClicked: stage.historyRefresh() }
+                Action { objectName: "openSmartLibraryFromHistory"; text: "统一资源库 →"; soft: true; onClicked: stage.navigate("library") }
                 Action { id: toolLauncher; objectName: "libraryTools"; text: "工具箱"; soft: true; onClicked: tools.visible = true }
             }
         }

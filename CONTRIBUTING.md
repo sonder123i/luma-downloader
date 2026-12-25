@@ -27,11 +27,23 @@
 # 3. 文档相对链接与根目录卫生审计（必须 0 问题）
 powershell -ExecutionPolicy Bypass -File scripts\workspace_audit.ps1
 
-# 4. 核心离线回归（按改动范围补充）
+# 4. Windows CI 分组，使用锁定的项目虚拟环境
+.\.venv\Scripts\python.exe -B scripts\windows_test_inventory.py --check
+.\.venv\Scripts\python.exe -B scripts\gate.py --suite fast
+.\.venv\Scripts\python.exe -B scripts\gate.py --suite fault
+# 首次准备可能联网。已有两个锁定缓存时可省略本行。
+.\.venv\Scripts\python.exe -B scripts\fetch_engines.py --media-cache
+.\.venv\Scripts\python.exe -B scripts\gate.py --suite media
+
+# 5. 核心离线回归（按改动范围补充）
 $env:QT_QPA_PLATFORM = 'offscreen'
 $env:QT_QPA_FONTDIR = 'C:\Windows\Fonts'
 .\.venv\Scripts\python.exe -m unittest tests.test_setup_uninstall tests.test_next_ui_contracts tests.test_next_ui_motion tests.test_next_ui_integration
 ```
+
+fast、fault、media 按模块隔离进程。0 表示实跑通过，1 表示失败，2 表示命令错误，3 表示验收不完整。加 --dry-run 只预览。原 --suite ci 对应四组常规 unittest。fault 会终止自建的离屏 Qt 子进程，fault 和 media 都要允许本机回环。media 校验两个缓存 ZIP 后独立解压 FFmpeg、FFprobe、配套 DLL 和 Deno，保留既有工具。真实网盘引擎仅在另行授权的隔离验收中运行。
+
+增删测试模块或改变分组时，先运行 scripts/windows_test_inventory.py 预览。核对 scripts/gate.py、工作流和门禁单测后加 --write 更新[模块清单](docs/plans/engineering-audit/windows-test-inventory.json)，再运行 --check。清单只统计直接调用，不代表行覆盖率。
 
 注意：
 - `tests.test_tray_coalesce` 会单独创建 `QApplication`，请单独进程运行，不要和 `tests.test_next_ui_motion` 混跑。

@@ -89,6 +89,9 @@ internal fun GeminiWorkspace(
     onInspectBili: (LinkPlanner.Item) -> Unit,
     onCancelBili: (Int) -> Unit,
     onOpenBiliPartPicker: (Int) -> Unit,
+    onOpenBiliMultiPicker: (Int) -> Unit,
+    onConfirmBiliMulti: (Int) -> Unit,
+    onCancelBiliBatch: (Int) -> Unit,
     onOpenBiliQualityPicker: (Int) -> Unit,
     onLoadBiliStream: (Int, app.link.mobile.PublicMedia.Video, app.link.mobile.PublicMedia.Part, Int) -> Unit,
     onCancelBiliStream: (Int) -> Unit,
@@ -164,6 +167,9 @@ internal fun GeminiWorkspace(
                             onInspectBili = onInspectBili,
                             onCancelBili = onCancelBili,
                             onOpenBiliPartPicker = onOpenBiliPartPicker,
+                            onOpenBiliMultiPicker = onOpenBiliMultiPicker,
+                            onConfirmBiliMulti = onConfirmBiliMulti,
+                            onCancelBiliBatch = onCancelBiliBatch,
                             onOpenBiliQualityPicker = onOpenBiliQualityPicker,
                             onLoadBiliStream = onLoadBiliStream,
                             onCancelBiliStream = onCancelBiliStream,
@@ -534,6 +540,9 @@ private fun ParsedResultCard(
     onInspectBili: (LinkPlanner.Item) -> Unit,
     onCancelBili: (Int) -> Unit,
     onOpenBiliPartPicker: (Int) -> Unit,
+    onOpenBiliMultiPicker: (Int) -> Unit,
+    onConfirmBiliMulti: (Int) -> Unit,
+    onCancelBiliBatch: (Int) -> Unit,
     onOpenBiliQualityPicker: (Int) -> Unit,
     onLoadBiliStream: (Int, app.link.mobile.PublicMedia.Video, app.link.mobile.PublicMedia.Part, Int) -> Unit,
     onCancelBiliStream: (Int) -> Unit,
@@ -580,6 +589,9 @@ private fun ParsedResultCard(
                         onInspect = { onInspectBili(item) },
                         onCancelInspect = { onCancelBili(item.line) },
                         onOpenPartPicker = { onOpenBiliPartPicker(item.line) },
+                        onOpenMultiPicker = { onOpenBiliMultiPicker(item.line) },
+                        onConfirmMulti = { onConfirmBiliMulti(item.line) },
+                        onCancelMultiBatch = { onCancelBiliBatch(item.line) },
                         onOpenQualityPicker = { onOpenBiliQualityPicker(item.line) },
                         onRefreshStream = { v, p, q -> onLoadBiliStream(item.line, v, p, q) },
                         onCancelStream = { onCancelBiliStream(item.line) },
@@ -784,6 +796,9 @@ private fun BiliSection(
     onInspect: () -> Unit,
     onCancelInspect: () -> Unit,
     onOpenPartPicker: () -> Unit,
+    onOpenMultiPicker: () -> Unit,
+    onConfirmMulti: () -> Unit,
+    onCancelMultiBatch: () -> Unit,
     onOpenQualityPicker: () -> Unit,
     onRefreshStream: (app.link.mobile.PublicMedia.Video, app.link.mobile.PublicMedia.Part, Int) -> Unit,
     onCancelStream: () -> Unit,
@@ -827,6 +842,40 @@ private fun BiliSection(
                 .defaultMinSize(minHeight = 48.dp),
         ) {
             Text("选择分集  ·  $part", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val allCids = video.parts.map { it.cid }
+        val pickedSummary = BiliMultiSelect.summary(state.checkedPartCids, allCids, allCids)
+        if (state.batchBusy) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LoadingIndicator(modifier = Modifier.size(24.dp))
+                Text("正在核对并加入已选分集…", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onCancelMultiBatch) { Text("取消入队") }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(
+                enabled = !state.batchBusy,
+                onClick = onOpenMultiPicker,
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text(if (pickedSummary.selectedCount > 0) "多选分集 · ${pickedSummary.label()}" else "多选分集")
+            }
+            if (pickedSummary.selectedCount > 0) {
+                Button(
+                    enabled = !state.batchBusy,
+                    onClick = onConfirmMulti,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("下载已选 ${pickedSummary.selectedCount} 集")
+                }
+            }
         }
         val streamState = state.streamState
         when {
