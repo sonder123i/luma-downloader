@@ -179,9 +179,11 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         actual_fp = hashlib.sha256(der).hexdigest().lower()
         self.peer_fingerprint = actual_fp
         if self._expected_fp and is_valid_tls_pin(self._expected_fp):
-            if not verify_peer_fingerprint(self.sock, self._expected_fp):
+            try:
+                verify_peer_fingerprint(self.sock, self._expected_fp)
+            except ssl.SSLError:
                 self.close()
-                raise ssl.SSLError("LocalSend peer TLS fingerprint mismatch")
+                raise
 
 
 class LocalSendClient:

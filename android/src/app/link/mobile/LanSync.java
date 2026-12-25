@@ -198,7 +198,7 @@ public final class LanSync {
             BigInteger tmp = x2; x2 = x3; x3 = tmp;
             tmp = z2; z2 = z3; z3 = tmp;
         }
-        BigInteger res = x2.multiply(z2.modPow(p.subtract(BigInteger.TWO), p)).mod(p);
+        BigInteger res = x2.multiply(z2.modPow(p.subtract(BigInteger.valueOf(2)), p)).mod(p);
         return encodeLittleEndian32(res);
     }
 
@@ -331,7 +331,7 @@ public final class LanSync {
                 for (String pair : q.split("&")) {
                     if (pair.isEmpty()) continue;
                     String k = pair.split("=", 2)[0];
-                    String dk = URLDecoder.decode(k, StandardCharsets.UTF_8).trim().toLowerCase(Locale.ROOT);
+                    String dk = URLDecoder.decode(k, "UTF-8").trim().toLowerCase(Locale.ROOT);
                     if (SECRET_QUERY_KEYS.contains(dk)) return null;
                 }
             }
@@ -467,8 +467,8 @@ public final class LanSync {
             String[] kv = pair.split("=", 2);
             String k, v;
             try {
-                k = URLDecoder.decode(kv[0], StandardCharsets.UTF_8);
-                v = kv.length > 1 ? URLDecoder.decode(kv[1].replace("+", "%20"), StandardCharsets.UTF_8) : "";
+                k = URLDecoder.decode(kv[0], "UTF-8");
+                v = kv.length > 1 ? URLDecoder.decode(kv[1].replace("+", "%20"), "UTF-8") : "";
             } catch (Exception e) {
                 throw new IllegalArgumentException("Invalid pairing URI encoding");
             }
@@ -726,7 +726,7 @@ public final class LanSync {
 
         public HttpResult putChunk(String transferId, String filename, long offset, long totalSize,
                                    String expectedSha256, byte[] chunk) throws Exception {
-            String encName = URLEncoder.encode(sanitizeFilename(filename), StandardCharsets.UTF_8)
+            String encName = URLEncoder.encode(sanitizeFilename(filename), "UTF-8")
                     .replace("+", "%20");
             String meta = transferMetaDigest(String.valueOf(offset), String.valueOf(totalSize), encName, expectedSha256);
             String[][] extra = {
@@ -768,7 +768,7 @@ public final class LanSync {
                 if (total > maxBytes) throw new IllegalStateException("response_too_large");
                 out.write(buf, 0, n);
             }
-            return out.toString(StandardCharsets.UTF_8);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         }
     }
 

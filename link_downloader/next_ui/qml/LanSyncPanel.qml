@@ -319,6 +319,168 @@ Item {
                     }
                 }
             }
+
+            // L07/L08: Nearby Luma devices (UDP multicast + manual /24 HTTP scan fallback)
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    text: "附近微光设备（" + root.lan.discoveredPeers.length + "）"
+                    font.pixelSize: 12
+                    color: root.tokens.textSecondary
+                    Layout.fillWidth: true
+                }
+                ComicButton {
+                    objectName: "lanSyncScanBtn"
+                    text: root.lan.scanning ? "取消扫描" : "扫描网段"
+                    enabled: root.lan.running
+                    onClicked: root.lan.scanning ? root.lan.cancelScan() : root.lan.scanLan()
+                }
+            }
+            Text {
+                visible: root.lan.discoveredPeers.length === 0
+                text: root.lan.running ? "暂未发现附近设备，可点击「扫描网段」主动探测当前内网。" : "开启服务后自动监听局域网组播发现（只发现不自动配对）。"
+                font.pixelSize: 12
+                color: root.tokens.textSecondary
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            Repeater {
+                model: root.lan.discoveredPeers
+                delegate: Rectangle {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 48
+                    radius: 8
+                    color: root.tokens.hoverFill
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        spacing: 8
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                text: modelData.alias + " · " + modelData.ip + ":" + modelData.port
+                                font.pixelSize: 12
+                                color: root.tokens.textPrimary
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                            Text {
+                                text: (modelData.source === "scan" ? "网段扫描" : "组播发现")
+                                    + (modelData.fp ? (" · 指纹 " + modelData.fp.slice(0, 8)) : "")
+                                font.pixelSize: 11
+                                color: root.tokens.textSecondary
+                            }
+                        }
+                    }
+                }
+            }
+
+            // L09: LocalSend v2 compatible discovery (send downloaded files to official LocalSend app)
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    text: "兼容发送 · LocalSend v2（" + root.lan.localSendPeers.length + "）"
+                    font.pixelSize: 12
+                    color: root.tokens.textSecondary
+                    Layout.fillWidth: true
+                }
+                ComicButton {
+                    objectName: "localSendDiscoverBtn"
+                    text: root.lan.localSendBusy ? "处理中…" : "发现 LocalSend"
+                    enabled: !root.lan.localSendBusy
+                    onClicked: root.lan.discoverLocalSend(root.selectedHost)
+                }
+            }
+            Text {
+                visible: root.lan.localSendStatus.length > 0
+                text: root.lan.localSendStatus
+                font.pixelSize: 11
+                color: root.tokens.textSecondary
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            Repeater {
+                model: root.lan.localSendPeers
+                delegate: Rectangle {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 52
+                    radius: 8
+                    color: root.tokens.hoverFill
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        spacing: 8
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                text: modelData.alias + " (" + modelData.ip + ":" + modelData.port + " · " + (modelData.protocol || "https").toUpperCase() + ")"
+                                font.pixelSize: 12
+                                color: root.tokens.textPrimary
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                            Text {
+                                text: modelData.fingerprint ? ("指纹 " + modelData.fingerprint.slice(0, 8)) : "未提供指纹"
+                                font.pixelSize: 11
+                                color: root.tokens.textSecondary
+                            }
+                        }
+                        ComicButton {
+                            text: root.lan.localSendBusy ? "发送中…" : "发送文件"
+                            enabled: !root.lan.localSendBusy
+                            onClicked: root.lan.pickAndSendFileToLocalSend(
+                                modelData.ip,
+                                modelData.port,
+                                modelData.fingerprint || "",
+                                "",
+                                false
+                            )
+                        }
+                    }
+                }
+            }
+            Text {
+                visible: root.lan.localSendPeers.length === 0
+                text: "点击「发现 LocalSend」即可自动找到同一 Wi-Fi 下打开的 LocalSend App，然后点设备右侧「发送文件」一键直传。"
+                font.pixelSize: 11
+                color: root.tokens.textSecondary
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            // Manual IP fallback when multicast is blocked by the router.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                TextField {
+                    id: manualLsIp
+                    placeholderText: "手动输入 LocalSend IP（如 192.168.1.25）"
+                    font.pixelSize: 12
+                    Layout.fillWidth: true
+                }
+                TextField {
+                    id: manualLsPin
+                    placeholderText: "PIN（可选）"
+                    font.pixelSize: 12
+                    Layout.preferredWidth: 100
+                }
+                ComicButton {
+                    text: "选文件发送"
+                    enabled: !root.lan.localSendBusy && manualLsIp.text.trim().length > 0
+                    onClicked: root.lan.pickAndSendFileToLocalSend(
+                        manualLsIp.text.trim(),
+                        53317,
+                        "",
+                        manualLsPin.text.trim(),
+                        false
+                    )
+                }
+            }
         }
     }
 }

@@ -1,6 +1,8 @@
 package app.link.mobile
 
 import android.app.Application
+import android.content.Context
+import android.net.wifi.WifiManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,7 @@ internal data class LanSyncUiState(
     val busy: Boolean = false,
     val paired: Boolean = false,
     val tlsActive: Boolean = false,
+    val discoveredPeers: List<LanSyncDiscovery.DiscoveredPeer> = emptyList(),
 )
 
 /**
@@ -83,6 +86,61 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
                 tlsActive = false,
                 pairCode = "",
                 statusText = "已断开配对。",
+            )
+        }
+    }
+
+    fun discoverNearby() {
+        if (_state.value.busy) return
+        _state.update { it.copy(busy = true, statusText = "正在通过局域网组播发现微光桌面端…") }
+        val appCtx = getApplication<Application>().applicationContext
+        val devIdSnap = deviceId
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                val wifi = appCtx.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                val lock = wifi?.createMulticastLock("luma-lan-discovery")?.apply {
+                    setReferenceCounted(false)
+                }
+                try {
+                    lock?.acquire()
+                    LanSyncDiscovery.discoverOnce(
+                        devIdSnap,
+                        "Luma Android",
+                        1500,
+                        LanSyncDiscovery.DEFAULT_MULTICAST_GROUP,
+                        LanSyncDiscovery.DEFAULT_DISCOVERY_PORT,
+                    )
+                } finally {
+                    if (lock?.isHeld == true) {
+                        runCatching { lock.release() }
+                    }
+                }
+            }
+            _state.update {
+                val first = found.firstOrNull()
+                it.copy(
+                    busy = false,
+                    discoveredPeers = found,
+                    host = if (it.host.isBlank() && first != null) first.ip else it.host,
+                    portText = if (it.portText.isBlank() && first != null) first.port.toString() else it.portText,
+                    tlsPin = if (it.tlsPin.isBlank() && first != null) first.fingerprint else it.tlsPin,
+                    statusText = if (found.isEmpty()) {
+                        "未发现附近微光桌面端，可确认在同一 Wi-Fi 后重试或粘贴配对 URI。"
+                    } else {
+                        "已发现 ${found.size} 台微光桌面端，填入 6 位配对码后即可安全配对。"
+                    },
+                )
+            }
+        }
+    }
+
+    fun selectDiscoveredPeer(peer: LanSyncDiscovery.DiscoveredPeer) {
+        _state.update {
+            it.copy(
+                host = peer.ip,
+                portText = peer.port.toString(),
+                tlsPin = peer.fingerprint,
+                statusText = "已选择 ${peer.alias}（${peer.ip}:${peer.port}），请输入 6 位配对码。",
             )
         }
     }

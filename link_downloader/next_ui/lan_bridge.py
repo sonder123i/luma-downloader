@@ -421,6 +421,28 @@ class LanSyncBridge(QObject):
 
         threading.Thread(target=_worker, name="luma-localsend-send", daemon=True).start()
 
+    @Slot(str, int, str, str, bool)
+    def pickAndSendFileToLocalSend(
+        self,
+        host: str,
+        port: int,
+        expected_fp: str = "",
+        pin: str = "",
+        allow_insecure_http: bool = False,
+    ) -> None:
+        """Open native file dialog (no extra QML import needed) and send directly to LocalSend."""
+        if self._localsend_busy:
+            return
+        from PySide6.QtWidgets import QFileDialog
+        file_path, _ = QFileDialog.getOpenFileName(
+            None,
+            "选择要发送到 LocalSend 的文件",
+            str(self._receive_dir) if self._receive_dir.exists() else "",
+        )
+        if not file_path:
+            return
+        self.sendFileToLocalSend(host, port, file_path, expected_fp, pin, allow_insecure_http)
+
     @Slot()
     def refreshPairingCode(self) -> None:
         if self._server is None:
