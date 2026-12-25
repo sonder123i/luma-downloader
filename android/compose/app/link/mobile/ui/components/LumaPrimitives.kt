@@ -1,12 +1,18 @@
 package app.link.mobile.ui.components
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.core.net.toUri
 import android.provider.Settings
 import android.util.LruCache
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -73,6 +79,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -83,12 +90,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.link.mobile.CoverDecodePlan
 import app.link.mobile.ui.theme.LumaMotion
 import app.link.mobile.ui.theme.LumaSpace
 import app.link.mobile.ui.theme.LumaTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -385,14 +397,76 @@ fun LumaTextField(
 
 /** Shared lightweight in-memory cover image cache (zero third-party image deps). */
 private object LumaCoverMemCache {
-    private val mem = object : LruCache<String, Bitmap>(72) {}
+    private val mem = object : LruCache<String, Bitmap>(CoverDecodePlan.MAX_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            CoverDecodePlan.bitmapByteCost(value.byteCount.toLong())
+    }
     fun get(url: String): Bitmap? = mem.get(url)
     fun put(url: String, bmp: Bitmap) { mem.put(url, bmp) }
 }
 
+private fun loadCoverBitmap(context: Context, url: String, referer: String?): Bitmap? {
+    var conn: HttpURLConnection? = null
+    return try {
+        val input: InputStream? = when {
+            url.startsWith("content://") -> context.contentResolver.openInputStream(url.toUri())
+            url.startsWith("file://") -> {
+                val path = url.toUri().path
+                if (path.isNullOrBlank()) null else FileInputStream(File(path))
+            }
+            url.startsWith("/") -> FileInputStream(File(url))
+            url.startsWith("https://") || url.startsWith("http://") -> {
+                val c = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 10000
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122.0")
+                    if (!referer.isNullOrBlank()) setRequestProperty("Referer", referer)
+                    instanceFollowRedirects = true
+                }
+                conn = c
+                if (c.responseCode != 200) return null
+                c.inputStream
+            }
+            else -> null
+        } ?: return null
+
+        val streamIn = input ?: return null
+        val bytes = streamIn.use { stream ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val n = stream.read(buf)
+                if (n < 0) break
+                if (!CoverDecodePlan.withinSourceCap(total, n, CoverDecodePlan.MAX_SOURCE_BYTES)) return null
+                out.write(buf, 0, n)
+                total += n
+            }
+            out.toByteArray()
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.RGB_565
+            inSampleSize = CoverDecodePlan.inSampleSize(
+                bounds.outWidth, bounds.outHeight, CoverDecodePlan.MAX_EDGE_PX,
+            )
+        }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also {
+            LumaCoverMemCache.put(url, it)
+        }
+    } catch (_: Exception) {
+        null
+    } finally {
+        conn?.disconnect()
+    }
+}
+
 /**
- * Async rounded cover image loader backed by LruCache (RGB_565 for low memory footprint).
- * Shared by Bilibili result cards and Comic discovery/detail screens.
+ * Async cover loader shared by Bilibili cards, comic discovery/detail and LAN resolve cards.
+ * Byte-budget LruCache (16 MiB) + <=600px RGB_565 decode; supports http(s), content://, file://.
+ * Soft placeholder while loading; failed loads show a tap-anywhere retry affordance.
  */
 @Composable
 fun LumaCoverImage(
@@ -403,39 +477,41 @@ fun LumaCoverImage(
     referer: String? = null,
 ) {
     val p = LumaTheme.palette
+    val context = LocalContext.current
     var bitmap by remember(url) { mutableStateOf(url?.let { LumaCoverMemCache.get(it) }) }
+    var failed by remember(url) { mutableStateOf(false) }
+    var reloadTick by remember(url) { mutableStateOf(0) }
 
-    LaunchedEffect(url) {
-        if (url.isNullOrBlank() || bitmap != null) return@LaunchedEffect
-        val loaded = withContext(Dispatchers.IO) {
-            try {
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 10000
-                    setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122.0")
-                    if (!referer.isNullOrBlank()) setRequestProperty("Referer", referer)
-                    instanceFollowRedirects = true
-                }
-                try {
-                    if (conn.responseCode == 200) {
-                        val bytes = conn.inputStream.use { it.readBytes() }
-                        val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also {
-                            LumaCoverMemCache.put(url, it)
-                        }
-                    } else null
-                } finally {
-                    conn.disconnect()
-                }
-            } catch (_: Exception) {
-                null
-            }
+    LaunchedEffect(url, reloadTick) {
+        if (url.isNullOrBlank()) {
+            bitmap = null
+            failed = false
+            return@LaunchedEffect
         }
-        if (loaded != null) bitmap = loaded
+        val cached = LumaCoverMemCache.get(url)
+        if (cached != null) {
+            bitmap = cached
+            failed = false
+            return@LaunchedEffect
+        }
+        failed = false
+        val loaded = withContext(Dispatchers.IO) {
+            loadCoverBitmap(context.applicationContext, url, referer)
+        }
+        if (loaded != null) {
+            bitmap = loaded
+            failed = false
+        } else {
+            failed = true
+        }
     }
 
+    val retryModifier = if (failed) {
+        Modifier.clickable(role = Role.Button, onClickLabel = "封面加载失败，点击重试") { reloadTick++ }
+    } else Modifier
+
     Box(
-        modifier = modifier.background(p.surface),
+        modifier = modifier.background(p.surface).then(retryModifier),
         contentAlignment = Alignment.Center,
     ) {
         val bmp = bitmap
@@ -450,11 +526,41 @@ fun LumaCoverImage(
             Icon(
                 imageVector = placeholderIcon,
                 contentDescription = null,
-                tint = p.textMuted.copy(alpha = 0.45f),
+                tint = if (failed) p.textMuted else p.textMuted.copy(alpha = 0.45f),
                 modifier = Modifier.size(26.dp),
             )
         }
     }
+}
+
+/** Placeholder skeleton block; static when system animator scale is 0 (reduced motion). */
+@Composable
+fun LumaSkeleton(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 12.dp,
+) {
+    val p = LumaTheme.palette
+    val reduced = rememberLumaReducedMotion()
+    val alpha = if (reduced) {
+        0.65f
+    } else {
+        val transition = rememberInfiniteTransition(label = "lumaSkeleton")
+        val anim by transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.85f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "lumaSkeletonAlpha",
+        )
+        anim
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(p.activePill.copy(alpha = alpha)),
+    )
 }
 
 enum class LumaToastTone { Info, Success, Error }

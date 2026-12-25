@@ -30,7 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +62,7 @@ private fun fmtSize(n: Long): String = when {
 
 @Composable
 internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifier: Modifier = Modifier) {
-    val st by controller.state.collectAsState()
+    val st by controller.state.collectAsStateWithLifecycle()
     var urlInput by remember { mutableStateOf("") }
     val p = LumaTheme.palette
     val tabNames = listOf("文件任务", "批量导入", "设置")

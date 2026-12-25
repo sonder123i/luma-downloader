@@ -84,6 +84,9 @@ final class ComicPublishBridge {
             w.chapters.add(new ComicPlan.Chapter(String.format(Locale.ROOT, "c%04d", i + 1),
                     "main", label, i + 1, pages, issues));
         }
+        for (ComicPlan.Chapter ch : w.chapters) {
+            if (!ch.pages.isEmpty()) { w.coverUrl = ch.pages.get(0).filePath; break; }
+        }
         return new ImportedBook(w, ignored[0]);
     }
 

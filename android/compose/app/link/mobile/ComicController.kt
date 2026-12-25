@@ -20,6 +20,7 @@ import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -72,6 +73,9 @@ data class ComicUiState(
     val browseMode: String = "update", // update / category / ranking
     val discoverItems: List<ComicDiscoverItem> = emptyList(),
     val discoverBusy: Boolean = false,
+    val favoritesOpen: Boolean = false,
+    val favoriteItems: List<ComicDiscoverItem> = emptyList(),
+    val favoriteCount: Int = 0,
     val activeSourceId: String = "mangadex",
     val availableSources: List<Pair<String, String>> = listOf("mangadex" to "MangaDex（公开 API）"),
     val workTitle: String = "",
@@ -130,6 +134,9 @@ internal class ComicController(
         ComicUiState(
             enabled = prefs.getBoolean("enabled", true),
             onlineEnabled = prefs.getBoolean("onlineEnabled", true),
+            browseMode = prefs.getString("comicBrowseMode", "update")
+                ?.takeIf { it in setOf("update", "category", "ranking") } ?: "update",
+            favoriteCount = prefs.getStringSet("favoriteWorks", emptySet())?.size ?: 0,
             format = prefs.getString("format", "cbz") ?: "cbz",
             unitMode = prefs.getString("unitMode", "chapter") ?: "chapter",
             direction = prefs.getString("direction", "ltr") ?: "ltr",
@@ -232,6 +239,7 @@ internal class ComicController(
 
     // ---- discover grid (update / category / ranking) ----
     fun loadDiscover(mode: String = _state.value.browseMode) {
+        prefs.edit { putString("comicBrowseMode", mode) }
         if (!_state.value.onlineEnabled) {
             _state.update { it.copy(browseMode = mode, discoverBusy = false) }
             return
@@ -323,12 +331,80 @@ internal class ComicController(
             favs.add(key); true
         }
         prefs.edit { putStringSet("favoriteWorks", favs) }
+        val metaKey = "favMeta_${key}"
+        if (nowFav) {
+            val meta = JSONObject()
+                .put("t", b.title)
+                .put("a", b.author ?: "")
+                .put("c", b.coverUrl ?: "")
+                .put("local", b.sourceId != mdSource.id())
+            prefs.edit { putString(metaKey, meta.toString()) }
+        } else {
+            prefs.edit { remove(metaKey) }
+        }
         _state.update {
             it.copy(
                 isFavorite = nowFav,
+                favoriteCount = favs.size,
                 noticeText = if (nowFav) "已加入漫画收藏。" else "已取消漫画收藏。",
             )
         }
+    }
+
+    fun savedGridPosition(mode: String): IntArray {
+        val idx = prefs.getInt("comicGridIdx_$mode", 0).coerceAtLeast(0)
+        val off = prefs.getInt("comicGridOff_$mode", 0).coerceAtLeast(0)
+        return intArrayOf(idx, off)
+    }
+
+    fun saveGridPosition(mode: String, index: Int, offset: Int) {
+        if (index < 0 || offset < 0) return
+        prefs.edit {
+            putInt("comicGridIdx_$mode", index)
+            putInt("comicGridOff_$mode", offset)
+        }
+    }
+
+    /** Reads cached metadata from SharedPreferences only; never hits the network. */
+    fun openFavorites() {
+        val keys = prefs.getStringSet("favoriteWorks", emptySet())?.toList().orEmpty().sorted()
+        val items = keys.map { key ->
+            val raw = prefs.getString("favMeta_$key", null)
+            val sep = key.indexOf(':')
+            val sid = if (sep > 0) key.substring(0, sep) else "mangadex"
+            val wid = if (sep > 0) key.substring(sep + 1) else key
+            val meta = raw?.let { s -> runCatching { JSONObject(s) }.getOrNull() }
+            val title = meta?.optString("t")?.takeIf { it.isNotBlank() }
+                ?: if (sid == "local") "本地收藏（请从文件夹重新导入）" else "已收藏作品 · ${wid.takeLast(6)}"
+            ComicDiscoverItem(
+                workId = wid,
+                title = title,
+                author = meta?.optString("a").orEmpty(),
+                statusText = if (sid == "local") "local" else "",
+                description = "",
+                coverUrl = meta?.optString("c")?.takeIf { it.isNotBlank() },
+                sourceId = sid,
+            )
+        }
+        _state.update { it.copy(favoritesOpen = true, favoriteItems = items) }
+    }
+
+    fun closeFavorites() {
+        _state.update { it.copy(favoritesOpen = false) }
+    }
+
+    fun openFavoriteItem(item: ComicDiscoverItem) {
+        if (item.sourceId != mdSource.id() || item.statusText == "local") {
+            _state.update {
+                it.copy(
+                    favoritesOpen = false,
+                    noticeText = "本地目录作品请点击右上角文件夹图标重新导入原目录。",
+                )
+            }
+            return
+        }
+        closeFavorites()
+        searchOrOpen(item.workId)
     }
 
     fun downloadSingleChapter(key: String) {
@@ -434,6 +510,7 @@ internal class ComicController(
                 workTags = w.tags.toList(),
                 workSourceLabel = if (isLocal) "本地目录" else "MangaDex（公开 API）",
                 isFavorite = isFav,
+                favoriteCount = favs.size,
                 isLocal = isLocal,
                 chapterTotal = w.chapters.size,
                 groups = w.groups.map { g -> g.groupId to g.title },
