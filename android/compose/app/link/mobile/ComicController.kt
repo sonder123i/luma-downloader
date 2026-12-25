@@ -88,6 +88,12 @@ data class ComicUiState(
     val noticeText: String = "",
     val tasks: List<ComicTaskItem> = emptyList(),
     val library: List<Triple<String, String, String>> = emptyList(),  // uri, name, ts
+    val sourceHealthState: String = SourceHealth.UNKNOWN,
+    val sourceHealthLabel: String = "未检测",
+    val sourceCooldownSec: Int = 0,
+    val sourceRecoveryHint: String = "",
+    val sourceOkCount: Int = 0,
+    val sourceFailCount: Int = 0,
 )
 
 internal class ComicController(
@@ -95,6 +101,7 @@ internal class ComicController(
     private val prefs: android.content.SharedPreferences,
 ) {
     private val mdSource = ComicMangaDex()
+    private val healthTracker = SourceHealth.Tracker()
     private var book: ComicPlan.Work? = null
     private val selected = LinkedHashSet<String>()
     private var undoSnapshot: List<String>? = null
@@ -121,10 +128,36 @@ internal class ComicController(
     private val controllerScope = kotlinx.coroutines.CoroutineScope(Dispatchers.Main.immediate + kotlinx.coroutines.SupervisorJob())
 
     init {
+        healthTracker.setDisabled(mdSource.id(), !_state.value.onlineEnabled)
+        syncHealth()
         controllerScope.launch(Dispatchers.IO) {
             ComicPublishBridge.reconcilePending(context)
             refreshLibrary()
         }
+    }
+
+    private fun syncHealth() {
+        val snap = healthTracker.snapshot(mdSource.id())
+        val remSec = kotlin.math.ceil(snap.cooldownRemainingSec).toInt().coerceAtLeast(0)
+        _state.update {
+            it.copy(
+                sourceHealthState = snap.state,
+                sourceHealthLabel = SourceHealth.labelForState(snap.state),
+                sourceCooldownSec = remSec,
+                sourceRecoveryHint = snap.recoveryHint,
+                sourceOkCount = snap.okCount,
+                sourceFailCount = snap.failCount,
+            )
+        }
+    }
+
+    fun refreshSourceHealth() {
+        syncHealth()
+    }
+
+    fun resetSourceCooldown() {
+        healthTracker.resetCooldown(mdSource.id())
+        syncHealth()
     }
 
     fun dispose() {
@@ -143,7 +176,9 @@ internal class ComicController(
     }
     fun setOnlineEnabled(on: Boolean) {
         prefs.edit { putBoolean("onlineEnabled", on) }
+        healthTracker.setDisabled(mdSource.id(), !on)
         _state.update { it.copy(onlineEnabled = on) }
+        syncHealth()
     }
     fun setPageTab(tab: Int) { _state.update { it.copy(pageTab = tab) } }
     fun setFormat(fmt: String) {
@@ -184,6 +219,13 @@ internal class ComicController(
             _state.update { it.copy(errorText = "在线漫画来源已停用，可在上方开关重新开启。") }
             return
         }
+        val rem = healthTracker.cooldownRemaining(mdSource.id())
+        if (rem > 0.0) {
+            val secs = kotlin.math.ceil(rem).toInt().coerceAtLeast(1)
+            syncHealth()
+            _state.update { it.copy(errorText = "来源冷却中，请等待约 ${secs} 秒后再试。") }
+            return
+        }
         _state.update { it.copy(busy = true, errorText = "", noticeText = "") }
         controllerScope.launch {
             try {
@@ -195,11 +237,17 @@ internal class ComicController(
                         mdSource.getCatalog(list.first().workId, ComicSource.CancelToken())
                     }
                 }
+                healthTracker.recordSuccess(mdSource.id())
+                syncHealth()
                 applyBook(result, isLocal = false, notice = "已加载《${result.title}》目录，共 ${result.chapters.size} 话，请勾选章节。")
             } catch (e: ComicSourceException) {
+                healthTracker.recordFailure(mdSource.id(), e.code, null)
+                syncHealth()
                 _state.update { it.copy(busy = false, errorText = humanError(e.code, e.message)) }
             } catch (e: Exception) {
-                _state.update { it.copy(busy = false, errorText = "网络请求失败：${e.message ?: "请检查网络连接"}") }
+                healthTracker.recordFailure(mdSource.id(), "network_failed", null)
+                syncHealth()
+                _state.update { it.copy(busy = false, errorText = "网络请求失败：请检查网络连接后重试") }
             }
         }
     }
@@ -250,11 +298,20 @@ internal class ComicController(
     fun refreshCatalog() {
         val b = book ?: return
         if (b.sourceId != mdSource.id() || !_state.value.onlineEnabled) return
+        val rem = healthTracker.cooldownRemaining(mdSource.id())
+        if (rem > 0.0) {
+            val secs = kotlin.math.ceil(rem).toInt().coerceAtLeast(1)
+            syncHealth()
+            _state.update { it.copy(errorText = "来源冷却中，请等待约 ${secs} 秒后再试。") }
+            return
+        }
         val oldSelected = selected.toList()
         _state.update { it.copy(busy = true) }
         controllerScope.launch {
             try {
                 val fresh = withContext(Dispatchers.IO) { mdSource.getCatalog(b.workId, ComicSource.CancelToken()) }
+                healthTracker.recordSuccess(mdSource.id())
+                syncHealth()
                 book = fresh
                 val valid = fresh.chapters.map { it.key() }.toSet()
                 selected.retainAll(valid)
@@ -262,7 +319,13 @@ internal class ComicController(
                     groups = fresh.groups.map { g -> g.groupId to g.title }, noticeText = "目录已刷新，有效勾选已保留。") }
                 recomputePlan()
             } catch (e: ComicSourceException) {
+                healthTracker.recordFailure(mdSource.id(), e.code, null)
+                syncHealth()
                 _state.update { it.copy(busy = false, errorText = humanError(e.code, e.message)) }
+            } catch (e: Exception) {
+                healthTracker.recordFailure(mdSource.id(), "network_failed", null)
+                syncHealth()
+                _state.update { it.copy(busy = false, errorText = "刷新目录失败：请检查网络连接后重试") }
             }
         }
     }

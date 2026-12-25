@@ -12,6 +12,22 @@ Item {
 
     property int pageTab: 0
     property string rangeDraft: ""
+    readonly property bool hasCoolingSource: {
+        const list = root.cb.sourceStatuses || [];
+        for (let i = 0; i < list.length; ++i) {
+            if ((list[i].cooldownRemainingSec || 0) > 0) return true;
+        }
+        return false;
+    }
+
+    Timer {
+        id: cooldownRefreshTimer
+        objectName: "sourceCooldownTimer"
+        interval: 1000
+        repeat: true
+        running: root.visible && root.pageTab === 3 && root.hasCoolingSource
+        onTriggered: root.cb.refreshSourceStatuses()
+    }
 
     Rectangle {
         anchors.fill: parent

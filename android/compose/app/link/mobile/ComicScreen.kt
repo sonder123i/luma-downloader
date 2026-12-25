@@ -34,6 +34,13 @@ internal fun ComicScreen(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri -> if (uri != null) controller.importLocalTree(uri) }
 
+    LaunchedEffect(st.sourceCooldownSec > 0) {
+        while (st.sourceCooldownSec > 0) {
+            kotlinx.coroutines.delay(1000L)
+            controller.refreshSourceHealth()
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         // Top mode switcher
         Row(
@@ -56,6 +63,40 @@ internal fun ComicScreen(
             Surface(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                 Text("漫画新任务已关闭。可在上方点击“已关闭”重新开启；旧成品与历史仍保留在下方成品库。",
                     modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = MaterialTheme.shapes.small,
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "来源状态：${st.sourceHealthLabel} · 成功 ${st.sourceOkCount} / 失败 ${st.sourceFailCount}" +
+                            if (st.sourceCooldownSec > 0) " · 冷却 ${st.sourceCooldownSec}s" else "",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (st.sourceCooldownSec > 0) {
+                        TextButton(onClick = { controller.resetSourceCooldown() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                            Text("解除冷却", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                if (st.sourceRecoveryHint.isNotEmpty() && st.sourceHealthState != SourceHealth.HEALTHY && st.sourceHealthState != SourceHealth.UNKNOWN) {
+                    Text(
+                        text = st.sourceRecoveryHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         if (st.errorText.isNotEmpty() || st.noticeText.isNotEmpty()) {

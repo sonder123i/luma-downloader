@@ -103,6 +103,61 @@ class ComicBridgeTests(unittest.TestCase):
         statuses = self.bridge.sourceStatuses
         self.assertTrue(any(s["id"] == "mangadex" and s["enabled"] for s in statuses))
 
+    def test_refresh_catalog_records_health_and_respects_cooldown(self) -> None:
+        from link_downloader.comics.errors import ComicError
+        from link_downloader.comics.model import ComicBook, ComicChapter
+
+        sample = ComicBook(
+            work_id="w1",
+            title="示例",
+            source_id="mangadex",
+            groups=[{"groupId": "g1", "title": "默认"}],
+            chapters=[ComicChapter(chapter_id="c1", group_id="g1", title="第1话")],
+        )
+        self.bridge._book = sample
+        self.bridge._is_local = False
+
+        # 1. Cooldown blocks refresh without calling network
+        calls = {"n": 0}
+        def fake_ok(wid):
+            calls["n"] += 1
+            return sample
+        self.bridge._mangadex.get_catalog = fake_ok
+        self.bridge._registry.health.record_failure("mangadex", "http_429", retry_after=30.0)
+        self.bridge.refreshCatalog()
+        self.wait_not_busy()
+        self.assertEqual(calls["n"], 0)
+        self.assertIn("冷却", self.bridge.errorText)
+
+        # 2. Reset cooldown + failure records fail_count
+        self.bridge.resetSourceCooldown("mangadex")
+        def fake_fail(wid):
+            raise ComicError("network_failed", "网络失败")
+        self.bridge._mangadex.get_catalog = fake_fail
+        self.bridge.refreshCatalog()
+        self.wait_not_busy()
+        snap = self.bridge._registry.health.snapshot("mangadex")
+        self.assertEqual(snap["failCount"], 2)
+        self.assertEqual(snap["lastErrorCode"], "network_failed")
+
+        # 3. Neutral source_disabled does not increment failCount
+        self.bridge.setOnlineEnabled(False)
+        self.bridge.refreshCatalog()
+        self.wait_not_busy()
+        snap = self.bridge._registry.health.snapshot("mangadex")
+        self.assertEqual(snap["failCount"], 2)
+
+        # 4. Re-enable + reset cooldown + success recovers health
+        self.bridge.setOnlineEnabled(True)
+        self.bridge.resetSourceCooldown("mangadex")
+        self.bridge._mangadex.get_catalog = fake_ok
+        self.bridge.refreshCatalog()
+        self.wait_not_busy()
+        self.assertEqual(calls["n"], 1)
+        snap = self.bridge._registry.health.snapshot("mangadex")
+        self.assertEqual(snap["state"], "healthy")
+        self.assertGreaterEqual(snap["okCount"], 1)
+
 
 if __name__ == "__main__":
     import tempfile

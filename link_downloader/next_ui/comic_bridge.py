@@ -371,6 +371,10 @@ class ComicBridge(QObject):
         self._registry.health.reset_cooldown(str(source_id or "").strip())
         self.sourcesChanged.emit()
 
+    @Slot()
+    def refreshSourceStatuses(self) -> None:
+        self.sourcesChanged.emit()
+
     @Slot(str, str)
     def switchSourceSafely(self, new_source_id: str, new_work_id: str) -> None:
         """Manually switch source/work while clearing old book, selection, preview and errors (H03)."""
@@ -744,9 +748,20 @@ class ComicBridge(QObject):
         self._set_busy(True)
 
         def work() -> None:
+            t0 = time.monotonic()
+            sid = "mangadex"
             try:
-                src = self._registry.get("mangadex")
+                cooling, rem = self._registry.health.is_cooling_down(sid)
+                if cooling:
+                    self._post_to_ui(lambda rem=rem: (
+                        self._set_error(f"来源冷却中，请等待约 {max(1, int(rem))} 秒后再试。"),
+                        self.sourcesChanged.emit(),
+                        self._set_busy(False),
+                    ))
+                    return
+                src = self._registry.get(sid)
                 fresh = src.get_catalog(wid)
+                self._registry.health.record_success(sid, latency_ms=(time.monotonic() - t0) * 1000.0)
                 def apply():
                     self._book = fresh
                     self._sel.set_catalog(self._chapter_dicts())
@@ -754,13 +769,28 @@ class ComicBridge(QObject):
                     keys = self._history.downloaded_chapter_keys(src.source_id, fresh.work_id)
                     self._sel.set_downloaded_keys({(k.split("/", 1)[0], k.split("/", 1)[1]) for k in keys})
                     self._refresh_chapter_rows()
+                    self.sourcesChanged.emit()
                     self.workChanged.emit()
                     self.groupsChanged.emit()
                     self._set_busy(False)
                     self._set_notice("目录已刷新，有效勾选按章节 ID 保留。")
                 self._post_to_ui(apply)
             except ComicError as exc:
-                self._post_to_ui(lambda exc=exc: (self._set_error(exc.message), self._set_busy(False)))
+                self._registry.health.record_failure(sid, exc.code, http_status=exc.http_status,
+                                                     latency_ms=(time.monotonic() - t0) * 1000.0)
+                self._post_to_ui(lambda exc=exc: (
+                    self.sourcesChanged.emit(),
+                    self._set_error(exc.message),
+                    self._set_busy(False),
+                ))
+            except Exception as exc:
+                self._registry.health.record_failure(sid, "source_unavailable",
+                                                     latency_ms=(time.monotonic() - t0) * 1000.0)
+                self._post_to_ui(lambda exc=exc: (
+                    self.sourcesChanged.emit(),
+                    self._set_error(f"刷新失败：{type(exc).__name__}"),
+                    self._set_busy(False),
+                ))
 
         threading.Thread(target=work, daemon=True, name="comic-catalog-refresh").start()
 

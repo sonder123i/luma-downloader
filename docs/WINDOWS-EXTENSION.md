@@ -54,3 +54,25 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/workspace_audit.ps1
 - **地址拦截加强**：`publicFileUrl` 补齐 `169.254.*`（链路本地/元数据）、`100.64.0.0/10`（CGNAT）及 IPv4-mapped IPv6（如 `[::ffff:127.0.0.1]`）拦截，IPv6 回环改为精确 `[::1]` 匹配。
 - **弹窗体验与反馈**：右键发送通过扩展图标角标与标题反馈（`OK`/`!`/`×`），打开弹窗时清空；仅当粘贴内容全部为非作品页公网文件直链时自动切到「文件下载链接」页签（混合输入不会静默改变意图）。
 - **验证状态**：Node VM 单测（`test_extension_files_js`）与 Python 桥接单测（`test_extension_bridge`）离线通过；真实浏览器隔离 profile 加载仍待授权验收。
+
+## 用户级 Native Messaging Host 注册与卸载（干跑默认 · 2026-12-25）
+
+新增 `link_downloader/extension_host_setup.py`，提供可部署包装脚本（`luma-native-host.cmd`）、清单生成（`com.luma.downloader.json`）及用户级 `HKCU` 注册/卸载工具：
+
+- **默认干跑预览**：不传 `--apply` 时只输出计划 JSON，不创建文件、不写注册表。
+- **仅用户级 `HKCU`**：仅支持 `HKCU\Software\{Google\Chrome,Microsoft\Edge}\NativeMessagingHosts\com.luma.downloader`，绝不触碰 `HKLM` 或浏览器配置。
+- **参数固定与防注入**：生成 `luma-native-host.cmd` 仅转交浏览器首个 `ORIGIN` 参数（`"%~1"`）并固定 `--data-dir` 与 `--extension-id`（拒绝符号链接/重解析点、相对路径、cmd 元字符、非法 ID 与不匹配 `ORIGIN`）。
+- **冲突保护与幂等**：若已有清单或注册表值不一致，拒绝覆盖/卸载；卸载仅删除完全匹配的项。
+
+```powershell
+# 1. 干跑预览（默认，不落盘、不写注册表）
+.\.venv\Scripts\python.exe -B -m link_downloader.extension_host_setup register `
+  --host-dir "C:\path\to\luma-host" --data-dir "C:\path\to\luma-data" --extension-id "<32位小写a-p>"
+
+# 2. 经用户确认后显式执行注册 / 卸载
+.\.venv\Scripts\python.exe -B -m link_downloader.extension_host_setup register ... --apply
+.\.venv\Scripts\python.exe -B -m link_downloader.extension_host_setup uninstall `
+  --host-dir "C:\path\to\luma-host" --extension-id "<32位小写a-p>" --apply
+```
+
+验证：`tests/test_extension_host_setup.py` 使用隔离临时目录与 `InMemoryRegistry` 离线通过（未触碰真实 `HKCU` 或个人浏览器配置）。
