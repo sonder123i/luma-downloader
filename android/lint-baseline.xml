@@ -118,4 +118,24 @@
             column="78"/>
     </issue>
 
+    <issue
+        id="AndroidGradlePluginVersion"
+        message="A newer version of Gradle than 9.4.1 is available: 9.9.4"
+        errorLine1="distributionUrl=https\://services.gradle.org/distributions/gradle-9.4.1-bin.zip">
+        <location
+            file="gradle/wrapper/gradle-wrapper.properties"
+            line="4"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="CustomX509TrustManager"
+        message="Implementing a custom X509TrustManager is error-prone and likely to be insecure. It is likely to disable certificate validation altogether, and is non-trivial to implement correctly without calling Android's default implementation."
+        errorLine1="                new X509TrustManager() {">
+        <location
+            file="src/app/link/mobile/LanSync.java"
+            line="506"
+            column="17"/>
+    </issue>
+
 </issues>

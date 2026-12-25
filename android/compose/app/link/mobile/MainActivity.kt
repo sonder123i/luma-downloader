@@ -80,8 +80,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -655,7 +656,8 @@ private fun LumaFloatingBottomDock(
     onSelect: (MainTab) -> Unit,
 ) {
     val p = LumaTheme.palette
-    val compact = LocalConfiguration.current.screenHeightDp < 520
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    val compact = with(LocalDensity.current) { windowHeightPx.toDp() } < 520.dp
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -728,8 +730,8 @@ private fun LumaDockItem(
     selected: Boolean,
     badgeCount: Int,
     onClick: () -> Unit,
-    itemHeight: Dp = 50.dp,
     modifier: Modifier = Modifier,
+    itemHeight: Dp = 50.dp,
 ) {
     val p = LumaTheme.palette
     val haptic = LocalHapticFeedback.current

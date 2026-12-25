@@ -81,6 +81,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.link.mobile.ui.theme.LumaMotion
 import app.link.mobile.ui.theme.LumaSpace
@@ -272,7 +273,7 @@ fun LumaSegmentedControl(
             )
             Box(
                 modifier = Modifier
-                    .offset(x = thumbOffset)
+                    .offset { IntOffset(x = thumbOffset.roundToPx(), y = 0) }
                     .width(itemWidth)
                     .fillMaxHeight()
                     .clip(CircleShape)

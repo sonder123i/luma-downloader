@@ -386,12 +386,12 @@ private fun WorkspaceHeroEmpty(
     summaryText: String,
     docLoading: Boolean,
     docError: String?,
+    modifier: Modifier = Modifier,
     compactHeight: Boolean = false,
     onPasteAndIdentify: () -> Unit,
     onOpenPanSheet: () -> Unit,
     onPickDocuments: () -> Unit,
     onCancelDocuments: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val p = LumaTheme.palette
     val fontScale = LocalDensity.current.fontScale

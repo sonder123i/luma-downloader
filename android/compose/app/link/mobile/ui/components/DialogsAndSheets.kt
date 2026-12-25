@@ -498,9 +498,9 @@ private fun LumaAlertDialog(
 private fun LumaDialogAction(
     text: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     emphasized: Boolean = false,
     destructive: Boolean = false,
-    modifier: Modifier = Modifier,
 ) {
     val p = LumaTheme.palette
     TextButton(
