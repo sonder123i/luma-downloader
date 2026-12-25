@@ -476,6 +476,29 @@ public final class TransferService extends Service {
         },hook);
     }
 
+    /** Tries the primary CDN node then trusted backup nodes on node-specific HTTP/IO failures. */
+    private void fetchWithCandidates(String id,String name,String primaryUrl,String[] backups,
+                                     String ref,String label,File file,ActiveHandle handle)throws IOException {
+        List<String> urls=MediaFailover.candidates(primaryUrl,backups,MediaFailover.DEFAULT_MAX_CANDIDATES);
+        if(urls.isEmpty())throw new RangeFile.Invalid();
+        IOException last=null;
+        for(int i=0;i<urls.size();i++) {
+            check(id,handle);
+            try {
+                fetch(id,name,urls.get(i),ref,label,file,handle);
+                return;
+            } catch(InterruptedIOException stop) {
+                throw stop;
+            } catch(IOException e) {
+                if(!MediaFailover.retryableNodeError(e))throw e;
+                last=e;
+                check(id,handle);
+                if(i+1<urls.size())status(id,name,label+" · 候选源切换中…",-2);
+            }
+        }
+        throw last!=null?last:new IOException("No candidate source");
+    }
+
     void transfer(Intent request,String id,String name,ActiveHandle handle)throws IOException {
         check(id,handle);
         File folder=new File(getFilesDir(),"transfers/"+id);
@@ -484,7 +507,8 @@ public final class TransferService extends Service {
         String ref=request.getStringExtra("ref"),second=request.getStringExtra("audio");
         Uri doc=request.getParcelableExtra("doc");
         if(doc==null) {
-            fetch(id,name,request.getStringExtra("url"),ref,second==null?"下载中":"下载视频",primary,handle);
+            fetchWithCandidates(id,name,request.getStringExtra("url"),request.getStringArrayExtra("urlBackups"),
+                ref,second==null?"下载中":"下载视频",primary,handle);
         }
         long expected=request.getLongExtra("expected",-1);
         if(expected>=0 && primary.length()!=expected) {
@@ -493,7 +517,7 @@ public final class TransferService extends Service {
             throw new RangeFile.Invalid();
         }
         if(second!=null) {
-            fetch(id,name,second,ref,"下载音轨",audio,handle);
+            fetchWithCandidates(id,name,second,request.getStringArrayExtra("audioBackups"),ref,"下载音轨",audio,handle);
             check(id,handle);
             ensureSpace(folder,primary.length()+audio.length(),16L*1024*1024);
             status(id,name,"正在合并音画",-2);

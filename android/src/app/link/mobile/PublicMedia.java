@@ -129,6 +129,8 @@ final class PublicMedia {
         final String url;
         String audio;
         final long size;
+        final List<String> videoAlternates = new ArrayList<>();
+        final List<String> audioAlternates = new ArrayList<>();
         Stream(JSONObject data)throws Exception {this(data,0);}
         Stream(JSONObject data,int requested)throws Exception {
             int reported=data.getInt("quality");
@@ -140,6 +142,8 @@ final class PublicMedia {
             if(!choices.containsKey(reported))choices.put(reported,"画质 "+reported);
             JSONObject dash=data.optJSONObject("dash");
             if(dash!=null) {
+                Map<Integer,List<String>> avcLists=new LinkedHashMap<>();
+                Map<Integer,List<String>> hevcLists=new LinkedHashMap<>();
                 Map<Integer,String> avcVideos=new LinkedHashMap<>();
                 Map<Integer,String> hevcVideos=new LinkedHashMap<>();
                 JSONArray tracks=dash.getJSONArray("video");
@@ -148,12 +152,14 @@ final class PublicMedia {
                     String codecs=t.optString("codecs");
                     int id=t.optInt("id");
                     if(id<=0)continue;
-                    String address=trackUrl(t);
-                    if(address==null)continue;
+                    List<String> cands=trackCandidates(t);
+                    if(cands.isEmpty())continue;
                     if(codecs.startsWith("avc1")) {
-                        avcVideos.putIfAbsent(id,address);
+                        avcLists.putIfAbsent(id,cands);
+                        avcVideos.putIfAbsent(id,cands.get(0));
                     } else if(codecs.startsWith("hev1") || codecs.startsWith("hvc1")) {
-                        hevcVideos.putIfAbsent(id,address);
+                        hevcLists.putIfAbsent(id,cands);
+                        hevcVideos.putIfAbsent(id,cands.get(0));
                     }
                 }
                 // Prefer H.264/AVC for widest compatibility; fall back to H.265/HEVC when AVC is absent
@@ -164,15 +170,24 @@ final class PublicMedia {
                 if(videos.isEmpty())throw new Problem("当前没有兼容的 H.264 / H.265 视频轨道。");
                 quality=videos.containsKey(requested)?requested:videos.containsKey(reported)?reported:Collections.max(videos.keySet());
                 url=videos.get(quality);
+                Map<Integer,List<String>> selectedLists=!avcLists.isEmpty()?avcLists:hevcLists;
+                List<String> vc=selectedLists.get(quality);
+                if(vc!=null)for(String u:vc)if(!u.equals(url))videoAlternates.add(u);
                 size=-1;
                 JSONArray sound=dash.optJSONArray("audio");
                 long best=-1;
+                JSONObject bestAudio=null;
                 for(int i=0;sound!=null && i<sound.length();i++) {
                     JSONObject t=sound.getJSONObject(i);
                     long bitrate=t.optLong("bandwidth",0);
                     if(t.optString("codecs").startsWith("mp4a") && bitrate>best && trackUrl(t)!=null) {
-                        audio=trackUrl(t); best=bitrate;
+                        bestAudio=t; best=bitrate;
                     }
+                }
+                if(bestAudio!=null) {
+                    List<String> ac=trackCandidates(bestAudio);
+                    if(!ac.isEmpty())audio=ac.get(0);
+                    for(String u:ac)if(!u.equals(audio))audioAlternates.add(u);
                 }
                 if(url==null || audio==null)throw new Problem("此画质缺少兼容的 H.264/H.265 视频或 AAC 音轨。");
                 return;
@@ -188,25 +203,28 @@ final class PublicMedia {
                 throw new Problem("媒体地址不是支持的 HTTPS 视频源。");
         }
         private String trackUrl(JSONObject track) {
+            List<String> c=trackCandidates(track);
+            return c.isEmpty()?null:c.get(0);
+        }
+        private List<String> trackCandidates(JSONObject track) {
+            LinkedHashSet<String> out=new LinkedHashSet<>();
             for(String key:new String[]{"baseUrl","base_url"}) {
                 String raw=track.optString(key);
-                if(raw!=null && !raw.isEmpty()) {
-                    try {if(Sources.trustedBiliCdn(URI.create(raw)))return raw;}
-                    catch(IllegalArgumentException ignored){}
-                }
+                if(raw==null || raw.isEmpty())continue;
+                try {if(Sources.trustedBiliCdn(URI.create(raw)))out.add(raw);}
+                catch(IllegalArgumentException ignored){}
             }
             for(String key:new String[]{"backupUrl","backup_url"}) {
                 JSONArray arr=track.optJSONArray(key);
                 if(arr==null)continue;
                 for(int i=0;i<arr.length();i++) {
                     String raw=arr.optString(i);
-                    if(raw!=null && !raw.isEmpty()) {
-                        try {if(Sources.trustedBiliCdn(URI.create(raw)))return raw;}
-                        catch(IllegalArgumentException ignored){}
-                    }
+                    if(raw==null || raw.isEmpty())continue;
+                    try {if(Sources.trustedBiliCdn(URI.create(raw)))out.add(raw);}
+                    catch(IllegalArgumentException ignored){}
                 }
             }
-            return null;
+            return new ArrayList<>(out);
         }
     }
     static Stream combine(Stream single,Stream dash,int requested) {

@@ -2,6 +2,7 @@ package app.link.mobile;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -221,6 +222,7 @@ final class BiliMultiSelect {
         final int quality;
         final boolean separateAudio;
         final long cid;
+        final List<String> videoAlternates, audioAlternates;
 
         Resolved(String url, String audio, String name, int quality, boolean separateAudio) {
             this(url, audio, name, quality, separateAudio, 0L, null, null);
@@ -228,9 +230,18 @@ final class BiliMultiSelect {
 
         Resolved(String url, String audio, String name, int quality, boolean separateAudio,
                  long cid, String ref, String identity) {
+            this(url, audio, name, quality, separateAudio, cid, ref, identity,
+                    Collections.<String>emptyList(), Collections.<String>emptyList());
+        }
+
+        Resolved(String url, String audio, String name, int quality, boolean separateAudio,
+                 long cid, String ref, String identity,
+                 List<String> videoAlternates, List<String> audioAlternates) {
             this.url = url; this.audio = audio; this.name = name;
             this.quality = quality; this.separateAudio = separateAudio;
             this.cid = cid; this.ref = ref; this.identity = identity;
+            this.videoAlternates = videoAlternates == null ? Collections.<String>emptyList() : new ArrayList<>(videoAlternates);
+            this.audioAlternates = audioAlternates == null ? Collections.<String>emptyList() : new ArrayList<>(audioAlternates);
         }
 
         boolean valid() {

@@ -51,6 +51,22 @@ public final class GeneralTransferLiveChecks {
         GeneralFileTransfer.Outcome rh = GeneralFileTransfer.run(base + "/files/pause.bin", hp, -1, "0000000000000000000000000000000000000000000000000000000000000000", rc, c4);
         check(rh.status.equals("failed") && "checksum_mismatch".equals(rh.code), "checksum mismatch must block publish");
 
-        System.out.println("GeneralTransferLiveChecks PASS pause_resume_size=" + pauseSize + " conns=" + c2.connsOpened.get());
+        // 4. Pause when sidecar checkpoint path is unwritable (blocked by non-empty directory):
+        // must return failed/checkpoint_failed, never claim breakpoint preserved.
+        File badPart = new File(dir, "badcp.part");
+        File blockedMeta = new File(badPart.getPath() + ".gen-meta");
+        blockedMeta.mkdirs();
+        File blocker = new File(blockedMeta, "blocker");
+        java.nio.file.Files.write(blocker.toPath(), new byte[]{1});
+        final Ctx c5 = new Ctx();
+        Thread p5 = new Thread(() -> { try { Thread.sleep(250); } catch (InterruptedException ignored) {} c5.paused = true; });
+        p5.setDaemon(true);
+        p5.start();
+        GeneralFileTransfer.Outcome rBad = GeneralFileTransfer.run(base + "/files/pause.bin", badPart, -1, "", rc, c5);
+        check("failed".equals(rBad.status) && "checkpoint_failed".equals(rBad.code),
+                "unwritable checkpoint on pause must fail checkpoint_failed, got " + rBad.status + "/" + rBad.code);
+        check(!rBad.message.contains("断点已保留"), "must never claim breakpoint preserved when meta write failed");
+
+        System.out.println("GeneralTransferLiveChecks PASS pause_resume_size=" + pauseSize + " conns=" + c2.connsOpened.get() + " checkpoint_fail_blocked");
     }
 }

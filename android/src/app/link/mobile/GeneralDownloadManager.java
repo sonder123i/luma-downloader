@@ -120,7 +120,17 @@ public final class GeneralDownloadManager {
         }
     }
 
+    private volatile String lastPersistenceError = "";
+    public String lastPersistenceError() { return lastPersistenceError; }
+
     private synchronized void saveMeta(Task t) {
+        try { writeMetaFile(t); lastPersistenceError = ""; }
+        catch (IOException e) {
+            lastPersistenceError = "任务记录保存失败（" + e.getClass().getSimpleName() + "），重启后列表可能未更新。";
+        }
+    }
+
+    private void writeMetaFile(Task t) throws IOException {
         File d = folderFor(t.id);
         d.mkdirs();
         Properties p = new Properties();
@@ -142,7 +152,7 @@ public final class GeneralDownloadManager {
             p.store(out, "luma-general"); out.flush();
             java.nio.file.Files.move(tmp.toPath(), new File(d, "task.properties").toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException ignored) {}
+        }
     }
 
     private File folderFor(String id) { return new File(baseDir(), id); }
@@ -177,7 +187,11 @@ public final class GeneralDownloadManager {
         t.priority = priority;
         t.sha256 = expectedSha256 == null ? "" : expectedSha256.trim();
         folderFor(id).mkdirs();
-        saveMeta(t);
+        try { writeMetaFile(t); lastPersistenceError = ""; }
+        catch (IOException e) {
+            lastPersistenceError = "任务记录写入失败（" + e.getClass().getSimpleName() + "），未加入队列。";
+            throw e;
+        }
         tasks.put(id, t);
         pump();
         return id;
@@ -188,6 +202,7 @@ public final class GeneralDownloadManager {
         int added = 0;
         for (String[] r : rows) {
             if (!"valid".equals(r[0])) continue;
+            // Batch import skips invalid/unwritable rows; added count only reflects persisted tasks.
             try { create(r[1], null, 1, ""); added++; } catch (IOException ignored) {}
         }
         return added;
@@ -270,7 +285,11 @@ public final class GeneralDownloadManager {
         if (t == null || ST_RUNNING.equals(t.status)) return;
         if (t.worker != null && t.worker.isAlive()) return;
         if (deleteProduct && t.productUri != null && !t.productUri.isEmpty()) {
-            try { context.getContentResolver().delete(Uri.parse(t.productUri), null, null); } catch (RuntimeException ignored) {}
+            try { context.getContentResolver().delete(Uri.parse(t.productUri), null, null); }
+            catch (RuntimeException e) {
+                lastPersistenceError = "媒体库成品删除未完成，任务保留以便重试删除。";
+                return;
+            }
         }
         prefs.edit().remove("pub." + id + ".uri").remove("pub." + id + ".name").apply();
         deleteTree(folderFor(id));
@@ -414,10 +433,13 @@ public final class GeneralDownloadManager {
                 if (Publication.journal(store.folder).exists()) {
                     Publication.recover(store.folder, store);
                 }
-            } catch (RuntimeException ignored) {}
+            } catch (RuntimeException e) {
+                lastPersistenceError = "部分任务的发布恢复未完成，请打开任务页核对成品。";
+            }
         }
     }
 
+    /** Best-effort cleanup of internal task temp folder; published products are unaffected. */
     private static void deleteTree(File f) {
         if (f == null || !f.exists()) return;
         if (f.isDirectory()) { File[] kids = f.listFiles(); if (kids != null) for (File k : kids) deleteTree(k); }

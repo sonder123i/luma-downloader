@@ -924,7 +924,8 @@ internal class LinkViewModel(
                             val rp = RecoveryPlan.bili(video.bv, part.cid, stream.quality, stream.audio != null)
                             val name = DocumentCopy.biliPartFileName(video.title, video.bv, part.number, stream.quality)
                             BiliMultiSelect.Resolved(stream.url, stream.audio, name, stream.quality,
-                                stream.audio != null, part.cid, video.ref(part), rp.identity())
+                                stream.audio != null, part.cid, video.ref(part), rp.identity(),
+                                stream.videoAlternates, stream.audioAlternates)
                         },
                         { key ->
                             val hash = if (key.startsWith("id:")) sha256Key(key.removePrefix("id:")) else ""
@@ -936,7 +937,14 @@ internal class LinkViewModel(
                                     _uiState.value.biliStates[line]?.video?.bv == video.bv
 
                             override fun pauseBetweenParts() {
-                                Thread.sleep(350L)
+                                // Runs on Dispatchers.IO (never blocks main thread); poll isActive so cancellation is prompt.
+                                var waited = 0L
+                                while (waited < 350L) {
+                                    if (!isActive || Thread.currentThread().isInterrupted()) throw CancellationException()
+                                    val slice = minOf(50L, 350L - waited)
+                                    Thread.sleep(slice)
+                                    waited += slice
+                                }
                             }
                         },
                     )
@@ -963,6 +971,8 @@ internal class LinkViewModel(
                         val req = Intent(app, TransferService::class.java)
                             .putExtra("id", hash).putExtra("name", r.name).putExtra("url", r.url)
                             .putExtra("ref", r.ref).putExtra("audio", r.audio)
+                            .putExtra("urlBackups", r.videoAlternates.toTypedArray())
+                            .putExtra("audioBackups", r.audioAlternates.toTypedArray())
                             .putExtra("expected", -1L).putExtra("wifi", false).putExtra("plan", rp.encode())
                         if (withContext(Dispatchers.IO) { TransferService.start(app, req) }) {
                             added++
@@ -1028,7 +1038,8 @@ internal class LinkViewModel(
             navigate(MainTab.TASKS)
             return
         }
-        enqueue(stream.url, plan.identity(), name, ref, stream.audio, -1L, null, false, plan)
+        enqueue(stream.url, plan.identity(), name, ref, stream.audio, -1L, null, false, plan, false,
+            stream.videoAlternates.toTypedArray(), stream.audioAlternates.toTypedArray())
     }
 
     // --- System Documents (SAF) ---
@@ -1455,6 +1466,8 @@ internal class LinkViewModel(
                 .putExtra("id", id).putExtra("name", name).putExtra("plan", plan.encode())
                 .putExtra("restoreGeneration", generation).putExtra("ref", video.ref(part))
                 .putExtra("url", stream.url).putExtra("audio", stream.audio)
+                .putExtra("urlBackups", stream.videoAlternates.toTypedArray())
+                .putExtra("audioBackups", stream.audioAlternates.toTypedArray())
                 .putExtra("wifi", transferIndex.getBoolean("$id.wifi", false))
             return if (TransferService.start(app, request)) null else "任务状态已变化或存储空间不足，请刷新。"
         } catch (_: Exception) {
@@ -1674,6 +1687,8 @@ internal class LinkViewModel(
         wifi: Boolean,
         plan: RecoveryPlan? = null,
         restoreSealed: Boolean = false,
+        urlBackups: Array<String>? = null,
+        audioBackups: Array<String>? = null,
     ) {
         val hash = sha256Key(identity)
         viewModelScope.launch {
@@ -1701,6 +1716,8 @@ internal class LinkViewModel(
                     .putExtra("expected", expected)
                     .putExtra("sealed", sealed)
                     .putExtra("wifi", wifi)
+                if (!urlBackups.isNullOrEmpty()) req.putExtra("urlBackups", urlBackups)
+                if (!audioBackups.isNullOrEmpty()) req.putExtra("audioBackups", audioBackups)
                 req.putExtra("restoreSealed", restoreSealed)
                 if (plan != null) req.putExtra("plan", plan.encode())
                 if (withContext(Dispatchers.IO) { TransferService.start(app, req) }) emitToast("已加入后台下载队列")

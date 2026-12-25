@@ -47,7 +47,7 @@ final class GeneralFileTransfer {
             if (t instanceof InterruptedIOException || hooks.cancelled()) {
                 return new Outcome("cancelled", part, part.length(), "", "cancelled", "已取消。");
             }
-            if (hooks.paused()) return new Outcome("paused", part, part.length(), "", "paused", "已暂停，断点已保留。");
+            if (hooks.paused()) return new Outcome("paused", part, part.length(), "", "paused", "已暂停。");
             return new Outcome("failed", part, part.length(), "", "network", classifyMessage(t));
         }
     }
@@ -127,7 +127,8 @@ final class GeneralFileTransfer {
                         c = null;
                         offset = 0;
                         try (FileOutputStream trunc = new FileOutputStream(part, false)) { trunc.flush(); }
-                        saveMeta(meta, url, "", total, 0);
+                        try { saveMeta(meta, url, "", total, 0); }
+                        catch (IOException metaErr) { if (RangeFile.isLowSpace(metaErr)) throw metaErr; }
                         continue;
                     }
                     if (crv[2] > 0) total = crv[2];
@@ -180,12 +181,15 @@ final class GeneralFileTransfer {
                         }
                         if (offset >= nextSave) {
                             out.getFD().sync();
-                            saveMeta(meta, url, expectedTag, total, offset);
+                            // Periodic checkpoint best-effort; pause/completion enforce strict save below.
+                            try { saveMeta(meta, url, expectedTag, total, offset); }
+                            catch (IOException metaErr) { if (RangeFile.isLowSpace(metaErr)) throw metaErr; }
                             nextSave = offset + 4 * 1024 * 1024;
                         }
                     }
                     out.getFD().sync();
-                    saveMeta(meta, url, expectedTag, total, offset);
+                    try { saveMeta(meta, url, expectedTag, total, offset); }
+                    catch (IOException metaErr) { if (RangeFile.isLowSpace(metaErr)) throw metaErr; }
                     hooks.progress(offset, total, 0);
                 }
                 if (total > 0 && offset != total) {
@@ -199,10 +203,19 @@ final class GeneralFileTransfer {
                 meta.delete();
                 return new Outcome("completed", part, offset, sha, "", "");
             } catch (PauseException stop) {
-                saveMeta(meta, url, expectedTag, total, offset);
+                try { saveMeta(meta, url, expectedTag, total, offset); }
+                catch (IOException metaErr) {
+                    if (RangeFile.isLowSpace(metaErr)) return new Outcome("failed", part, offset, "", "disk_full", "手机存储空间不足，暂停断点未能保存。");
+                    return new Outcome("failed", part, offset, "", "checkpoint_failed", "暂停断点写入失败，请检查存储空间后重试。");
+                }
                 return new Outcome("paused", part, offset, "", "paused", "已暂停，断点已保留。");
             } catch (InterruptedIOException stop) {
-                saveMeta(meta, url, expectedTag, total, offset);
+                try { saveMeta(meta, url, expectedTag, total, offset); }
+                catch (IOException metaErr) {
+                    if (hooks.cancelled()) return new Outcome("cancelled", part, part.length(), "", "cancelled", "已取消。");
+                    if (RangeFile.isLowSpace(metaErr)) return new Outcome("failed", part, offset, "", "disk_full", "手机存储空间不足，断点未能保存。");
+                    return new Outcome("failed", part, offset, "", "checkpoint_failed", "断点写入失败，请检查存储空间后重试。");
+                }
                 if (hooks.cancelled()) return new Outcome("cancelled", part, offset, "", "cancelled", "已取消。");
                 if (attempt < 3) { if (sleepQuiet(400L * (attempt + 1))) continue; else return cancelledOutcome(part, offset); }
                 return new Outcome("failed", part, offset, "", "timeout", "网络中断或超时，可从断点重试。");
@@ -238,19 +251,20 @@ final class GeneralFileTransfer {
         return new Outcome("cancelled", part, size, "", "cancelled", "已取消。");
     }
 
-    private static void saveMeta(File meta, String url, String tag, long total, long offset) {
+    private static void saveMeta(File meta, String url, String tag, long total, long offset) throws IOException {
         File tmp = new File(meta.getParentFile(), meta.getName() + "." + System.nanoTime() + ".tmp");
         try (FileOutputStream fos = new FileOutputStream(tmp); DataOutputStream out = new DataOutputStream(fos)) {
             out.writeUTF(url); out.writeUTF(tag == null ? "" : tag);
             out.writeLong(total); out.writeLong(offset);
             out.flush(); fos.getFD().sync();
-            try {
-                Files.move(tmp.toPath(), meta.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
-                Files.move(tmp.toPath(), meta.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
         } catch (IOException e) {
-            try { Files.move(tmp.toPath(), meta.toPath(), StandardCopyOption.REPLACE_EXISTING); } catch (IOException ignored) {}
+            try { Files.deleteIfExists(tmp.toPath()); } catch (IOException ignored) {}
+            throw e;
+        }
+        try {
+            Files.move(tmp.toPath(), meta.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
+            Files.move(tmp.toPath(), meta.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
     }
 

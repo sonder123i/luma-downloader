@@ -388,6 +388,20 @@ public class SegmentedRangeChecks {
             check(!new File(stale+".seg.meta").exists() && !new File(stale+".seg.meta.tmp").exists(),
                     "clearSegmentMeta removes meta and tmp");
             System.out.println("PASS stale .seg.meta sidecars cleaned on fallback and explicit clear");
+
+            // MediaFailover candidate ordering and node failure classification.
+            List<String> cands=MediaFailover.candidates("https://cdn1.example/a.m4s",
+                new String[]{"https://cdn1.example/a.m4s","http://insecure.example/x","https://cdn2.example/b.m4s","https://cdn3.example/c.m4s","https://cdn4.example/d.m4s"},3);
+            check(cands.size()==3 && cands.get(0).startsWith("https://cdn1.") && cands.get(1).startsWith("https://cdn2.") && cands.get(2).startsWith("https://cdn3."),
+                    "MediaFailover dedups, filters non-https and caps at 3");
+            check(MediaFailover.retryableNodeError(new RangeFile.HttpStatusException(403)),"403 node failover retryable");
+            check(MediaFailover.retryableNodeError(new RangeFile.HttpStatusException(503)),"503 node failover retryable");
+            check(!MediaFailover.retryableNodeError(new RangeFile.HttpStatusException(400)),"400 not retried on other node");
+            check(!MediaFailover.retryableNodeError(new RangeFile.Invalid()),"security/policy Invalid not retried");
+            check(!MediaFailover.retryableNodeError(new InterruptedIOException()),"pause/cancel not retried");
+            check(!MediaFailover.retryableNodeError(new RangeFile.LowSpaceException(100,10)),"low space not retried");
+            check(MediaFailover.retryableNodeError(new EOFException()),"EOF transport failure retried on candidate");
+            System.out.println("PASS MediaFailover candidate ordering and node error classification");
         } finally {
             server.stop(0);
             serverPool.shutdownNow();
