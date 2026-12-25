@@ -484,10 +484,10 @@ Item {
                             }
                             SettingRow {
                                 title: "暗场字符波纹"
-                                hint: "仅在首页空白处轻柔呼吸，网盘/队列/历史列表保持纯底；静止自动 0fps 休眠。"
+                                hint: "仅在首页空白处轻柔呼吸，网盘/队列/历史/选集列表保持纯底；静止自动 0fps 休眠。"
                                 ToggleSwitch {
                                     checked: tokens.glyphBackdropEnabled
-                                    accessibleLabel: "暗场字符波纹"
+                                    accessibleLabel: "底部环境光雾"
                                     onToggled: {
                                         tokens.glyphBackdropEnabled = !tokens.glyphBackdropEnabled
                                         if (d && typeof d.setPref === "function") d.setPref("ui_glyph_backdrop", tokens.glyphBackdropEnabled)

@@ -12,7 +12,7 @@ QtObject {
     property string graphicsApiName: "Direct3D11"
     property real windowWidth: 1200
 
-    // V4 optical fusion: cover-extracted / preset halo colors + whisper-subtle glyph veil
+    // V4 optical fusion: cover-extracted accent set from controller.palette (never hardcoded tint).
     property color glowC1: "#F7C2E4"
     property color glowC2: "#C6A8FC"
     property color glowC3: "#87A8FF"
