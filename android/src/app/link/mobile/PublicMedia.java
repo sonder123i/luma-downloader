@@ -212,8 +212,10 @@ final class PublicMedia {
     static Stream combine(Stream single,Stream dash,int requested) {
         if(single==null)return dash;
         if(dash==null)return single;
-        Stream selected=single.quality==requested?single:dash.quality==requested?dash:
-            single.quality>=dash.quality?single:dash;
+        // Prefer DASH when it satisfies the requested quality (prevents resume mismatch between single/dash),
+        // falling back to single only when DASH doesn't match or single strictly offers higher quality.
+        Stream selected=dash.quality==requested?dash:single.quality==requested?single:
+            dash.quality>=single.quality?dash:single;
         Map<Integer,String> options=new TreeMap<>(Collections.reverseOrder());
         options.putAll(dash.choices);
         options.put(single.quality,single.choices.get(single.quality));
