@@ -99,6 +99,11 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
     fun setHandoffUrl(value: String) { _state.update { it.copy(handoffUrl = value) } }
     fun setResolveUrl(value: String) { _state.update { it.copy(resolveUrl = value) } }
 
+    override fun onCleared() {
+        activeClient = null
+        super.onCleared()
+    }
+
     fun disconnect() {
         activeClient = null
         _state.update {

@@ -241,6 +241,9 @@ private fun LinkAppShell(
     val generalController = remember {
         GeneralDownloadController(context)
     }
+    DisposableEffect(generalController) {
+        onDispose { generalController.dispose() }
+    }
     val p = LumaTheme.palette
     val imeVisible = WindowInsets.isImeVisible
 
