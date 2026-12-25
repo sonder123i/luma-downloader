@@ -475,6 +475,7 @@ fun LumaCoverImage(
     placeholderIcon: ImageVector,
     modifier: Modifier = Modifier,
     referer: String? = null,
+    enableTapToRetry: Boolean = false,
 ) {
     val p = LumaTheme.palette
     val context = LocalContext.current
@@ -506,7 +507,7 @@ fun LumaCoverImage(
         }
     }
 
-    val retryModifier = if (failed) {
+    val retryModifier = if (failed && enableTapToRetry) {
         Modifier.clickable(role = Role.Button, onClickLabel = "封面加载失败，点击重试") { reloadTick++ }
     } else Modifier
 

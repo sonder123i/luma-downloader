@@ -532,6 +532,7 @@ internal fun ComicScreen(
                                             contentDescription = st.workTitle,
                                             placeholderIcon = Icons.AutoMirrored.Rounded.MenuBook,
                                             modifier = Modifier.fillMaxSize(),
+                                            enableTapToRetry = true,
                                         )
                                     }
                                     LumaStatusPill(label = st.workSourceLabel, tint = p.accent)
