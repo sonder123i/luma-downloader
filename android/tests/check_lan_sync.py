@@ -48,6 +48,23 @@ public class LanSyncChecks {
         String tlsCode = args[6];
         String tlsFp = args[7];
 
+        // 0. Public HTTPS download URL safety and resolve failure classification (L07 -> local download)
+        eq("https://upos-sz-mirrorcos.bilivideo.com/u.m4s?deadline=123",
+           LanSync.safePublicHttpsDownloadUrl(" https://upos-sz-mirrorcos.bilivideo.com/u.m4s?deadline=123 "),
+           "valid public https url accepted with trim");
+        eq(null, LanSync.safePublicHttpsDownloadUrl("http://example.com/a.mp4"), "plain http rejected for local download");
+        eq(null, LanSync.safePublicHttpsDownloadUrl("https://192.168.1.50/a.mp4"), "private ip rejected");
+        eq(null, LanSync.safePublicHttpsDownloadUrl("https://127.0.0.1/a"), "loopback rejected");
+        eq(null, LanSync.safePublicHttpsDownloadUrl("https://user:pw@example.com/a"), "userinfo rejected");
+        eq(null, LanSync.safePublicHttpsDownloadUrl("https://example.com/a?token=abc"), "secret token query rejected");
+        eq(null, LanSync.safePublicHttpsDownloadUrl(null), "null url rejected");
+        String timeoutMsg = LanSync.classifyResolveFailure(new java.net.SocketTimeoutException("Read timed out https://secret.example/x"));
+        ok(timeoutMsg.contains("15 秒") && timeoutMsg.contains("草稿已保留"), "timeout message clear: " + timeoutMsg);
+        ok(!timeoutMsg.contains("secret.example"), "timeout message never leaks original url/message");
+        ok(LanSync.classifyResolveFailure(new java.net.ConnectException("refused")).contains("无法连接"), "connect refused message");
+        ok(LanSync.classifyResolveFailure(new javax.net.ssl.SSLHandshakeException("pin")).contains("TLS"), "ssl failure message");
+        ok(LanSync.classifyResolveFailure(new RuntimeException("boom")).contains("可重试"), "generic failure retryable message");
+
         // 1. Shared LAN IP cases
         Matcher mIp = Pattern.compile("\\{\"ip\":\\s*\"([^\"]+)\",\\s*\"allowed\":\\s*(true|false)\\}").matcher(rawFx);
         int ipCount = 0;

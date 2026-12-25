@@ -296,39 +296,46 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { cli.sendResolveJson(payload) }
-            }
-            result.onSuccess { resp ->
-                val parsed = if (resp.status == 200) parseResolveResult(resp.body, clean) else null
-                if (resp.status == 200 && parsed != null) {
-                    _state.update {
-                        it.copy(
-                            busy = false,
-                            resolving = false,
-                            resolveResult = parsed,
-                            statusText = "电脑端解析完成：${parsed.title.ifBlank { "未命名视频" }}",
-                        )
-                    }
-                } else {
-                    val code = runCatching { JSONObject(resp.body).optString("error") }.getOrDefault("")
-                    _state.update {
-                        it.copy(
-                            busy = false,
-                            resolving = false,
-                            statusText = resolveErrorText(resp.status, code),
-                        )
-                    }
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { cli.sendResolveJson(payload) }
                 }
-            }.onFailure { err ->
-                _state.update {
-                    it.copy(
-                        busy = false,
-                        resolving = false,
-                        statusText = "解析请求失败：${err.javaClass.simpleName}",
-                    )
+                result.onSuccess { resp ->
+                    val parsed = if (resp.status == 200) parseResolveResult(resp.body, clean) else null
+                    if (resp.status == 200 && parsed != null) {
+                        _state.update {
+                            it.copy(
+                                statusText = "电脑端解析完成：" + parsed.title.ifBlank { "未命名视频" },
+                                resolveResult = parsed,
+                            )
+                        }
+                    } else {
+                        val code = runCatching { JSONObject(resp.body).optString("error") }.getOrDefault("")
+                        _state.update { it.copy(statusText = resolveErrorText(resp.status, code)) }
+                    }
+                }.onFailure { err ->
+                    _state.update { it.copy(statusText = LanSync.classifyResolveFailure(err)) }
                 }
+            } finally {
+                // Draft (resolveUrl) is intentionally preserved on all failure paths for retry.
+                _state.update { it.copy(busy = false, resolving = false) }
             }
+        }
+    }
+
+    /** Copy a validated public HTTPS direct link to the system clipboard. Never logs the URL. */
+    fun copyDirectLink(rawUrl: String) {
+        val clean = LanSync.safePublicHttpsDownloadUrl(rawUrl)
+        if (clean == null) {
+            _state.update { it.copy(statusText = "该直链未通过公开 HTTPS 安全校验，未复制。") }
+            return
+        }
+        try {
+            val cm = getApplication<android.app.Application>().getSystemService(android.content.ClipboardManager::class.java)
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Luma 直链", clean))
+            _state.update { it.copy(statusText = "已复制直链到剪贴板。") }
+        } catch (_: RuntimeException) {
+            _state.update { it.copy(statusText = "复制失败，请重试或改用其他方式打开。") }
         }
     }
 

@@ -58,6 +58,7 @@ import java.util.Locale
 internal fun LanSyncScreen(
     vm: LanSyncViewModel,
     onBack: () -> Unit,
+    onAddLocalDownload: (String) -> Unit = {},
 ) {
     val st by vm.state.collectAsStateWithLifecycle()
     val p = LumaTheme.palette
@@ -67,7 +68,7 @@ internal fun LanSyncScreen(
             .fillMaxSize()
             .background(p.bg)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = LumaSpace.Lg, vertical = LumaSpace.Sm),
+            .padding(start = LumaSpace.Lg, top = LumaSpace.Sm, end = LumaSpace.Lg, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(LumaSpace.Md),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -418,6 +419,28 @@ internal fun LanSyncScreen(
                                         ),
                                         color = p.textSecondary,
                                     )
+                                }
+                                val safeUrl = LanSync.safePublicHttpsDownloadUrl(fmt.url)
+                                if (safeUrl != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        OutlinedButton(
+                                            enabled = !st.busy,
+                                            onClick = { vm.copyDirectLink(safeUrl) },
+                                            shape = CircleShape,
+                                            border = BorderStroke(0.5.dp, p.separator),
+                                            modifier = Modifier.defaultMinSize(minHeight = 46.dp),
+                                        ) { Text("复制直链", style = MaterialTheme.typography.labelLarge) }
+                                        Button(
+                                            enabled = !st.busy,
+                                            onClick = { onAddLocalDownload(safeUrl) },
+                                            shape = CircleShape,
+                                            modifier = Modifier.defaultMinSize(minHeight = 46.dp),
+                                        ) { Text("加入本机下载", style = MaterialTheme.typography.labelLarge) }
+                                    }
                                 }
                                 if (idx < result.formats.lastIndex) {
                                     LumaHairline()

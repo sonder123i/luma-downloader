@@ -341,6 +341,30 @@ public final class LanSync {
         }
     }
 
+    /** Public HTTPS direct link validated for local download planning (stricter than generic handoff). */
+    public static String safePublicHttpsDownloadUrl(String raw) {
+        String clean = sanitizeHandoffUrl(raw);
+        if (clean == null) return null;
+        if (!clean.regionMatches(true, 0, "https://", 0, 8)) return null;
+        return clean;
+    }
+
+    /** Sanitized, user-actionable Chinese reason for L07 resolve failures (never echoes URL/headers). */
+    public static String classifyResolveFailure(Throwable err) {
+        Throwable cur = err;
+        for (int i = 0; i < 6 && cur != null; i++, cur = cur.getCause()) {
+            if (cur instanceof java.net.SocketTimeoutException)
+                return "电脑端解析超时（超过 15 秒），输入草稿已保留，可直接重试。";
+            if (cur instanceof java.net.UnknownHostException)
+                return "找不到电脑地址（网络不可达），输入草稿已保留，请检查局域网后重试。";
+            if (cur instanceof java.net.ConnectException)
+                return "无法连接电脑解析服务，请确认电脑端局域网协作已开启；输入草稿已保留。";
+            if (cur instanceof javax.net.ssl.SSLException)
+                return "TLS 证书校验失败，请核对电脑端证书指纹后重新配对；输入草稿已保留。";
+        }
+        return "电脑端解析失败（连接中断或电脑端异常），输入草稿已保留，可重试。";
+    }
+
     private static boolean isPublicIpv4(byte[] b) {
         int a = b[0] & 0xFF, c = b[1] & 0xFF;
         if (a == 0 || a == 10 || a == 127) return false;

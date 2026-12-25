@@ -294,6 +294,18 @@ internal class LinkViewModel(
         }
     }
 
+    /** Receives a validated LAN resolve direct URL into the normal input/planner flow; never auto-downloads. */
+    fun handoffExternalUrlToPlanner(rawUrl: String) {
+        val clean = LanSync.safePublicHttpsDownloadUrl(rawUrl)
+        if (clean == null) {
+            emitToast("直链未通过公开 HTTPS 安全校验，未填入下载。")
+            return
+        }
+        onInputChange(clean)
+        navigate(MainTab.CREATE)
+        identify(clean)
+    }
+
     fun clearInput() {
         resetParsedState()
         savedState["input"] = ""

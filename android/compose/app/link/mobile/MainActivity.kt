@@ -422,7 +422,7 @@ private fun LinkAppShell(
             } else if (isExpanded && uiState.tab == MainTab.LAN_SYNC) {
                 val lanSyncVm: LanSyncViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
                 Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                    LanSyncScreen(vm = lanSyncVm, onBack = { viewModel.navigate(MainTab.CREATE) })
+                    LanSyncScreen(vm = lanSyncVm, onBack = { viewModel.navigate(MainTab.CREATE) }, onAddLocalDownload = { url -> viewModel.handoffExternalUrlToPlanner(url) })
                 }
             } else if (isExpanded) {
                 Row(
@@ -556,7 +556,7 @@ private fun LinkAppShell(
 
                         MainTab.LAN_SYNC -> {
                             val lanSyncVm: LanSyncViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-                            LanSyncScreen(vm = lanSyncVm, onBack = { viewModel.navigate(MainTab.CREATE) })
+                            LanSyncScreen(vm = lanSyncVm, onBack = { viewModel.navigate(MainTab.CREATE) }, onAddLocalDownload = { url -> viewModel.handoffExternalUrlToPlanner(url) })
                         }
 
                         MainTab.TASKS -> {

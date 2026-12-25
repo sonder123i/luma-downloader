@@ -545,7 +545,7 @@ internal fun ComicScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        DetailMetaPill("状态：" + st.workStatus.ifBlank { if (st.isLocal) "本地导入" else "未知" })
+                                        DetailMetaPill("状态：" + if (st.isLocal && (st.workStatus.isBlank() || st.workStatus == "未知")) "本地导入" else st.workStatus.ifBlank { "未知" })
                                         if (st.workUpdatedAt.isNotEmpty()) DetailMetaPill("更新：${st.workUpdatedAt.take(10)}")
                                         DetailMetaPill("章节：${st.chapterTotal}")
                                     }
