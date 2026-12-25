@@ -429,51 +429,6 @@ Item {
                             visible: settingsRoot.activeTab === "general"
                             width: parent.width
 
-                            SectionHeading { text: "光学氛围（V4）" }
-                            SettingRow {
-                                title: "冷暖基底"
-                                hint: "黑曜石 / 暖炭为深色护眼，水晶白 / 暖纸白为浅色通透。"
-                                SegGroup {
-                                    currentValue: tokens.substrate
-                                    items: [
-                                        { value: "obsidian",  label: "黑曜石", objectName: "substrateObsidian" },
-                                        { value: "warm",      label: "暖炭",   objectName: "substrateWarm" },
-                                        { value: "crystal",   label: "水晶白", objectName: "substrateCrystal" },
-                                        { value: "alabaster", label: "暖纸白", objectName: "substrateAlabaster" }
-                                    ]
-                                    onPicked: function(val) {
-                                        tokens.substrate = val
-                                        if (typeof stage.setThemeTier === "function") {
-                                            stage.setThemeTier((val === "crystal" || val === "alabaster") ? "day" : "night")
-                                        }
-                                    }
-                                }
-                            }
-                            SettingRow {
-                                title: "暗场字符波纹"
-                                hint: "仅在首页空白处轻柔呼吸，网盘/队列/历史列表保持纯底；静止自动 0fps 休眠。"
-                                ToggleSwitch {
-                                    checked: tokens.glyphBackdropEnabled
-                                    accessibleLabel: "暗场字符波纹"
-                                    onToggled: tokens.glyphBackdropEnabled = !tokens.glyphBackdropEnabled
-                                }
-                            }
-                            SettingRow {
-                                title: "光晕强度"
-                                hint: "控制光雾与波纹的氛围浓度。"
-                                SegGroup {
-                                    currentValue: tokens.glowPower <= 0.45 ? "soft" : (tokens.glowPower >= 0.85 ? "vivid" : "std")
-                                    items: [
-                                        { value: "soft",  label: "柔和" },
-                                        { value: "std",   label: "标准" },
-                                        { value: "vivid", label: "浓郁" }
-                                    ]
-                                    onPicked: function(val) {
-                                        tokens.glowPower = val === "soft" ? 0.40 : (val === "vivid" ? 0.90 : 0.65)
-                                    }
-                                }
-                            }
-
                             SettingRow {
                                 title: "外观"
                                 hint: "跟随 Windows 系统深浅色，或手动固定主题。"
@@ -502,6 +457,56 @@ Item {
                                         } else {
                                             stage.setThemeTier(val)
                                         }
+                                    }
+                                }
+                            }
+
+                            SectionHeading { text: "光学氛围（V4）" }
+                            SettingRow {
+                                title: "冷暖基底"
+                                hint: "黑曜石 / 暖炭为深色护眼，水晶白 / 暖纸白为浅色通透。"
+                                SegGroup {
+                                    currentValue: tokens.substrate
+                                    items: [
+                                        { value: "obsidian",  label: "黑曜石", objectName: "substrateObsidian" },
+                                        { value: "warm",      label: "暖炭",   objectName: "substrateWarm" },
+                                        { value: "crystal",   label: "水晶白", objectName: "substrateCrystal" },
+                                        { value: "alabaster", label: "暖纸白", objectName: "substrateAlabaster" }
+                                    ]
+                                    onPicked: function(val) {
+                                        tokens.substrate = val
+                                        if (d && typeof d.setPref === "function") d.setPref("ui_substrate", val)
+                                        if (typeof stage.setThemeTier === "function") {
+                                            stage.setThemeTier((val === "crystal" || val === "alabaster") ? "day" : "night")
+                                        }
+                                    }
+                                }
+                            }
+                            SettingRow {
+                                title: "暗场字符波纹"
+                                hint: "仅在首页空白处轻柔呼吸，网盘/队列/历史列表保持纯底；静止自动 0fps 休眠。"
+                                ToggleSwitch {
+                                    checked: tokens.glyphBackdropEnabled
+                                    accessibleLabel: "暗场字符波纹"
+                                    onToggled: {
+                                        tokens.glyphBackdropEnabled = !tokens.glyphBackdropEnabled
+                                        if (d && typeof d.setPref === "function") d.setPref("ui_glyph_backdrop", tokens.glyphBackdropEnabled)
+                                    }
+                                }
+                            }
+                            SettingRow {
+                                title: "光晕强度"
+                                hint: "控制光雾与波纹的氛围浓度。"
+                                SegGroup {
+                                    currentValue: tokens.glowPower <= 0.45 ? "soft" : (tokens.glowPower >= 0.85 ? "vivid" : "std")
+                                    items: [
+                                        { value: "soft",  label: "柔和" },
+                                        { value: "std",   label: "标准" },
+                                        { value: "vivid", label: "浓郁" }
+                                    ]
+                                    onPicked: function(val) {
+                                        tokens.glowPower = val === "soft" ? 0.40 : (val === "vivid" ? 0.90 : 0.65)
+                                        if (d && typeof d.setPref === "function") d.setPref("ui_glow_power", tokens.glowPower)
                                     }
                                 }
                             }

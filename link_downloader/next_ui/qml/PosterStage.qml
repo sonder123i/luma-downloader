@@ -560,7 +560,9 @@ Item {
                                 visible: heroDetailItem.status === "ready" && (canEnqueue || subItems.length > 0)
                                 enabled: stage.canEnqueueSelected && !heroDetailItem.codecConflict && (heroDetailItem.output !== "clip" || Boolean(stage.clipFeedback && stage.clipFeedback.valid))
                                 primary: true
-                                text: subItems.length && !selectedCount ? "等待勾选" : "下载"
+                                text: subItems.length
+                                    ? (!selectedCount ? "请选择分集" : "下载 " + selectedCount + (heroDetailItem.episodeUnit || " 集"))
+                                    : "下载"
                                 Accessible.description: summary.text + "。Ctrl + Shift + Enter 核对输出"
                                 onClicked: {
                                     actionBar.failure = ""
@@ -590,11 +592,12 @@ Item {
                                     width: parent.width
                                     spacing: 28
 
-                                    // Keep the poster footprint when artwork arrives late.
+                                    // Compact banner on short screens or multi-episode collections so selection is visible immediately.
                                     Rectangle {
                                         id: posterFrame
+                                        readonly property bool compactCollection: subItems.length >= 6 || posterRoot.height < 760
                                         width: Math.round((parent.width - 28) * (verticalArt ? 0.42 : 0.52))
-                                        height: verticalArt ? Math.min(340, width * 1.15) : Math.min(320, Math.round(width * 0.5625))
+                                        height: compactCollection ? 138 : (verticalArt ? Math.min(340, width * 1.15) : Math.min(320, Math.round(width * 0.5625)))
                                         radius: tokens.radiusCard
                                         clip: false
                                         color: heroImg.visible ? "transparent" : tokens.stageBg2

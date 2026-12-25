@@ -9,6 +9,8 @@ Item {
     property Item backdropSource: null
 
     readonly property bool isOpen: stage.inspectorOpen
+    readonly property bool canSingleCustomOutput: !stage.selectedEntry
+        || Number(stage.selectedEntry.selectedCount === undefined ? 1 : (stage.selectedEntry.selectedCount || 0)) <= 1
     property bool advancedOpen: false
     onIsOpenChanged: if (isOpen) Qt.callLater(function() {
         if (podRoot.isOpen) podClose.forceActiveFocus(Qt.TabFocusReason)
@@ -638,12 +640,15 @@ Item {
                         id: customOutputBtn
                         objectName: "openOutputConfirm"
                         visible: stage.activeRoute === "entry" && stage.selectedEntryKey.length > 0
+                        enabled: podRoot.canSingleCustomOutput
                         width: parent.width
                         height: 34
                         paletteTokens: podRoot.tokens
                         soft: true
-                        text: "自定义输出预览…"
-                        onClicked: stage.openOutputConfirmation(stage.selectedEntryKey)
+                        text: podRoot.canSingleCustomOutput ? "自定义输出预览…" : "自定义输出仅支持单集（请只勾选 1 项）"
+                        onClicked: {
+                            if (podRoot.canSingleCustomOutput) stage.openOutputConfirmation(stage.selectedEntryKey)
+                        }
                     }
 
                     Text {

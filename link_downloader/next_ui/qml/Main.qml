@@ -21,6 +21,12 @@ Window {
         id: tokens
         themeTier: ctrl.themeTier
         oledPureBlack: (typeof desktop !== "undefined" && desktop && desktop.prefs) ? Boolean(desktop.prefs.oled_pure_black) : false
+        substrate: (typeof desktop !== "undefined" && desktop && desktop.prefs && desktop.prefs.ui_substrate)
+            ? String(desktop.prefs.ui_substrate) : "obsidian"
+        glyphBackdropEnabled: (typeof desktop !== "undefined" && desktop && desktop.prefs && desktop.prefs.ui_glyph_backdrop !== undefined)
+            ? Boolean(desktop.prefs.ui_glyph_backdrop) : true
+        glowPower: (typeof desktop !== "undefined" && desktop && desktop.prefs && desktop.prefs.ui_glow_power !== undefined)
+            ? Number(desktop.prefs.ui_glow_power) : 0.65
         fontScale: (typeof desktop !== "undefined" && desktop && desktop.prefs && desktop.prefs.font_scale) ? Number(desktop.prefs.font_scale) : 100
         uiFontFamily: (typeof desktop !== "undefined" && desktop && desktop.prefs && desktop.prefs.ui_font_family) ? String(desktop.prefs.ui_font_family) : "Microsoft YaHei UI"
         renderTier: ctrl.renderTier

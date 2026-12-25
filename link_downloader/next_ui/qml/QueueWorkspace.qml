@@ -12,6 +12,8 @@ Item {
                                     {key:"resume", label:"继续", icon:"play"},
                                     {key:"retry", label:"重试", icon:"retry"}]
     readonly property bool compact: height < 650
+    property bool chartExpanded: false
+    readonly property bool ultraCompact: height < 540
     readonly property bool motion: visible && Window.active && !tokens.isSafe && !tokens.isBalanced
                                    && !stage.modalOpen && !stage.inspectorOpen && !stage.islandExpanded
     readonly property var groups: ({"attention":"需处理", "running":"进行中", "queued":"等待中", "paused":"已暂停",
@@ -154,18 +156,19 @@ Item {
             Rectangle {
                 id: panel
                 objectName: "queueOverview"
+                readonly property bool slimSummary: (ultraCompact || !qModel.totalCount) && !queueRoot.chartExpanded
                 width: parent.width
-                height: Math.max(compact ? 132 : 170, metrics.implicitHeight + (compact ? 24 : 38))
-                radius: 26
-                color: tokens.isDay ? "#f6f6f6" : tokens.stageBg1
-                border.width: tokens.isContrast ? 1 : 0
-                border.color: tokens.borderHairline
+                height: slimSummary ? 68 : (compact ? 112 : 160)
+                radius: 18
+                color: tokens.isDay ? tokens.cardSurface : tokens.stageBg1
+                border.width: 1
+                border.color: tokens.isContrast ? tokens.borderHairline : tokens.cardBorder
                 Column {
                     id: metrics
                     x: compact ? 24 : 30
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(panel.width*.42, Math.max(panel.width*.29, scopes.width, value.implicitWidth + unit.implicitWidth + 26))
-                    spacing: compact ? 5 : 9
+                    spacing: compact ? 4 : 8
                     Row {
                         id: scopes
                         spacing: 2
@@ -190,32 +193,43 @@ Item {
                             objectName: "queueRate"
                             text: reading.parts[0]
                             font.family: "Segoe UI"
-                            font.pixelSize: compact ? 44 : 54; font.weight: Font.DemiBold
-                            font.letterSpacing: -1.8
+                            font.pixelSize: panel.slimSummary ? 26 : (compact ? 38 : 48)
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: -1.5
                             font.features: ({ "tnum": 1 })
                             color: tokens.textPrimary
                             width: Math.min(implicitWidth, metrics.width - unit.implicitWidth - 8)
                             fontSizeMode: Text.HorizontalFit
-                            minimumPixelSize: 24
+                            minimumPixelSize: 22
                         }
                         Label {
                             id: unit
                             anchors.baseline: value.baseline
                             text: reading.parts[1]
                             font.family: "Segoe UI"
-                            font.pixelSize: 18
+                            font.pixelSize: panel.slimSummary ? 14 : 17
                             color: tokens.textMuted
                         }
                     }
                     Label {
+                        visible: !panel.slimSummary
                         width: parent.width
                         text: queueRoot.summary.running + " 项进行中    ·    " + queueRoot.summary.queued + " 项等待中"
                         color: tokens.textMuted
                     }
                 }
 
+                Action {
+                    visible: panel.slimSummary && qModel.totalCount > 0
+                    anchors.right: parent.right; anchors.rightMargin: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "展开速率图"
+                    onClicked: queueRoot.chartExpanded = true
+                }
+
                 Item {
                     id: plotArea
+                    visible: !panel.slimSummary
                     anchors.left: metrics.right; anchors.leftMargin: 16
                     anchors.right: parent.right; anchors.rightMargin: compact ? 20 : 28
                     anchors.top: parent.top; anchors.topMargin: compact ? 14 : 20
