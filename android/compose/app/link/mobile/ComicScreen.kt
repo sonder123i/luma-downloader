@@ -1,19 +1,27 @@
 package app.link.mobile
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,22 +31,38 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Queue
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -58,16 +82,92 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.link.mobile.ui.components.LumaCoverImage
 import app.link.mobile.ui.components.LumaEmptyState
 import app.link.mobile.ui.components.LumaHairline
 import app.link.mobile.ui.components.LumaInsetGroup
+import app.link.mobile.ui.components.LumaSegmentedControl
 import app.link.mobile.ui.components.LumaStatusPill
+import app.link.mobile.ui.components.LumaTextField
 import app.link.mobile.ui.theme.LumaSpace
 import app.link.mobile.ui.theme.LumaTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+
+private object ComicCoverCache {
+    private val mem = object : LruCache<String, Bitmap>(64) {}
+    fun get(url: String): Bitmap? = mem.get(url)
+    fun put(url: String, bmp: Bitmap) { mem.put(url, bmp) }
+}
+
+@Composable
+private fun ComicCoverImage(
+    url: String?,
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    val p = LumaTheme.palette
+    var bitmap by remember(url) { mutableStateOf(url?.let { ComicCoverCache.get(it) }) }
+
+    LaunchedEffect(url) {
+        if (url.isNullOrBlank() || bitmap != null) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) {
+            try {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 10000
+                    setRequestProperty("User-Agent", "LumaDownloader/0.11")
+                    instanceFollowRedirects = true
+                }
+                try {
+                    if (conn.responseCode == 200) {
+                        val bytes = conn.inputStream.use { it.readBytes() }
+                        val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also {
+                            ComicCoverCache.put(url, it)
+                        }
+                    } else null
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+        if (loaded != null) bitmap = loaded
+    }
+
+    Box(
+        modifier = modifier.background(p.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        val bmp = bitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                Icons.AutoMirrored.Rounded.MenuBook,
+                contentDescription = null,
+                tint = p.textMuted.copy(alpha = 0.5f),
+                modifier = Modifier.size(28.dp),
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -77,6 +177,8 @@ internal fun ComicScreen(
 ) {
     val st by controller.state.collectAsState()
     var input by remember { mutableStateOf("") }
+    var searchExpanded by remember { mutableStateOf(false) }
+    var sourceMenuOpen by remember { mutableStateOf(false) }
     val p = LumaTheme.palette
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = p.surface,
@@ -106,88 +208,123 @@ internal fun ComicScreen(
         }
     }
 
+    // Auto-load discover grid when opening the Comic tab for the first time
+    LaunchedEffect(st.pageTab, st.onlineEnabled, st.workTitle) {
+        if (st.pageTab == 0 && st.onlineEnabled && st.workTitle.isEmpty() && st.discoverItems.isEmpty() && !st.discoverBusy && st.errorText.isEmpty()) {
+            controller.loadDiscover("update")
+        }
+    }
+
+    // Back press on detail view returns to the discover grid
+    BackHandler(enabled = st.pageTab == 0 && st.workTitle.isNotEmpty()) {
+        controller.clearActiveWork()
+    }
+
     val activeTaskCount = st.tasks.count {
         it.status in listOf("downloading", "packaging", "queued", "paused", "resolving", "verifying")
     }
-    val compactHeight = LocalConfiguration.current.screenHeightDp < 520
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(p.bg)
-            .padding(horizontal = LumaSpace.Lg),
-        verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
+            .background(p.bg),
     ) {
-        // Unified segmented tab bar matching TasksSurface / GeneralDownloadScreen
-        Surface(
+        val isCompactHeight = maxHeight < 520.dp
+
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp),
-            shape = CircleShape,
-            color = p.surface,
-            border = BorderStroke(0.5.dp, p.separator),
+                .fillMaxSize()
+                .padding(horizontal = LumaSpace.Lg),
+            verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
         ) {
-            Row(
-                modifier = Modifier.padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                listOf(
-                    0 to "选话",
-                    1 to if (activeTaskCount > 0) "任务 ($activeTaskCount)" else "任务",
-                    2 to "成品库",
-                ).forEach { (idx, label) ->
-                    val selected = st.pageTab == idx
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) p.activePill else androidx.compose.ui.graphics.Color.Transparent)
-                            .clickable {
-                                controller.setPageTab(idx)
-                                if (idx == 2) controller.refreshLibrary()
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) p.textPrimary else p.textSecondary,
-                            maxLines = 1,
-                        )
-                    }
+            // Top segmented tab bar: 发现 / 任务 / 成品库 (sliding pill + haptics)
+            LumaSegmentedControl(
+                items = listOf(
+                    if (st.workTitle.isNotEmpty()) "详情" else "发现",
+                    if (activeTaskCount > 0) "任务 ($activeTaskCount)" else "任务",
+                    "成品库",
+                ),
+                selectedIndex = st.pageTab,
+                onSelect = { idx ->
+                    controller.setPageTab(idx)
+                    if (idx == 2) controller.refreshLibrary()
+                },
+                modifier = Modifier.padding(top = 6.dp),
+            )
+
+            // Transient notice / error banner (hide redundant "已加载…目录" banner on detail view)
+            val showNotice = st.noticeText.isNotEmpty() && !(st.pageTab == 0 && st.workTitle.isNotEmpty() && st.noticeText.startsWith("已加载"))
+            if (st.errorText.isNotEmpty() || showNotice) {
+                val isErr = st.errorText.isNotEmpty()
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = if (isErr) p.danger.copy(alpha = 0.12f) else p.surface,
+                    border = BorderStroke(0.5.dp, if (isErr) p.danger.copy(alpha = 0.4f) else p.separator),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text(
+                        text = if (isErr) st.errorText else st.noticeText,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isErr) p.danger else p.textSecondary,
+                    )
                 }
             }
-        }
 
-        if (st.pageTab != 0) {
-            ComicStatusSection(st = st, controller = controller)
-        }
-
-        when (st.pageTab) {
-            0 -> Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                ) {
-                    item(key = "status") {
-                        ComicStatusSection(
-                            st = st,
-                            controller = controller,
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        )
-                    }
-
-                    item(key = "controls") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+            when (st.pageTab) {
+                0 -> {
+                    if (st.workTitle.isEmpty()) {
+                        // ===== Discover Grid View (Reference Image 1) =====
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                listOf(
+                                    "update" to "更新",
+                                    "category" to "分类",
+                                    "ranking" to "排行",
+                                ).forEach { (mode, label) ->
+                                    val active = st.browseMode == mode
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .clickable { controller.loadDiscover(mode) }
+                                            .padding(vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (active) p.textPrimary else p.textSecondary,
+                                        )
+                                        Spacer(Modifier.height(3.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .width(18.dp)
+                                                .height(2.5.dp)
+                                                .clip(CircleShape)
+                                                .background(if (active) p.accent else Color.Transparent),
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(onClick = { treeLauncher.launch(null) }, modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = "本地图片目录", tint = p.textPrimary, modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = { searchExpanded = !searchExpanded }, modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = if (searchExpanded) p.accent else p.textPrimary, modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = { controller.loadDiscover(st.browseMode) }, modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "刷新", tint = p.textPrimary, modifier = Modifier.size(20.dp))
+                            }
+                        }
+
+                        AnimatedVisibility(visible = searchExpanded) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
@@ -201,7 +338,7 @@ internal fun ComicScreen(
                                     enabled = st.onlineEnabled && !st.busy,
                                     shape = RoundedCornerShape(14.dp),
                                     colors = fieldColors,
-                                    placeholder = { Text("漫画关键词或链接", style = MaterialTheme.typography.bodySmall, color = p.textMuted) },
+                                    placeholder = { Text("关键词 / MangaDex 链接或 UUID", style = MaterialTheme.typography.bodySmall, color = p.textMuted) },
                                 )
                                 Button(
                                     onClick = { controller.searchOrOpen(input) },
@@ -212,326 +349,572 @@ internal fun ComicScreen(
                                         contentColor = MaterialTheme.colorScheme.onPrimary,
                                     ),
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                ) { Text(if (st.busy) "解析中" else "获取", maxLines = 1) }
+                                ) { Text(if (st.busy) "搜索中" else "搜索") }
                             }
+                        }
 
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                OutlinedButton(
-                                    onClick = { treeLauncher.launch(null) },
-                                    enabled = !st.busy,
-                                    shape = CircleShape,
-                                    border = BorderStroke(0.5.dp, p.separator),
-                                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                                ) {
-                                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = p.textPrimary, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("本地图片目录", style = MaterialTheme.typography.labelMedium, color = p.textPrimary, maxLines = 1)
+                        // Three-column cover grid
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            when {
+                                !st.enabled -> {
+                                    LumaEmptyState(
+                                        icon = Icons.AutoMirrored.Rounded.MenuBook,
+                                        title = "漫画功能已关闭",
+                                        message = "点击右下角来源胶囊可重新开启；旧成品仍保留在成品库。",
+                                    )
                                 }
-                                OutlinedButton(
-                                    onClick = { controller.refreshCatalog() },
-                                    enabled = !st.busy && st.workTitle.isNotEmpty() && !st.isLocal,
-                                    shape = CircleShape,
-                                    border = BorderStroke(0.5.dp, p.separator),
-                                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = p.textPrimary, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("刷新目录", style = MaterialTheme.typography.labelMedium, color = p.textPrimary, maxLines = 1)
+                                !st.onlineEnabled -> {
+                                    LumaEmptyState(
+                                        icon = Icons.Rounded.FolderOpen,
+                                        title = "在线源已关闭",
+                                        message = "可点击右上角文件夹图标导入本地图片目录成书，或在右下角重新开启在线源。",
+                                        actionLabel = "导入本地图片目录",
+                                        onAction = { treeLauncher.launch(null) },
+                                    )
                                 }
-                            }
-
-                            if (st.workTitle.isNotEmpty()) {
-                                LumaInsetGroup(cornerRadius = 16.dp, containerColor = p.surface) {
-                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(st.workTitle, style = MaterialTheme.typography.titleMedium, color = p.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text("作者：${st.workAuthor} · ${st.workSourceLabel} · ${st.workStatus}", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-                                        Text(
-                                            "目录共 ${st.chapterTotal} 话 · 已选 ${st.selectedKeys.size}" + if (st.hiddenSelectedCount > 0) "（筛选隐藏 ${st.hiddenSelectedCount}）" else "",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                            color = p.textMuted,
-                                        )
+                                st.discoverBusy && st.discoverItems.isEmpty() -> {
+                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(strokeWidth = 2.dp, color = p.accent, modifier = Modifier.size(28.dp))
                                     }
                                 }
-                            }
-
-                            // Group filter & sort (scrollable horizontally to avoid wrapping/clipping)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ComicPillChip(selected = st.selectedGroup == "all", label = "全部", onClick = { controller.setFilterGroup("all") })
-                                st.groups.take(4).forEach { (gid, label) ->
-                                    ComicPillChip(selected = st.selectedGroup == gid, label = label, onClick = { controller.setFilterGroup(gid) })
-                                }
-                                ComicPillChip(
-                                    selected = false,
-                                    label = if (st.sortDesc) "倒序" else "正序",
-                                    onClick = { controller.setSortDesc(!st.sortDesc) },
-                                )
-                            }
-
-                            // Batch actions (horizontally scrollable, zero vertical char wrapping)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                TextButton(onClick = { controller.toggleAllVisible() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                                    Text("全选/取消", color = p.textPrimary, maxLines = 1)
-                                }
-                                TextButton(onClick = { controller.invertVisible() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                                    Text("反选", color = p.textPrimary, maxLines = 1)
-                                }
-                                TextButton(onClick = { controller.clearSelection() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                                    Text("清空", color = p.textPrimary, maxLines = 1)
-                                }
-                                TextButton(
-                                    onClick = { controller.undo() },
-                                    enabled = st.undoAvailable,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                ) {
-                                    Text("撤销", color = if (st.undoAvailable) p.accent else p.textMuted, maxLines = 1)
-                                }
-                                TextButton(
-                                    onClick = { controller.selectOnlyNotDownloaded() },
-                                    enabled = st.canSelectUndownloaded,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                ) {
-                                    Text("未下载", color = if (st.canSelectUndownloaded) p.textPrimary else p.textMuted, maxLines = 1)
-                                }
-                            }
-
-                            OutlinedTextField(
-                                value = st.filterText,
-                                onValueChange = { controller.setFilterText(it) },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = fieldColors,
-                                placeholder = { Text("筛选章节（不清除已勾选）", style = MaterialTheme.typography.bodySmall, color = p.textMuted) },
-                            )
-                        }
-                    }
-
-                    if (chapterRows.isEmpty()) {
-                        item(key = "empty_chapters") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 28.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    if (st.workTitle.isEmpty()) "搜索作品或选择本地图片目录后可在这里选话。" else "当前筛选下没有章节。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = p.textMuted,
-                                )
-                            }
-                        }
-                    } else {
-                        itemsIndexed(chapterRows, key = { _, it -> "${it.groupId}/${it.chapterId}" }) { idx, row ->
-                            val key = "${row.groupId}/${row.chapterId}"
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .background(p.surface)
-                                    .padding(horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(
-                                    checked = row.checked,
-                                    onCheckedChange = { controller.setChecked(key, it) },
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = MaterialTheme.colorScheme.primary,
-                                        checkmarkColor = MaterialTheme.colorScheme.onPrimary,
-                                    ),
-                                )
-                                Text(
-                                    text = row.title + if (key in st.downloadedKeys) " · 已下载" else "",
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { controller.clickTitle(key) }
-                                        .padding(vertical = 10.dp),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = p.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    if (row.pageCount > 0) "${row.pageCount}页" else row.groupTitle,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = p.textMuted,
-                                    modifier = Modifier.padding(end = 10.dp),
-                                    maxLines = 1,
-                                )
-                            }
-                            if (idx < chapterRows.lastIndex) {
-                                LumaHairline(startIndent = 48.dp)
-                            }
-                        }
-                    }
-
-                    item(key = "output") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp, bottom = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            LumaHairline()
-                            FlowRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                ComicPillChip(selected = st.format == "cbz", label = "CBZ", onClick = { controller.setFormat("cbz") })
-                                ComicPillChip(selected = st.format == "epub", label = "EPUB", onClick = { controller.setFormat("epub") })
-                                ComicPillChip(selected = st.unitMode == "chapter", label = "每话独立", onClick = { controller.setUnitMode("chapter") })
-                                ComicPillChip(selected = st.unitMode == "selection", label = "合卷", onClick = { controller.setUnitMode("selection") })
-                                ComicPillChip(
-                                    selected = st.direction == "rtl",
-                                    label = if (st.direction == "rtl") "右至左" else "左至右",
-                                    onClick = { controller.setDirection(if (st.direction == "rtl") "ltr" else "rtl") },
-                                )
-                            }
-                            Text(
-                                "成品 ${st.productCount} 个 · 预计大小 ${st.sizeText}\n示例：${st.sampleName} · 保存到 Download/LumaComics（不覆盖同名）",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                color = p.textSecondary,
-                            )
-                            if (st.planProblems.isNotEmpty()) {
-                                Text(st.planProblems.first(), color = p.danger, style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (compactHeight) {
-                                Button(
-                                    onClick = { controller.startSelected() },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp),
-                                    shape = CircleShape,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                                    ),
-                                    enabled = st.enabled && st.planReady,
-                                ) { Text("确认并开始${if (st.isLocal) "成书" else "下载"}") }
-                            }
-                        }
-                    }
-                }
-
-                // Minimal primary action pinned at the bottom in tall viewports;
-                // in compact landscape it scrolls with the list instead of eating the viewport.
-                if (!compactHeight) {
-                    Button(
-                        onClick = { controller.startSelected() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .defaultMinSize(minHeight = 48.dp),
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                        enabled = st.enabled && st.planReady,
-                    ) { Text("确认并开始${if (st.isLocal) "成书" else "下载"}") }
-                }
-            }
-
-            1 -> {
-                if (st.tasks.isEmpty()) {
-                    LumaEmptyState(
-                        icon = Icons.Rounded.Queue,
-                        title = "暂无漫画任务",
-                        message = "在「选话」中选择在线章节或本地图片目录后开始成书。",
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
-                        contentPadding = PaddingValues(vertical = LumaSpace.Sm),
-                    ) {
-                        items(st.tasks, key = { it.taskId }) { t ->
-                            LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        "${t.title} · ${t.subtitle}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = p.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                st.discoverItems.isEmpty() -> {
+                                    LumaEmptyState(
+                                        icon = Icons.AutoMirrored.Rounded.MenuBook,
+                                        title = "暂无发现内容",
+                                        message = "点击刷新加载最新更新，或点击右上角搜索作品与导入本地目录。",
+                                        actionLabel = "刷新列表",
+                                        onAction = { controller.loadDiscover(st.browseMode) },
                                     )
-                                    Text(t.currentChapter.ifBlank { t.statusText }, style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-                                    Text(
-                                        "${t.statusText} · 页 ${t.completedPages}/${if (t.totalPages > 0) t.totalPages else "待定"}" + if (t.failedPages > 0) " · 失败 ${t.failedPages}" else "",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                        color = p.textMuted,
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        if (t.canPause) TextButton(onClick = { controller.pauseTask(t.taskId) }) { Text("暂停", color = p.textPrimary) }
-                                        if (t.canResume) TextButton(onClick = { controller.resumeTask(t.taskId) }) { Text("恢复", color = p.accent) }
-                                        if (t.canCancel) TextButton(onClick = { controller.cancelTask(t.taskId) }) { Text("取消", color = p.danger) }
-                                        if (t.products.isNotEmpty()) {
-                                            t.products.take(2).forEachIndexed { idx, u ->
-                                                TextButton(onClick = { controller.openProduct(u, t.productNames.getOrElse(idx) { "book.epub" }) }) {
-                                                    Text("打开${idx + 1}", color = p.accent)
+                                }
+                                else -> {
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(3),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        contentPadding = PaddingValues(top = 4.dp, bottom = 72.dp),
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) {
+                                        gridItems(st.discoverItems, key = { "${it.sourceId}:${it.workId}" }) { item ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .aspectRatio(0.72f)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable { controller.openDiscoverItem(item) },
+                                            ) {
+                                                ComicCoverImage(
+                                                    url = item.coverUrl,
+                                                    title = item.title,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .align(Alignment.BottomCenter)
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                listOf(Color.Transparent, Color(0xCC000000)),
+                                                            ),
+                                                        )
+                                                        .padding(horizontal = 7.dp, vertical = 7.dp),
+                                                ) {
+                                                    Text(
+                                                        text = item.title,
+                                                        color = Color.White,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
                                                 }
                                             }
                                         }
+                                        item(span = { GridItemSpan(3) }) {
+                                            Spacer(Modifier.height(8.dp))
+                                        }
                                     }
-                                    t.failures.take(2).forEach {
-                                        Text(it, style = MaterialTheme.typography.labelSmall, color = p.danger)
+                                }
+                            }
+
+                            // Floating source switcher pill (bottom-right, matching Reference Image 1)
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(bottom = 12.dp),
+                            ) {
+                                Surface(
+                                    onClick = { sourceMenuOpen = true },
+                                    shape = CircleShape,
+                                    color = p.chromeSurface,
+                                    border = BorderStroke(0.5.dp, p.chromeBorder),
+                                    shadowElevation = if (p.isDark) 4.dp else 6.dp,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Public, contentDescription = null, tint = p.accent, modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = if (st.onlineEnabled) "MangaDex" else "仅本地",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = p.textPrimary,
+                                        )
+                                        Icon(Icons.Rounded.UnfoldMore, contentDescription = "切换在线源", tint = p.textMuted, modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = sourceMenuOpen,
+                                    onDismissRequest = { sourceMenuOpen = false },
+                                    containerColor = p.surface,
+                                ) {
+                                    st.availableSources.forEach { (sid, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label, color = p.textPrimary) },
+                                            onClick = {
+                                                controller.selectSource(sid)
+                                                sourceMenuOpen = false
+                                            },
+                                        )
+                                    }
+                                    LumaHairline()
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                                Text("启用在线源", color = p.textPrimary)
+                                                Spacer(Modifier.width(12.dp))
+                                                Switch(
+                                                    checked = st.onlineEnabled,
+                                                    onCheckedChange = { controller.setOnlineEnabled(it) },
+                                                    colors = SwitchDefaults.colors(
+                                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                        onClick = { controller.setOnlineEnabled(!st.onlineEnabled) },
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "来源：${st.sourceHealthLabel} · 成功 ${st.sourceOkCount} / 失败 ${st.sourceFailCount}" +
+                                                    if (st.sourceCooldownSec > 0) " · 冷却 ${st.sourceCooldownSec}s" else "",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = p.textSecondary,
+                                            )
+                                        },
+                                        onClick = {
+                                            if (st.sourceCooldownSec > 0) controller.resetSourceCooldown()
+                                            sourceMenuOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // ===== Work Detail & Chapter View (Reference Image 2) =====
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = { controller.clearActiveWork() }, modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回发现", tint = p.textPrimary)
+                            }
+                            Text(
+                                text = st.workTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = p.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = { controller.toggleFavorite() }, modifier = Modifier.size(40.dp)) {
+                                Icon(
+                                    if (st.isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                    contentDescription = if (st.isFavorite) "取消收藏" else "收藏",
+                                    tint = if (st.isFavorite) p.accent else p.textSecondary,
+                                )
+                            }
+                            if (!st.isLocal) {
+                                IconButton(onClick = { controller.refreshCatalog() }, enabled = !st.busy, modifier = Modifier.size(40.dp)) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "刷新目录", tint = p.textSecondary)
+                                }
+                            }
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
+                            contentPadding = PaddingValues(bottom = 12.dp),
+                        ) {
+                            // Centered Hero Cover + Metadata Pills
+                            item(key = "detail_hero") {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(136.dp)
+                                            .aspectRatio(0.72f)
+                                            .clip(RoundedCornerShape(16.dp)),
+                                    ) {
+                                        ComicCoverImage(
+                                            url = st.workCoverUrl,
+                                            title = st.workTitle,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                    LumaStatusPill(label = st.workSourceLabel, tint = p.accent)
+                                    Text(
+                                        text = st.workTitle,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = p.textPrimary,
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        DetailMetaPill("状态：${st.workStatus}")
+                                        if (st.workUpdatedAt.isNotEmpty()) DetailMetaPill("更新：${st.workUpdatedAt.take(10)}")
+                                        DetailMetaPill("章节：${st.chapterTotal}")
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { controller.toggleFavorite() },
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = BorderStroke(0.5.dp, p.separator),
+                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp),
+                                        ) {
+                                            Icon(
+                                                if (st.isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                                contentDescription = null,
+                                                tint = if (st.isFavorite) p.accent else p.textPrimary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(if (st.isFavorite) "已收藏" else "收藏", color = p.textPrimary)
+                                        }
+                                        Button(
+                                            onClick = { controller.startSelected() },
+                                            enabled = st.enabled && st.planReady,
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                            ),
+                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp),
+                                        ) {
+                                            Text(if (st.selectedKeys.isEmpty()) "请先选话" else "下载已选 (${st.selectedKeys.size})")
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Tags + Author + Description card
+                            item(key = "detail_info") {
+                                LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        if (st.workTags.isNotEmpty()) {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                DetailMetaPill("分类", highlight = true)
+                                                st.workTags.forEach { DetailMetaPill(it) }
+                                            }
+                                        }
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            DetailMetaPill("作者", highlight = true)
+                                            DetailMetaPill(st.workAuthor)
+                                        }
+                                        if (st.workDescription.isNotBlank()) {
+                                            LumaHairline()
+                                            Text("简介", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                                            Text(
+                                                st.workDescription,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = p.textSecondary,
+                                                maxLines = 6,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Chapter header + sort + batch controls
+                            item(key = "chapter_controls") {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            "章节目录 · 共 ${st.chapterTotal} 话 · 已选 ${st.selectedKeys.size}" +
+                                                if (st.hiddenSelectedCount > 0) "（隐藏 ${st.hiddenSelectedCount}）" else "",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = p.textPrimary,
+                                        )
+                                        ComicPillChip(
+                                            selected = false,
+                                            label = if (st.sortDesc) "倒序" else "正序",
+                                            onClick = { controller.setSortDesc(!st.sortDesc) },
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        ComicPillChip(selected = st.selectedGroup == "all", label = "全部", onClick = { controller.setFilterGroup("all") })
+                                        st.groups.take(6).forEach { (gid, label) ->
+                                            ComicPillChip(selected = st.selectedGroup == gid, label = label, onClick = { controller.setFilterGroup(gid) })
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        TextButton(onClick = { controller.toggleAllVisible() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                                            Text("全选/取消", color = p.textPrimary, maxLines = 1)
+                                        }
+                                        TextButton(onClick = { controller.invertVisible() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                                            Text("反选", color = p.textPrimary, maxLines = 1)
+                                        }
+                                        TextButton(onClick = { controller.clearSelection() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                                            Text("清空", color = p.textPrimary, maxLines = 1)
+                                        }
+                                        TextButton(onClick = { controller.undo() }, enabled = st.undoAvailable, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                                            Text("撤销", color = if (st.undoAvailable) p.accent else p.textMuted, maxLines = 1)
+                                        }
+                                        TextButton(onClick = { controller.selectOnlyNotDownloaded() }, enabled = st.canSelectUndownloaded, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                                            Text("未下载", color = if (st.canSelectUndownloaded) p.textPrimary else p.textMuted, maxLines = 1)
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = st.filterText,
+                                        onValueChange = { controller.setFilterText(it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = fieldColors,
+                                        placeholder = { Text("筛选章节（不清除已勾选）", style = MaterialTheme.typography.bodySmall, color = p.textMuted) },
+                                    )
+                                }
+                            }
+
+                            if (chapterRows.isEmpty()) {
+                                item(key = "chapter_empty") {
+                                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                                        Text("当前筛选下没有章节。", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                                    }
+                                }
+                            } else {
+                                itemsIndexed(chapterRows, key = { _, it -> "${it.groupId}/${it.chapterId}" }) { idx, row ->
+                                    val key = "${row.groupId}/${row.chapterId}"
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(p.surface)
+                                            .padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Checkbox(
+                                            checked = row.checked,
+                                            onCheckedChange = { controller.setChecked(key, it) },
+                                            colors = CheckboxDefaults.colors(
+                                                checkedColor = MaterialTheme.colorScheme.primary,
+                                                checkmarkColor = MaterialTheme.colorScheme.onPrimary,
+                                            ),
+                                        )
+                                        Text(
+                                            text = row.title + if (key in st.downloadedKeys) " · 已下载" else "",
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { controller.clickTitle(key) }
+                                                .padding(vertical = 10.dp),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = p.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            if (row.pageCount > 0) "${row.pageCount}页" else row.groupTitle,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = p.textMuted,
+                                            maxLines = 1,
+                                        )
+                                        IconButton(
+                                            onClick = { controller.downloadSingleChapter(key) },
+                                            enabled = st.enabled,
+                                            modifier = Modifier.size(40.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.Download, contentDescription = "下载本话", tint = p.textSecondary, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    if (idx < chapterRows.lastIndex) Spacer(Modifier.height(4.dp))
+                                }
+                            }
+
+                            // Output options & summary footer
+                            item(key = "output_footer") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    LumaHairline()
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        ComicPillChip(selected = st.format == "cbz", label = "CBZ", onClick = { controller.setFormat("cbz") })
+                                        ComicPillChip(selected = st.format == "epub", label = "EPUB", onClick = { controller.setFormat("epub") })
+                                        ComicPillChip(selected = st.unitMode == "chapter", label = "每话独立", onClick = { controller.setUnitMode("chapter") })
+                                        ComicPillChip(selected = st.unitMode == "selection", label = "合卷", onClick = { controller.setUnitMode("selection") })
+                                        ComicPillChip(
+                                            selected = st.direction == "rtl",
+                                            label = if (st.direction == "rtl") "右至左" else "左至右",
+                                            onClick = { controller.setDirection(if (st.direction == "rtl") "ltr" else "rtl") },
+                                        )
+                                    }
+                                    Text(
+                                        "成品 ${st.productCount} 个 · 预计大小 ${st.sizeText}\n示例：${st.sampleName} · 保存到 Download/LumaComics（不覆盖同名）",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        color = p.textSecondary,
+                                    )
+                                    if (st.planProblems.isNotEmpty()) {
+                                        Text(st.planProblems.first(), color = p.danger, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (isCompactHeight) {
+                                        Button(
+                                            onClick = { controller.startSelected() },
+                                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                            ),
+                                            enabled = st.enabled && st.planReady,
+                                        ) { Text("确认并开始${if (st.isLocal) "成书" else "下载"}") }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!isCompactHeight) {
+                            Button(
+                                onClick = { controller.startSelected() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                                    .defaultMinSize(minHeight = 48.dp),
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                enabled = st.enabled && st.planReady,
+                            ) { Text("确认并开始${if (st.isLocal) "成书" else "下载"}") }
+                        }
+                    }
+                }
+
+                1 -> {
+                    if (st.tasks.isEmpty()) {
+                        LumaEmptyState(
+                            icon = Icons.Rounded.Queue,
+                            title = "暂无漫画任务",
+                            message = "在「发现」中选择在线章节或本地图片目录后开始成书。",
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
+                            contentPadding = PaddingValues(vertical = LumaSpace.Sm),
+                        ) {
+                            items(st.tasks, key = { it.taskId }) { t ->
+                                LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            "${t.title} · ${t.subtitle}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = p.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(t.currentChapter.ifBlank { t.statusText }, style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                                        Text(
+                                            "${t.statusText} · 页 ${t.completedPages}/${if (t.totalPages > 0) t.totalPages else "待定"}" + if (t.failedPages > 0) " · 失败 ${t.failedPages}" else "",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                            color = p.textMuted,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (t.canPause) TextButton(onClick = { controller.pauseTask(t.taskId) }) { Text("暂停", color = p.textPrimary) }
+                                            if (t.canResume) TextButton(onClick = { controller.resumeTask(t.taskId) }) { Text("恢复", color = p.accent) }
+                                            if (t.canCancel) TextButton(onClick = { controller.cancelTask(t.taskId) }) { Text("取消", color = p.danger) }
+                                            if (t.products.isNotEmpty()) {
+                                                t.products.take(2).forEachIndexed { idx, u ->
+                                                    TextButton(onClick = { controller.openProduct(u, t.productNames.getOrElse(idx) { "book.epub" }) }) {
+                                                        Text("打开${idx + 1}", color = p.accent)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        t.failures.take(2).forEach {
+                                            Text(it, style = MaterialTheme.typography.labelSmall, color = p.danger)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            else -> {
-                if (st.library.isEmpty()) {
-                    LumaEmptyState(
-                        icon = Icons.AutoMirrored.Rounded.MenuBook,
-                        title = "成品库为空",
-                        message = "完成的 CBZ / EPUB 会保存在 Download/LumaComics。",
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
-                        contentPadding = PaddingValues(vertical = LumaSpace.Sm),
-                    ) {
-                        items(st.library, key = { it.first }) { (uri, name, _) ->
-                            LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { controller.openProduct(uri, name) }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(name, style = MaterialTheme.typography.bodyMedium, color = p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("Download/LumaComics · 点击调用外部阅读器", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                else -> {
+                    if (st.library.isEmpty()) {
+                        LumaEmptyState(
+                            icon = Icons.AutoMirrored.Rounded.MenuBook,
+                            title = "成品库为空",
+                            message = "完成的 CBZ / EPUB 会保存在 Download/LumaComics。",
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
+                            contentPadding = PaddingValues(vertical = LumaSpace.Sm),
+                        ) {
+                            items(st.library, key = { it.first }) { (uri, name, _) ->
+                                LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { controller.openProduct(uri, name) }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(name, style = MaterialTheme.typography.bodyMedium, color = p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("Download/LumaComics · 点击调用外部阅读器", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                                        }
+                                        TextButton(onClick = { controller.openProduct(uri, name) }) { Text("打开", color = p.accent) }
                                     }
-                                    TextButton(onClick = { controller.openProduct(uri, name) }) { Text("打开", color = p.accent) }
                                 }
                             }
                         }
@@ -543,108 +926,23 @@ internal fun ComicScreen(
 }
 
 @Composable
-private fun ComicStatusSection(
-    st: ComicUiState,
-    controller: ComicController,
-    modifier: Modifier = Modifier,
+private fun DetailMetaPill(
+    text: String,
+    highlight: Boolean = false,
 ) {
     val p = LumaTheme.palette
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm)) {
-        // Compact status + toggles card
-        LumaInsetGroup(cornerRadius = 16.dp, containerColor = p.surface) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    LumaStatusPill(
-                        label = st.sourceHealthLabel + if (st.sourceCooldownSec > 0) " · ${st.sourceCooldownSec}s" else "",
-                        tint = when (st.sourceHealthState) {
-                            SourceHealth.HEALTHY -> p.success
-                            SourceHealth.DEGRADED, SourceHealth.RATE_LIMITED -> p.warning
-                            SourceHealth.AUTH_REQUIRED, SourceHealth.UNREACHABLE, SourceHealth.SCHEMA_CHANGED -> p.danger
-                            else -> p.textMuted
-                        },
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(
-                            onClick = { controller.setEnabled(!st.enabled); controller.setPageTab(0) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                if (st.enabled) "已开启" else "已关闭",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (st.enabled) p.textPrimary else p.textMuted,
-                            )
-                        }
-                        Text("在线源", style = MaterialTheme.typography.labelSmall, color = p.textSecondary)
-                        Switch(
-                            checked = st.onlineEnabled,
-                            onCheckedChange = { controller.setOnlineEnabled(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            ),
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "成功 ${st.sourceOkCount} / 失败 ${st.sourceFailCount}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = p.textMuted,
-                    )
-                    if (st.sourceCooldownSec > 0) {
-                        TextButton(
-                            onClick = { controller.resetSourceCooldown() },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            Text("解除冷却", style = MaterialTheme.typography.labelSmall, color = p.accent)
-                        }
-                    }
-                }
-                if (st.sourceRecoveryHint.isNotEmpty() && st.sourceHealthState != SourceHealth.HEALTHY && st.sourceHealthState != SourceHealth.UNKNOWN) {
-                    Text(
-                        text = st.sourceRecoveryHint,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = p.textSecondary,
-                    )
-                }
-            }
-        }
-
-        if (!st.enabled) {
-            LumaInsetGroup(cornerRadius = 14.dp, containerColor = p.surface) {
-                Text(
-                    "漫画新任务已关闭。可在上方点击「已关闭」重新开启；旧成品与历史仍保留在成品库。",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = p.textSecondary,
-                )
-            }
-        }
-
-        if (st.errorText.isNotEmpty() || st.noticeText.isNotEmpty()) {
-            val isErr = st.errorText.isNotEmpty()
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = if (isErr) p.danger.copy(alpha = 0.12f) else p.surface,
-                border = BorderStroke(0.5.dp, if (isErr) p.danger.copy(alpha = 0.4f) else p.separator),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Text(
-                    text = if (isErr) st.errorText else st.noticeText,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isErr) p.danger else p.textSecondary,
-                )
-            }
-        }
+    Surface(
+        shape = CircleShape,
+        color = if (highlight) p.accentSoft else p.activePill,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (highlight) p.accent else p.textSecondary,
+            fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            maxLines = 1,
+        )
     }
 }
 

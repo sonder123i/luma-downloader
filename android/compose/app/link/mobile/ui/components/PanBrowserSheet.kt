@@ -32,8 +32,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
 import app.link.mobile.ui.components.LumaHairline
 import app.link.mobile.ui.components.LumaInsetGroup
+import app.link.mobile.ui.components.LumaTextField
 import app.link.mobile.ui.theme.LumaSpace
 import app.link.mobile.ui.theme.LumaTheme
 
@@ -126,23 +125,13 @@ internal fun PanBrowserSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = p.textSecondary,
                             )
-                            OutlinedTextField(
+                            LumaTextField(
                                 value = tokenInput,
                                 onValueChange = { if (it.length <= 8220) tokenInput = it },
                                 label = { Text("访问令牌") },
                                 singleLine = true,
                                 isError = state.tokenError != null,
                                 supportingText = state.tokenError?.let { msg -> { Text(msg) } },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = p.bg,
-                                    unfocusedContainerColor = p.bg,
-                                    focusedBorderColor = p.accent,
-                                    unfocusedBorderColor = p.separator,
-                                    focusedTextColor = p.textPrimary,
-                                    unfocusedTextColor = p.textPrimary,
-                                    cursorColor = p.accent,
-                                ),
                                 visualTransformation = PasswordVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Password,

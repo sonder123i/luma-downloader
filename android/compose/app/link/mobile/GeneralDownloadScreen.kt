@@ -1,7 +1,5 @@
 package app.link.mobile
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
@@ -29,9 +26,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,16 +38,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.link.mobile.ui.components.LumaEmptyState
 import app.link.mobile.ui.components.LumaHairline
 import app.link.mobile.ui.components.LumaInsetGroup
 import app.link.mobile.ui.components.LumaSectionHeader
+import app.link.mobile.ui.components.LumaSegmentedControl
 import app.link.mobile.ui.components.LumaStatusPill
+import app.link.mobile.ui.components.LumaTextField
 import app.link.mobile.ui.theme.LumaSpace
 import app.link.mobile.ui.theme.LumaTheme
 import java.util.Locale
@@ -99,35 +93,11 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
         }
         Spacer(Modifier.height(LumaSpace.Md))
 
-        // Clean Apple-style segmented tab track
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = CircleShape,
-            color = p.surface,
-            border = BorderStroke(0.5.dp, p.separator),
-        ) {
-            Row(modifier = Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                tabNames.forEachIndexed { idx, label ->
-                    val sel = st.pageTab == idx
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(CircleShape)
-                            .background(if (sel) p.activePill else Color.Transparent)
-                            .clickable { controller.setPageTab(idx) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (sel) p.textPrimary else p.textSecondary,
-                        )
-                    }
-                }
-            }
-        }
+        LumaSegmentedControl(
+            items = tabNames,
+            selectedIndex = st.pageTab,
+            onSelect = controller::setPageTab,
+        )
         Spacer(Modifier.height(LumaSpace.Md))
 
         if (!st.enabled) {
@@ -159,21 +129,12 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                     horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedTextField(
+                    LumaTextField(
                         value = urlInput,
                         onValueChange = { urlInput = it },
                         modifier = Modifier.weight(1f),
                         placeholder = { Text("粘贴 HTTPS 文件直链", color = p.textMuted) },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = p.accent,
-                            unfocusedBorderColor = p.separator,
-                            focusedContainerColor = p.surface,
-                            unfocusedContainerColor = p.surface,
-                            focusedTextColor = p.textPrimary,
-                            unfocusedTextColor = p.textPrimary,
-                        ),
                     )
                     Button(
                         enabled = st.enabled,
@@ -297,20 +258,11 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                     style = MaterialTheme.typography.bodySmall,
                     color = p.textSecondary,
                 )
-                OutlinedTextField(
+                LumaTextField(
                     value = st.batchInput,
                     onValueChange = { controller.setBatchInput(it) },
                     modifier = Modifier.fillMaxWidth().height(200.dp),
                     placeholder = { Text("https://example.com/file.zip", color = p.textMuted) },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = p.accent,
-                        unfocusedBorderColor = p.separator,
-                        focusedContainerColor = p.surface,
-                        unfocusedContainerColor = p.surface,
-                        focusedTextColor = p.textPrimary,
-                        unfocusedTextColor = p.textPrimary,
-                    ),
                 )
                 Button(
                     enabled = st.enabled,

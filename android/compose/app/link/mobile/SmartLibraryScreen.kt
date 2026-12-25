@@ -38,7 +38,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
@@ -51,14 +50,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,7 +72,9 @@ import app.link.mobile.ui.components.LumaEmptyState
 import app.link.mobile.ui.components.LumaHairline
 import app.link.mobile.ui.components.LumaInsetGroup
 import app.link.mobile.ui.components.LumaSectionHeader
+import app.link.mobile.ui.components.LumaSegmentedControl
 import app.link.mobile.ui.components.LumaStatusPill
+import app.link.mobile.ui.components.LumaTextField
 import app.link.mobile.ui.theme.LinkExpressiveTheme
 import app.link.mobile.ui.theme.LumaSpace
 import app.link.mobile.ui.theme.LumaTheme
@@ -169,25 +167,6 @@ private class SmartLibraryActions(
     val clearBanner: () -> Unit = {},
     val saveSubscription: (String, String, String) -> Unit = { _, _, _ -> },
 )
-
-@Composable
-private fun lumaFieldColors(): TextFieldColors {
-    val p = LumaTheme.palette
-    return OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = p.surface,
-        unfocusedContainerColor = p.surface,
-        disabledContainerColor = p.surface.copy(alpha = 0.6f),
-        focusedBorderColor = p.accent,
-        unfocusedBorderColor = p.separator,
-        disabledBorderColor = p.separator,
-        focusedTextColor = p.textPrimary,
-        unfocusedTextColor = p.textPrimary,
-        disabledTextColor = p.textMuted,
-        focusedLabelColor = p.accent,
-        unfocusedLabelColor = p.textSecondary,
-        cursorColor = p.accent,
-    )
-}
 
 @Composable
 private fun LumaPillChip(
@@ -298,42 +277,14 @@ private fun SmartLibraryScreenContent(
 
     val p = LumaTheme.palette
     Column(modifier = modifier.fillMaxSize().background(p.bg)) {
-        // Unified segmented tab bar matching TasksSurface / GeneralDownloadScreen / ComicScreen
-        Surface(
+        LumaSegmentedControl(
+            items = listOf("资源库", "书架", "订阅与规则"),
+            selectedIndex = uiState.pageTab,
+            onSelect = actions.setPageTab,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = LumaSpace.Lg, vertical = 6.dp),
-            shape = CircleShape,
-            color = p.surface,
-            border = BorderStroke(0.5.dp, p.separator),
-        ) {
-            Row(
-                modifier = Modifier.padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                listOf(0 to "资源库", 1 to "书架", 2 to "订阅与规则").forEach { (idx, label) ->
-                    val selected = uiState.pageTab == idx
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) p.activePill else androidx.compose.ui.graphics.Color.Transparent)
-                            .clickable { actions.setPageTab(idx) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) p.textPrimary else p.textSecondary,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-            }
-        }
+        )
 
         if (!uiState.statusBanner.isNullOrBlank()) {
             LumaInsetGroup(
@@ -403,12 +354,10 @@ private fun SmartLibraryScreenContent(
             onDismissRequest = { tagDialogOpen = false },
             title = "批量添加标签",
             text = {
-                OutlinedTextField(
+                LumaTextField(
                     value = tagInput,
                     onValueChange = { tagInput = it },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = lumaFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("标签名称") },
                     placeholder = { Text("例如：待看、精选", color = p.textMuted) },
@@ -492,22 +441,18 @@ private fun SmartLibraryScreenContent(
             title = "添加订阅",
             text = {
                 Column {
-                    OutlinedTextField(
+                    LumaTextField(
                         value = name,
                         onValueChange = { name = it },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = lumaFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("订阅名称") },
                     )
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
+                    LumaTextField(
                         value = url,
                         onValueChange = { url = it },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = lumaFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("来源标识或 https 链接") },
                     )
@@ -560,20 +505,13 @@ private fun ResourceTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            OutlinedTextField(
+            LumaTextField(
                 value = uiState.query,
                 onValueChange = { actions.setQuery(it) },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = lumaFieldColors(),
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("搜索标题、作者、标签…", maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.textMuted) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = p.textMuted) },
-                trailingIcon = {
-                    if (uiState.query.isNotEmpty()) {
-                        IconButton(onClick = { actions.setQuery("") }) { Icon(Icons.Rounded.Close, contentDescription = "清空搜索", tint = p.textMuted) }
-                    }
-                },
             )
             IconButton(
                 onClick = { actions.setViewMode(if (uiState.viewMode == SmartLibraryViewMode.GRID) SmartLibraryViewMode.LIST else SmartLibraryViewMode.GRID) },

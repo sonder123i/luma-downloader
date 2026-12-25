@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -80,7 +79,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -94,6 +95,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.link.mobile.ui.components.LumaToastController
+import app.link.mobile.ui.components.LumaToastHost
+import app.link.mobile.ui.components.LumaToastTone
+import app.link.mobile.ui.components.lumaPressScale
+import app.link.mobile.ui.components.rememberLumaToastController
 import app.link.mobile.ui.theme.LinkExpressiveTheme
 import app.link.mobile.ui.theme.LumaMotion
 import app.link.mobile.ui.theme.LumaSpace
@@ -111,6 +117,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             LinkExpressiveTheme {
+                val toastController = rememberLumaToastController()
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -142,11 +149,11 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     viewModel.events.collect { ev ->
                         when (ev) {
-                            is UiEvent.Toast -> Toast.makeText(this@MainActivity, ev.message, Toast.LENGTH_SHORT).show()
+                            is UiEvent.Toast -> toastController.show(ev.message, tone = lumaToastTone(ev.message))
                             UiEvent.PickDocument -> try {
                                 openDocsLauncher.launch(arrayOf("*/*"))
                             } catch (_: ActivityNotFoundException) {
-                                Toast.makeText(this@MainActivity, "未找到系统文件选择器。", Toast.LENGTH_SHORT).show()
+                                toastController.show("未找到系统文件选择器。", LumaToastTone.Error)
                             }
                             UiEvent.RequestNotifyPermission -> {
                                 if (Build.VERSION.SDK_INT >= 33 &&
@@ -163,14 +170,14 @@ class MainActivity : ComponentActivity() {
                                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     )
                                 } catch (_: RuntimeException) {
-                                    Toast.makeText(this@MainActivity, "请到 Download/Link 查看文件。", Toast.LENGTH_SHORT).show()
+                                    toastController.show("请到 Download/Link 查看文件。", LumaToastTone.Info)
                                 }
                             }
                             is UiEvent.OpenExternalUrl -> {
                                 try {
                                     startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(ev.url)))
                                 } catch (_: ActivityNotFoundException) {
-                                    Toast.makeText(this@MainActivity, "请安装浏览器或对应网盘应用。", Toast.LENGTH_SHORT).show()
+                                    toastController.show("请安装浏览器或对应网盘应用。", LumaToastTone.Info)
                                 }
                             }
                         }
@@ -180,11 +187,12 @@ class MainActivity : ComponentActivity() {
                 LinkAppShell(
                     uiState = uiState,
                     viewModel = viewModel,
+                    toastController = toastController,
                     onPickDocuments = {
                         try {
                             openDocsLauncher.launch(arrayOf("*/*"))
                         } catch (_: ActivityNotFoundException) {
-                            Toast.makeText(this@MainActivity, "未找到系统文件选择器。", Toast.LENGTH_SHORT).show()
+                            toastController.show("未找到系统文件选择器。", LumaToastTone.Error)
                         }
                     },
                 )
@@ -217,6 +225,7 @@ class MainActivity : ComponentActivity() {
 private fun LinkAppShell(
     uiState: LinkUiState,
     viewModel: LinkViewModel,
+    toastController: LumaToastController,
     onPickDocuments: () -> Unit,
 ) {
     var showAbout by remember { mutableStateOf(false) }
@@ -621,7 +630,18 @@ private fun LinkAppShell(
         if (showAbout) {
             AboutSheet(onDismiss = { showAbout = false })
         }
+
+        LumaToastHost(
+            controller = toastController,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
+}
+
+private fun lumaToastTone(message: String): LumaToastTone = when {
+    "失败" in message || "错误" in message || "未找到" in message || "无法" in message -> LumaToastTone.Error
+    "已保存" in message || "已复制" in message || "已加入" in message -> LumaToastTone.Success
+    else -> LumaToastTone.Info
 }
 
 /**
@@ -712,6 +732,7 @@ private fun LumaDockItem(
     modifier: Modifier = Modifier,
 ) {
     val p = LumaTheme.palette
+    val haptic = LocalHapticFeedback.current
     val pillColor by animateColorAsState(
         targetValue = if (selected) p.activePill else Color.Transparent,
         animationSpec = tween(LumaMotion.StateMs, easing = LumaMotion.EaseOut),
@@ -727,6 +748,7 @@ private fun LumaDockItem(
     Column(
         modifier = modifier
             .height(itemHeight)
+            .lumaPressScale()
             .clip(CircleShape)
             .background(pillColor)
             .semantics {
@@ -737,7 +759,12 @@ private fun LumaDockItem(
                 interactionSource = interaction,
                 indication = ripple(bounded = true, color = p.textPrimary),
                 role = Role.Tab,
-                onClick = onClick,
+                onClick = {
+                    if (!selected) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    onClick()
+                },
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

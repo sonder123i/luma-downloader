@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPasteGo
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +57,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -71,9 +75,11 @@ import app.link.mobile.BiliCardState
 import app.link.mobile.DirectPickOptions
 import app.link.mobile.LinkPlanner
 import app.link.mobile.LinkUiState
+import app.link.mobile.ui.components.LumaCoverImage
 import app.link.mobile.ui.components.LumaHairline
 import app.link.mobile.ui.components.LumaInsetGroup
 import app.link.mobile.ui.components.LumaSectionHeader
+import app.link.mobile.ui.components.lumaPressScale
 import app.link.mobile.ui.theme.LumaMotion
 import app.link.mobile.ui.theme.LumaSpace
 import app.link.mobile.ui.theme.LumaTheme
@@ -355,7 +361,9 @@ internal fun GeminiWorkspace(
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .lumaPressScale(),
                     ) {
                         Text("识别链接", fontWeight = FontWeight.Medium)
                         Spacer(Modifier.width(5.dp))
@@ -488,7 +496,9 @@ private fun HeroQuickChip(
         shape = CircleShape,
         color = p.surface,
         border = BorderStroke(0.5.dp, p.separator),
-        modifier = modifier.defaultMinSize(minHeight = 46.dp),
+        modifier = modifier
+            .defaultMinSize(minHeight = 46.dp)
+            .lumaPressScale(),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 12.dp),
@@ -893,9 +903,55 @@ private fun BiliSection(
     }
 
     val part = video.parts[state.selectedPartIndex.coerceIn(video.parts.indices)]
+    val durationLabel = if (video.durationSec > 0) {
+        val total = video.durationSec
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s)
+        else String.format(Locale.ROOT, "%02d:%02d", m, s)
+    } else ""
+
     Column(verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm)) {
+        if (video.coverUrl.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(14.dp)),
+            ) {
+                LumaCoverImage(
+                    url = video.coverUrl,
+                    contentDescription = video.title,
+                    placeholderIcon = Icons.Rounded.PlayCircleOutline,
+                    referer = "https://www.bilibili.com/",
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (durationLabel.isNotEmpty()) {
+                    Surface(
+                        color = Color(0xBF000000),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp),
+                    ) {
+                        Text(
+                            text = durationLabel,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
         Text(video.title, style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
-        Text("共 ${video.parts.size} 集", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+        val metaParts = buildList {
+            if (video.author.isNotEmpty()) add("UP 主：${video.author}")
+            add("共 ${video.parts.size} 集")
+            if (durationLabel.isNotEmpty() && video.coverUrl.isEmpty()) add(durationLabel)
+        }
+        Text(metaParts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
         OutlinedButton(
             onClick = onOpenPartPicker,
             shape = CircleShape,

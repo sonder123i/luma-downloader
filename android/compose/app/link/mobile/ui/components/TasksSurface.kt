@@ -1,12 +1,8 @@
 package app.link.mobile
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,19 +40,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,6 +54,7 @@ import app.link.mobile.LinkUiState
 import app.link.mobile.TaskSnapshot
 import app.link.mobile.ui.components.LumaEmptyState
 import app.link.mobile.ui.components.LumaInsetGroup
+import app.link.mobile.ui.components.LumaSegmentedControl
 import app.link.mobile.ui.components.LumaStatusPill
 import app.link.mobile.ui.theme.LumaMotion
 import app.link.mobile.ui.theme.LumaSpace
@@ -124,7 +114,7 @@ internal fun TasksSurface(
             }
             Spacer(Modifier.height(LumaSpace.Md))
 
-            LumaSegmentedFilter(
+            LumaSegmentedControl(
                 items = filterNames,
                 selectedIndex = uiState.taskFilter,
                 onSelect = onSelectFilter,
@@ -275,66 +265,6 @@ internal fun TasksSurface(
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LumaSegmentedFilter(
-    items: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-) {
-    val p = LumaTheme.palette
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = CircleShape,
-        color = p.surface,
-        border = BorderStroke(0.5.dp, p.separator),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            items.forEachIndexed { index, title ->
-                val isSelected = selectedIndex == index
-                val bg by animateColorAsState(
-                    targetValue = if (isSelected) p.activePill else Color.Transparent,
-                    animationSpec = tween(LumaMotion.StateMs, easing = LumaMotion.EaseOut),
-                    label = "segBg",
-                )
-                val textColor by animateColorAsState(
-                    targetValue = if (isSelected) p.textPrimary else p.textSecondary,
-                    animationSpec = tween(LumaMotion.StateMs, easing = LumaMotion.EaseOut),
-                    label = "segText",
-                )
-                val interaction = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(40.dp)
-                        .clip(CircleShape)
-                        .background(bg)
-                        .semantics { selected = isSelected }
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = ripple(bounded = true, color = p.textPrimary),
-                            role = Role.Tab,
-                            onClick = { onSelect(index) },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = textColor,
-                        maxLines = 1,
-                    )
                 }
             }
         }

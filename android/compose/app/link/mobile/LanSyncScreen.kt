@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -28,8 +27,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +40,7 @@ import app.link.mobile.ui.components.LumaHairline
 import app.link.mobile.ui.components.LumaInsetGroup
 import app.link.mobile.ui.components.LumaSectionHeader
 import app.link.mobile.ui.components.LumaStatusPill
+import app.link.mobile.ui.components.LumaTextField
 import app.link.mobile.ui.theme.LumaSpace
 import app.link.mobile.ui.theme.LumaTheme
 
@@ -58,19 +56,6 @@ internal fun LanSyncScreen(
 ) {
     val st by vm.state.collectAsStateWithLifecycle()
     val p = LumaTheme.palette
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = p.surface,
-        unfocusedContainerColor = p.surface,
-        disabledContainerColor = p.surface.copy(alpha = 0.6f),
-        focusedBorderColor = p.accent,
-        unfocusedBorderColor = p.separator,
-        disabledBorderColor = p.separator,
-        focusedTextColor = p.textPrimary,
-        unfocusedTextColor = p.textPrimary,
-        focusedLabelColor = p.accent,
-        unfocusedLabelColor = p.textSecondary,
-        cursorColor = p.accent,
-    )
 
     Column(
         modifier = Modifier
@@ -201,14 +186,12 @@ internal fun LanSyncScreen(
         // Pairing URI quick import
         Column(verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm)) {
             LumaSectionHeader("配对 URI（可选）")
-            OutlinedTextField(
+            LumaTextField(
                 value = st.pairingUri,
                 onValueChange = vm::setPairingUri,
                 label = { Text("luma-lan://pair?...&fp=...") },
                 singleLine = true,
                 enabled = !st.busy,
-                shape = RoundedCornerShape(14.dp),
-                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedButton(
@@ -231,45 +214,37 @@ internal fun LanSyncScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
             ) {
-                OutlinedTextField(
+                LumaTextField(
                     value = st.host,
                     onValueChange = vm::setHost,
                     label = { Text("电脑内网 IP") },
                     singleLine = true,
                     enabled = !st.busy,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
                     modifier = Modifier.weight(1.7f),
                 )
-                OutlinedTextField(
+                LumaTextField(
                     value = st.portText,
                     onValueChange = vm::setPortText,
                     label = { Text("端口") },
                     singleLine = true,
                     enabled = !st.busy,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
                     modifier = Modifier.weight(1f),
                 )
             }
-            OutlinedTextField(
+            LumaTextField(
                 value = st.pairCode,
                 onValueChange = vm::setPairCode,
                 label = { Text("6 位一次性配对码") },
                 singleLine = true,
                 enabled = !st.busy,
-                shape = RoundedCornerShape(14.dp),
-                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            LumaTextField(
                 value = st.tlsPin,
                 onValueChange = vm::setTlsPin,
                 label = { Text("TLS 证书指纹（64 位 SHA-256，真机必填）") },
                 singleLine = true,
                 enabled = !st.busy,
-                shape = RoundedCornerShape(14.dp),
-                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -304,13 +279,11 @@ internal fun LanSyncScreen(
         // Handoff URL section
         Column(verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm)) {
             LumaSectionHeader("发送链接到电脑")
-            OutlinedTextField(
+            LumaTextField(
                 value = st.handoffUrl,
                 onValueChange = vm::setHandoffUrl,
                 label = { Text("公开链接（HTTPS）") },
                 enabled = !st.busy && st.paired,
-                shape = RoundedCornerShape(14.dp),
-                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth(),
             )
             Button(

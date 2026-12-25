@@ -54,16 +54,35 @@ data class ComicTaskItem(
     val canRetry: Boolean = false,
 )
 
+data class ComicDiscoverItem(
+    val workId: String,
+    val title: String,
+    val author: String,
+    val statusText: String,
+    val description: String,
+    val coverUrl: String?,
+    val sourceId: String,
+)
+
 data class ComicUiState(
     val enabled: Boolean = true,
     val onlineEnabled: Boolean = true,
     val busy: Boolean = false,
-    val pageTab: Int = 0,        // 0=作品与选话, 1=漫画任务, 2=成品库
+    val pageTab: Int = 0,        // 0=发现/选话, 1=漫画任务, 2=成品库
+    val browseMode: String = "update", // update / category / ranking
+    val discoverItems: List<ComicDiscoverItem> = emptyList(),
+    val discoverBusy: Boolean = false,
+    val activeSourceId: String = "mangadex",
+    val availableSources: List<Pair<String, String>> = listOf("mangadex" to "MangaDex（公开 API）"),
     val workTitle: String = "",
     val workAuthor: String = "",
     val workDescription: String = "",
     val workStatus: String = "",
+    val workCoverUrl: String = "",
+    val workUpdatedAt: String = "",
+    val workTags: List<String> = emptyList(),
     val workSourceLabel: String = "",
+    val isFavorite: Boolean = false,
     val isLocal: Boolean = false,
     val chapterTotal: Int = 0,
     val groups: List<Pair<String, String>> = emptyList(),  // groupId -> label
@@ -211,6 +230,119 @@ internal class ComicController(
         }
     }
 
+    // ---- discover grid (update / category / ranking) ----
+    fun loadDiscover(mode: String = _state.value.browseMode) {
+        if (!_state.value.onlineEnabled) {
+            _state.update { it.copy(browseMode = mode, discoverBusy = false) }
+            return
+        }
+        val rem = healthTracker.cooldownRemaining(mdSource.id())
+        if (rem > 0.0) {
+            val secs = kotlin.math.ceil(rem).toInt().coerceAtLeast(1)
+            syncHealth()
+            _state.update { it.copy(browseMode = mode, discoverBusy = false, errorText = "来源冷却中，请等待约 ${secs} 秒后再试。") }
+            return
+        }
+        _state.update { it.copy(browseMode = mode, discoverBusy = true, errorText = "") }
+        controllerScope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) {
+                    mdSource.browse(mode, ComicSource.CancelToken())
+                }
+                healthTracker.recordSuccess(mdSource.id())
+                syncHealth()
+                _state.update {
+                    it.copy(
+                        discoverBusy = false,
+                        discoverItems = list.map { s ->
+                            ComicDiscoverItem(
+                                workId = s.workId,
+                                title = s.title,
+                                author = s.author,
+                                statusText = s.statusText,
+                                description = s.description,
+                                coverUrl = s.coverUrl,
+                                sourceId = s.sourceId,
+                            )
+                        },
+                    )
+                }
+            } catch (e: ComicSourceException) {
+                healthTracker.recordFailure(mdSource.id(), e.code, null)
+                syncHealth()
+                _state.update { it.copy(discoverBusy = false, errorText = humanError(e.code, e.message)) }
+            } catch (e: Exception) {
+                healthTracker.recordFailure(mdSource.id(), "network_failed", null)
+                syncHealth()
+                _state.update { it.copy(discoverBusy = false, errorText = "加载发现列表失败：请检查网络连接后重试") }
+            }
+        }
+    }
+
+    fun selectSource(sourceId: String) {
+        _state.update { it.copy(activeSourceId = sourceId) }
+        if (sourceId == mdSource.id()) loadDiscover(_state.value.browseMode)
+    }
+
+    fun openDiscoverItem(item: ComicDiscoverItem) {
+        searchOrOpen(item.workId)
+    }
+
+    fun clearActiveWork() {
+        book = null
+        selected.clear()
+        undoSnapshot = null
+        previewKey = null
+        _state.update {
+            it.copy(
+                workTitle = "",
+                workAuthor = "",
+                workDescription = "",
+                workStatus = "",
+                workCoverUrl = "",
+                workUpdatedAt = "",
+                workTags = emptyList(),
+                workSourceLabel = "",
+                isFavorite = false,
+                chapterTotal = 0,
+                groups = emptyList(),
+                selectedKeys = emptyList(),
+                errorText = "",
+                noticeText = "",
+            )
+        }
+    }
+
+    fun toggleFavorite() {
+        val b = book ?: return
+        val favs = prefs.getStringSet("favoriteWorks", emptySet())?.toMutableSet() ?: mutableSetOf()
+        val key = "${b.sourceId}:${b.workId}"
+        val nowFav = if (favs.contains(key)) {
+            favs.remove(key); false
+        } else {
+            favs.add(key); true
+        }
+        prefs.edit { putStringSet("favoriteWorks", favs) }
+        _state.update {
+            it.copy(
+                isFavorite = nowFav,
+                noticeText = if (nowFav) "已加入漫画收藏。" else "已取消漫画收藏。",
+            )
+        }
+    }
+
+    fun downloadSingleChapter(key: String) {
+        val prev = selected.toList()
+        selected.clear()
+        selected.add(key)
+        recomputePlan()
+        startSelected()
+        // Restore previous selection if still browsing detail
+        selected.clear()
+        selected.addAll(prev)
+        recomputePlan()
+    }
+
     // ---- online search / link ----
     fun searchOrOpen(input: String) {
         val text = input.trim()
@@ -226,20 +358,35 @@ internal class ComicController(
             _state.update { it.copy(errorText = "来源冷却中，请等待约 ${secs} 秒后再试。") }
             return
         }
+        val isDirectIdOrUrl = mdSource.canHandle(text) ||
+            Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$").matches(text)
         _state.update { it.copy(busy = true, errorText = "", noticeText = "") }
         controllerScope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
-                    if (mdSource.canHandle(text)) {
+                if (isDirectIdOrUrl) {
+                    val result = withContext(Dispatchers.IO) {
                         mdSource.getCatalog(mdSourceWorkId(text), ComicSource.CancelToken())
-                    } else {
-                        val list = mdSource.search(text, ComicSource.CancelToken())
-                        mdSource.getCatalog(list.first().workId, ComicSource.CancelToken())
+                    }
+                    healthTracker.recordSuccess(mdSource.id())
+                    syncHealth()
+                    applyBook(result, isLocal = false, notice = "已加载《${result.title}》目录，共 ${result.chapters.size} 话。")
+                } else {
+                    val list = withContext(Dispatchers.IO) {
+                        mdSource.search(text, ComicSource.CancelToken())
+                    }
+                    healthTracker.recordSuccess(mdSource.id())
+                    syncHealth()
+                    clearActiveWork()
+                    _state.update {
+                        it.copy(
+                            busy = false,
+                            discoverItems = list.map { s ->
+                                ComicDiscoverItem(s.workId, s.title, s.author, s.statusText, s.description, s.coverUrl, s.sourceId)
+                            },
+                            noticeText = "找到 ${list.size} 部作品，点击封面查看详情与章节。",
+                        )
                     }
                 }
-                healthTracker.recordSuccess(mdSource.id())
-                syncHealth()
-                applyBook(result, isLocal = false, notice = "已加载《${result.title}》目录，共 ${result.chapters.size} 话，请勾选章节。")
             } catch (e: ComicSourceException) {
                 healthTracker.recordFailure(mdSource.id(), e.code, null)
                 syncHealth()
@@ -273,6 +420,8 @@ internal class ComicController(
         selected.clear()
         undoSnapshot = null
         previewKey = null
+        val favs = prefs.getStringSet("favoriteWorks", emptySet()) ?: emptySet()
+        val isFav = favs.contains("${w.sourceId}:${w.workId}")
         _state.update {
             it.copy(
                 busy = false,
@@ -280,7 +429,11 @@ internal class ComicController(
                 workAuthor = if (w.author.isBlank()) "未知" else w.author,
                 workDescription = w.description,
                 workStatus = w.statusText,
+                workCoverUrl = w.coverUrl ?: "",
+                workUpdatedAt = w.updatedAt ?: "",
+                workTags = w.tags.toList(),
                 workSourceLabel = if (isLocal) "本地目录" else "MangaDex（公开 API）",
+                isFavorite = isFav,
                 isLocal = isLocal,
                 chapterTotal = w.chapters.size,
                 groups = w.groups.map { g -> g.groupId to g.title },
