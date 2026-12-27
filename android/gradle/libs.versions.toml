@@ -1,6 +1,6 @@
 [versions]
 zxing = "3.5.3"
-agp = "9.4.1"
+agp = "9.5.3"
 kotlin = "2.5.0"
 composeBom = "2026.12.00"
 lifecycle = "2.9.4"
