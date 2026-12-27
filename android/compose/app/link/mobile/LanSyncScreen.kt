@@ -32,6 +32,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +64,7 @@ internal fun LanSyncScreen(
     onAddLocalDownload: (String) -> Unit = {},
 ) {
     val st by vm.state.collectAsStateWithLifecycle()
+    val pendingLinks by GeneralDownloadController.pendingLinks.collectAsStateWithLifecycle()
     val p = LumaTheme.palette
 
     Column(
@@ -68,18 +72,18 @@ internal fun LanSyncScreen(
             .fillMaxSize()
             .background(p.bg)
             .verticalScroll(rememberScrollState())
-            .padding(start = LumaSpace.Lg, top = LumaSpace.Sm, end = LumaSpace.Lg, bottom = 112.dp),
+            .padding(start = LumaSpace.Lg, top = LumaSpace.Sm, end = LumaSpace.Lg, bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(LumaSpace.Md),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "局域网协作",
-                    style = MaterialTheme.typography.titleLarge,
+                    "与电脑端安全配对，互传任务与记录",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = p.textPrimary,
                 )
                 LumaStatusPill(
@@ -88,7 +92,7 @@ internal fun LanSyncScreen(
                 )
             }
             Text(
-                "零云端 X25519 + HKDF 密钥确认配对，支持 SHA-256 证书指纹钉扎；绝不上传 Cookie 或登录令牌。",
+                "仅走局域网加密连接，不经云端、不上传 Cookie 或登录令牌。",
                 style = MaterialTheme.typography.bodySmall,
                 color = p.textSecondary,
             )
@@ -308,9 +312,9 @@ internal fun LanSyncScreen(
 
         // L07: Resolve any public link with the paired desktop Python engine.
         Column(verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm)) {
-            LumaSectionHeader("电脑全站点解析（L07）")
+            LumaSectionHeader("电脑辅助解析")
             Text(
-                "手机端不内置解析引擎；链接经已配对的局域网加密通道交给电脑端解析，仅返回脱敏元数据。",
+                "将公开链接发送至已配对的电脑。支持的站点可预览画质，部分公开文件可加入本机下载。",
                 style = MaterialTheme.typography.bodySmall,
                 color = p.textSecondary,
             )
@@ -346,6 +350,9 @@ internal fun LanSyncScreen(
                 }
             }
 
+            if (st.resolveError.isNotEmpty()) {
+                Text(st.resolveError, color = p.danger, style = MaterialTheme.typography.bodySmall)
+            }
             val result = st.resolveResult
             if (result != null) {
                 LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
@@ -420,8 +427,15 @@ internal fun LanSyncScreen(
                                         color = p.textSecondary,
                                     )
                                 }
-                                val safeUrl = LanSync.safePublicHttpsDownloadUrl(fmt.url)
+                                // DNS checks must not run during composition or reuse a previous format's URL.
+                                val checked by produceState<Pair<String, String?>?>(null, fmt.url) {
+                                    value = fmt.url to withContext(Dispatchers.IO) {
+                                        LanSync.safePublicHttpsDownloadUrl(fmt.url)
+                                    }
+                                }
+                                val safeUrl = checked?.takeIf { it.first == fmt.url }?.second
                                 if (safeUrl != null) {
+                                    val submitting = LanSync.directKey(safeUrl) in pendingLinks
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -435,11 +449,11 @@ internal fun LanSyncScreen(
                                             modifier = Modifier.defaultMinSize(minHeight = 46.dp),
                                         ) { Text("复制直链", style = MaterialTheme.typography.labelLarge) }
                                         Button(
-                                            enabled = !st.busy,
+                                            enabled = !st.busy && !submitting,
                                             onClick = { onAddLocalDownload(safeUrl) },
                                             shape = CircleShape,
                                             modifier = Modifier.defaultMinSize(minHeight = 46.dp),
-                                        ) { Text("加入本机下载", style = MaterialTheme.typography.labelLarge) }
+                                        ) { Text(if (submitting) "提交中…" else "加入本机下载", style = MaterialTheme.typography.labelLarge) }
                                     }
                                 }
                                 if (idx < result.formats.lastIndex) {

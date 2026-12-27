@@ -297,6 +297,29 @@ public final class QueueChecks {
         check(rbRetry>rbResume && rb.accept(id('2'),rbResume)==null);
         check(rb.accept(id('2'),rbRetry)==TransferQueue.State.QUEUED && rb.begin(id('2'),rbRetry));
 
+        // A delayed queued runnable loses the race to a newer writer in the two-worker pool.
+        check(!rb.finish(id('2'),rbResume,true));
+        check(!rb.begin(id('2'),rbRetry));
+        check(!rb.dropUnstarted(id('2'),rbRetry));
+        check(rb.hasWriter(id('2')) && !rb.canStart(id('2')));
+        int other=rb.activate(id('3'));
+        check(rb.begin(id('3'),other) && rb.activeCount()==2);
+        check(rb.finish(id('3'),other,false) && rb.activeCount()==1);
+        rb.pause(id('2'));
+        check(!rb.finish(id('2'),rbRetry,false) && rb.canStart(id('2')));
+        check(!rb.finish(id('2'),rbRetry,true));
+        check(rb.dropUnstarted(id('2'),rbRetry) && rb.ids().isEmpty());
+
+        // Token-scoped net pause never pauses a replacement task with a newer startToken.
+        TransferQueue tq=new TransferQueue();
+        int oldToken=tq.activate(id('4'));
+        check(tq.dropUnstarted(id('4'),oldToken));
+        int newToken=tq.activate(id('4'));
+        check(newToken!=oldToken && tq.pauseToken(id('4'),oldToken)==null);
+        check(tq.state(id('4'))==TransferQueue.State.QUEUED && tq.accept(id('4'),newToken)!=null);
+        check(tq.pauseToken(id('4'),newToken)==TransferQueue.State.QUEUED && tq.state(id('4'))==TransferQueue.State.PAUSED);
+        check(tq.canStart(id('4')));
+
         System.out.println("PASS "+count+" queue state checks");
     }
 }

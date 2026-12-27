@@ -43,7 +43,11 @@ Item {
         size: 13
         inset: 11
     }
-    component Choice: Action {
+    // Keep filter controls independent of the inline Action type across engine reloads.
+    component Choice: LinkButton {
+        paletteTokens: archive.tokens
+        size: 13
+        inset: 11
         id: control
         required property string caption
         required property var choices

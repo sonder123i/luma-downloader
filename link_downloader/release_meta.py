@@ -13,8 +13,8 @@ from .brand import CHANNEL, PRODUCT, RELEASE_LABEL, VERSION
 
 # Exact bytes of the source inputs reviewed for this preview. Never refresh on check.
 INPUTS = {
-    "pyproject.toml": "3387d82f6ece467ec35628070e096f92907bb5f210a0eda81c5f7a36766a79c6",
-    "uv.lock": "1a3de531df267f8cb2cd16ecf150b586dd15bceb0affc37bb7d701942e641a2d",
+    "pyproject.toml": "56c7b1a8dd790f6191816d7b3ea91423a85e55eeda502193d7858ea2ae2110c5",
+    "uv.lock": "36767051bce29a3d4e288fffd4caaf95ab9f25fcf23234cb2089c9bec9877943",
     "engines.lock.json": "7490a3ce98e6bda284c13ed16b110d4ff72187d85d66bb824a9a9a8654a32c46",
 }
 

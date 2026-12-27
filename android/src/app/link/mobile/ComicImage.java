@@ -28,13 +28,18 @@ final class ComicImage {
         if (!file.isFile()) throw new BadImage("missing");
         long len = file.length();
         if (len > 64L * 1024 * 1024) throw new BadImage("oversize");
-        byte[] all;
-        try (InputStream in = new FileInputStream(file)) {
-            java.io.ByteArrayOutputStream bufOut = new java.io.ByteArrayOutputStream();
-            byte[] chunk = new byte[65536];
-            for (int n; (n = in.read(chunk)) != -1; ) bufOut.write(chunk, 0, n);
-            all = bufOut.toByteArray();
+        // Avoid the growing output buffer and a second full-page allocation per worker.
+        byte[] all = new byte[(int) len];
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
+            in.readFully(all);
+            if (in.read() != -1) throw new BadImage("size_changed");
         }
+        return inspectBytes(all, maxPixels);
+    }
+
+    static Info inspectBytes(byte[] all, long maxPixels) throws IOException {
+        int len = all.length;
+        if (len > 64L * 1024 * 1024) throw new BadImage("oversize");
         if (all.length < 4) throw new BadImage("truncated");
         if (all[0] == 'R' && all[1] == 'I' && all[2] == 'F' && all[3] == 'F') throw new BadImage("unsupported");
         if (all[0] == '<') throw new BadImage("html");
@@ -46,7 +51,7 @@ final class ComicImage {
             w = wh[0]; h = wh[1];
             ext = ".png";
         } else if ((all[0] & 255) == 0xFF && (all[1] & 255) == 0xD8 && (all[2] & 255) == 0xFF) {
-            int[] wh = checkJpeg(all);
+            int[] wh = checkJpeg(all, maxPixels);
             w = wh[0]; h = wh[1]; ext = ".jpg";
         } else {
             throw new BadImage("unsupported");
@@ -59,7 +64,6 @@ final class ComicImage {
         int pos = 8;
         boolean ihdr = false, idat = false, iend = false;
         int w = 0, h = 0;
-        java.io.ByteArrayOutputStream idatBuf = new java.io.ByteArrayOutputStream();
         while (pos + 12 <= data.length) {
             int len = readBeInt(data, pos);
             if (len < 0 || pos + 12L + len > data.length) throw new BadImage("truncated");
@@ -78,11 +82,13 @@ final class ComicImage {
                 if (w <= 0 || h <= 0 || (long) w * h > maxPixels) throw new BadImage("oversize");
                 int ch = color == 0 || color == 3 ? 1 : color == 2 ? 3 : color == 4 ? 2 : color == 6 ? 4 : -1;
                 if (ch < 0 || data[pos + 18] != 0 || data[pos + 19] != 0 || (interlace != 0 && interlace != 1)) throw new BadImage("corrupt");
-                if (!(depth == 8 || depth == 16 || (color == 3 && (depth == 1 || depth == 2 || depth == 4)))) throw new BadImage("corrupt");
+                boolean depthOk = color == 0 ? (depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16)
+                    : color == 3 ? (depth == 1 || depth == 2 || depth == 4 || depth == 8)
+                    : (depth == 8 || depth == 16);
+                if (!depthOk) throw new BadImage("corrupt");
                 expectedRawLocal = expectedRawBytes(w, h, ch * depth, interlace);
             } else if (ctype == 0x49444154) {
                 idat = true;
-                idatBuf.write(data, pos + 8, len);
             } else if (ctype == 0x49454e44) {
                 if (len != 0 || !idat) throw new BadImage("corrupt");
                 iend = true;
@@ -94,15 +100,26 @@ final class ComicImage {
         if (!iend || !idat) throw new BadImage("truncated");
         Inflater inf = new Inflater();
         try {
-            inf.setInput(idatBuf.toByteArray());
+            // Feed validated IDAT slices directly, without assembling another full page.
+            int chunk = 8;
             byte[] buf = new byte[65536];
             long total = 0;
             final long expectedRaw = expectedRawLocal;
             while (!inf.finished()) {
+                if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("interrupted");
+                if (inf.needsInput()) {
+                    if (chunk >= pos) throw new BadImage("truncated");
+                    int len = readBeInt(data, chunk);
+                    if (readBeInt(data, chunk + 4) == 0x49444154 && len > 0) {
+                        inf.setInput(data, chunk + 8, len);
+                    }
+                    chunk += 12 + len;
+                    if (inf.needsInput()) continue;
+                }
                 int n = inf.inflate(buf);
                 total += n;
                 if (total > expectedRaw) throw new BadImage("corrupt");
-                if (n == 0 && inf.needsInput() && !inf.finished()) throw new BadImage("corrupt");
+                if (inf.needsDictionary() || (n == 0 && !inf.finished() && !inf.needsInput())) throw new BadImage("corrupt");
             }
             if (total != expectedRaw) throw new BadImage("corrupt");
         } catch (DataFormatException e) {
@@ -129,42 +146,62 @@ final class ComicImage {
         return total;
     }
 
-    private static int[] checkJpeg(byte[] d) throws IOException {
+    private static int[] checkJpeg(byte[] d, long maxPixels) throws IOException {
         int pos = 2;
         int w = 0, h = 0;
-        boolean sof = false, sos = false;
-        int last = -1;
+        boolean scanning = false, completedScan = false;
+        int scanBytes = 0;
         while (pos < d.length) {
             int b = d[pos++] & 255;
             if (b != 0xFF) {
-                if (sos) { last = b; continue; }
-                throw new BadImage("corrupt");
+                if (!scanning) throw new BadImage("corrupt");
+                if (b != ' ' && (b < 9 || b > 13)) scanBytes++;
+                continue;
             }
             while (pos < d.length && d[pos] == (byte) 0xFF) pos++;
             if (pos >= d.length) throw new BadImage("truncated");
             int marker = d[pos++] & 255;
             if (marker == 0x00) {
-                if (sos) { last = 0xFF; continue; }
+                if (scanning) { scanBytes++; continue; }
                 throw new BadImage("corrupt");
             }
-            if (marker == 0xD9) { last = 0xD9; break; }
-            if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) continue;
+            if (marker == 0x01) continue;
+            if (marker >= 0xD0 && marker <= 0xD7) {
+                if (!scanning) throw new BadImage("corrupt");
+                continue;
+            }
+            if (scanning) {
+                if (scanBytes == 0) throw new BadImage("corrupt");
+                completedScan = true;
+                scanning = false;
+            }
+            if (marker == 0xD9) {
+                if (!completedScan || pos != d.length) throw new BadImage("truncated");
+                return new int[]{w, h};
+            }
+            if (marker == 0xD8) throw new BadImage("corrupt");
             if (pos + 2 > d.length) throw new BadImage("truncated");
             int segLen = ((d[pos] & 255) << 8) | (d[pos + 1] & 255);
             pos += 2;
             if (segLen < 2 || pos + segLen - 2 > d.length) throw new BadImage("truncated");
             if (isSof(marker)) {
+                if (segLen < 9) throw new BadImage("corrupt");
+                int components = d[pos + 5] & 255;
+                if (components == 0 || segLen < 8 + 3 * components) throw new BadImage("corrupt");
                 h = ((d[pos + 1] & 255) << 8) | (d[pos + 2] & 255);
                 w = ((d[pos + 3] & 255) << 8) | (d[pos + 4] & 255);
                 if (w <= 0 || h <= 0) throw new BadImage("corrupt");
-                sof = true;
+                if ((long) w * h > maxPixels) throw new BadImage("oversize");
             } else if (marker == 0xDA) {
-                sos = true;
+                if (w == 0 || segLen < 6) throw new BadImage("corrupt");
+                int components = d[pos] & 255;
+                if (components == 0 || segLen < 6 + 2 * components) throw new BadImage("corrupt");
+                scanning = true;
+                scanBytes = 0;
             }
             pos += segLen - 2;
         }
-        if (!sof || !sos || last != 0xD9 || pos != d.length) throw new BadImage("truncated");
-        return new int[]{w, h};
+        throw new BadImage("truncated");
     }
 
     private static boolean isSof(int m) {

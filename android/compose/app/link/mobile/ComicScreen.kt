@@ -10,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -55,7 +54,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.DropdownMenu
+import me.saket.cascade.CascadeDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -95,6 +94,10 @@ import app.link.mobile.ui.components.LumaStatusPill
 import app.link.mobile.ui.theme.LumaSpace
 import app.link.mobile.ui.theme.LumaTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.animateContentSize
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -135,10 +138,13 @@ internal fun ComicScreen(
         cursorColor = p.accent,
     )
 
-    val chapterRows = remember(
-        st.selectedKeys, st.previewKey, st.selectedGroup, st.sortDesc, st.filterText,
-        st.workTitle, st.chapterTotal,
-    ) { controller.visibleChapterRows() }
+    val chapterRows = st.chapterRows
+    val checkedKeys = remember(st.selectedKeys) { st.selectedKeys.toHashSet() }
+    val detailList = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var more by remember(st.workTitle) { mutableStateOf(false) }
+    var outputOpen by remember(st.workTitle) { mutableStateOf(false) }
+    LaunchedEffect(st.workTitle) { if (st.workTitle.isNotEmpty()) detailList.scrollToItem(0) }
 
     val treeLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -167,12 +173,11 @@ internal fun ComicScreen(
         it.status in listOf("downloading", "packaging", "queued", "paused", "resolving", "verifying")
     }
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(p.bg),
     ) {
-        val isCompactHeight = maxHeight < 520.dp
 
         Column(
             modifier = Modifier
@@ -368,6 +373,7 @@ internal fun ComicScreen(
                                             ) {
                                                 LumaCoverImage(
                                                     url = item.coverUrl,
+                                                    thumbnail = true,
                                                     contentDescription = item.title,
                                                     placeholderIcon = Icons.AutoMirrored.Rounded.MenuBook,
                                                     modifier = Modifier.fillMaxSize(),
@@ -429,10 +435,9 @@ internal fun ComicScreen(
                                         Icon(Icons.Rounded.UnfoldMore, contentDescription = "切换在线源", tint = p.textMuted, modifier = Modifier.size(15.dp))
                                     }
                                 }
-                                DropdownMenu(
+                                CascadeDropdownMenu(
                                     expanded = sourceMenuOpen,
                                     onDismissRequest = { sourceMenuOpen = false },
-                                    containerColor = p.surface,
                                 ) {
                                     st.availableSources.forEach { (sid, label) ->
                                         DropdownMenuItem(
@@ -480,6 +485,10 @@ internal fun ComicScreen(
                         }
                     } else {
                         // ===== Work Detail & Chapter View (Reference Image 2) =====
+                        var detailAtTop by remember(detailList) { mutableStateOf(true) }
+                        LaunchedEffect(detailList) {
+                            snapshotFlow { detailList.firstVisibleItemIndex == 0 }.collect { detailAtTop = it }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -488,7 +497,8 @@ internal fun ComicScreen(
                                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回发现", tint = p.textPrimary)
                             }
                             Text(
-                                text = st.workTitle,
+                                text = if (detailAtTop) "作品详情" else st.workTitle,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = p.textPrimary,
                                 modifier = Modifier.weight(1f),
@@ -508,120 +518,47 @@ internal fun ComicScreen(
                         }
 
                         LazyColumn(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
-                            contentPadding = PaddingValues(bottom = 12.dp),
+                            state = detailList,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(bottom = 16.dp),
                         ) {
-                            // Centered Hero Cover + Metadata Pills
                             item(key = "detail_hero") {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(136.dp)
-                                            .aspectRatio(0.72f)
-                                            .clip(RoundedCornerShape(16.dp)),
-                                    ) {
+                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                                    .background(p.surface).padding(14.dp).animateContentSize(),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                         LumaCoverImage(
                                             url = st.workCoverUrl.takeIf { it.isNotBlank() },
                                             contentDescription = st.workTitle,
                                             placeholderIcon = Icons.AutoMirrored.Rounded.MenuBook,
-                                            modifier = Modifier.fillMaxSize(),
+                                            modifier = Modifier.width(102.dp).aspectRatio(.72f).clip(RoundedCornerShape(13.dp)),
                                             enableTapToRetry = true,
+                                            posterPlaceholder = if (st.isLocal) null else { waiting -> PosterBackground(waiting, p.isDark) },
                                         )
-                                    }
-                                    LumaStatusPill(label = st.workSourceLabel, tint = p.accent)
-                                    Text(
-                                        text = st.workTitle,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = p.textPrimary,
-                                    )
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        DetailMetaPill("状态：" + if (st.isLocal && (st.workStatus.isBlank() || st.workStatus == "未知")) "本地导入" else st.workStatus.ifBlank { "未知" })
-                                        if (st.workUpdatedAt.isNotEmpty()) DetailMetaPill("更新：${st.workUpdatedAt.take(10)}")
-                                        DetailMetaPill("章节：${st.chapterTotal}")
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = { controller.toggleFavorite() },
-                                            shape = RoundedCornerShape(14.dp),
-                                            border = BorderStroke(0.5.dp, p.separator),
-                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp),
-                                        ) {
-                                            Icon(
-                                                if (st.isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                                contentDescription = null,
-                                                tint = if (st.isFavorite) p.accent else p.textPrimary,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Spacer(Modifier.width(5.dp))
-                                            Text(if (st.isFavorite) "已收藏" else "收藏", color = p.textPrimary)
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(st.workTitle, style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold, color = p.textPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                            Text(st.workAuthor, color = p.textSecondary, style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text(listOf(st.workStatus, st.workUpdatedAt.take(10)).filter { it.isNotBlank() }.joinToString(" · "),
+                                                color = p.textSecondary, style = MaterialTheme.typography.labelSmall)
+                                            Text(if (st.isLocal) "本地目录" else "MangaDex · ${st.groups.size} 种语言",
+                                                color = p.accent, style = MaterialTheme.typography.labelMedium)
                                         }
-                                        Button(
-                                            onClick = { controller.startSelected() },
-                                            enabled = st.enabled && st.planReady,
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                                            ),
-                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp),
-                                        ) {
-                                            Text(if (st.selectedKeys.isEmpty()) "请先选话" else "下载已选 (${st.selectedKeys.size})")
+                                    }
+                                    if (st.workDescription.isNotBlank() || st.workTags.isNotEmpty()) {
+                                        Column(Modifier.fillMaxWidth().clickable { more = !more }) {
+                                            if (st.workDescription.isNotBlank()) Text(st.workDescription, color = p.textSecondary,
+                                                style = MaterialTheme.typography.bodySmall, maxLines = if (more) Int.MAX_VALUE else 2,
+                                                overflow = TextOverflow.Ellipsis)
+                                            if (more) Text(st.workTags.joinToString(" · "), color = p.textMuted, style = MaterialTheme.typography.bodySmall)
+                                            Text(if (more) "收起简介" else "展开简介与分类", Modifier.padding(vertical = 6.dp),
+                                                style = MaterialTheme.typography.labelMedium, color = p.accent)
                                         }
                                     }
                                 }
                             }
-
-                            // Tags + Author + Description card
-                            item(key = "detail_info") {
-                                LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        if (st.workTags.isNotEmpty()) {
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                DetailMetaPill("分类", highlight = true)
-                                                st.workTags.forEach { DetailMetaPill(it) }
-                                            }
-                                        }
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            DetailMetaPill("作者", highlight = true)
-                                            DetailMetaPill(st.workAuthor.ifBlank { if (st.isLocal) "本地目录" else "未知" })
-                                        }
-                                        if (st.workDescription.isNotBlank()) {
-                                            LumaHairline()
-                                            Text("简介", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
-                                            Text(
-                                                st.workDescription,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = p.textSecondary,
-                                                maxLines = 6,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
                             // Chapter header + sort + batch controls
                             item(key = "chapter_controls") {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -631,8 +568,9 @@ internal fun ComicScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
                                         Text(
-                                            "章节目录 · 共 ${st.chapterTotal} 话 · 已选 ${st.selectedKeys.size}" +
+                                            "目录 · ${chapterRows.size} 话 · 已选 ${st.selectedKeys.size}" +
                                                 if (st.hiddenSelectedCount > 0) "（隐藏 ${st.hiddenSelectedCount}）" else "",
+                                            modifier = Modifier.weight(1f),
                                             style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                                             color = p.textPrimary,
                                         )
@@ -646,8 +584,8 @@ internal fun ComicScreen(
                                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        ComicPillChip(selected = st.selectedGroup == "all", label = "全部", onClick = { controller.setFilterGroup("all") })
-                                        st.groups.take(6).forEach { (gid, label) ->
+                                        if (st.isLocal) ComicPillChip(selected = st.selectedGroup == "all", label = "全部", onClick = { controller.setFilterGroup("all") })
+                                        st.groups.forEach { (gid, label) ->
                                             ComicPillChip(selected = st.selectedGroup == gid, label = label, onClick = { controller.setFilterGroup(gid) })
                                         }
                                     }
@@ -656,7 +594,7 @@ internal fun ComicScreen(
                                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
                                         TextButton(onClick = { controller.toggleAllVisible() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                                            Text("全选/取消", color = p.textPrimary, maxLines = 1)
+                                            Text(if (chapterRows.any { it.complete && it.key !in checkedKeys }) "全选" else "取消全选", color = p.textPrimary, maxLines = 1)
                                         }
                                         TextButton(onClick = { controller.invertVisible() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                                             Text("反选", color = p.textPrimary, maxLines = 1)
@@ -683,121 +621,70 @@ internal fun ComicScreen(
                                 }
                             }
 
-                            if (chapterRows.isEmpty()) {
-                                item(key = "chapter_empty") {
-                                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                                        Text("当前筛选下没有章节。", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                            item(key = "output") {
+                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.surface)) {
+                                    Row(Modifier.fillMaxWidth().clickable { outputOpen = !outputOpen }.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Text("输出选项", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+                                        Text(st.format.uppercase() + if (st.unitMode == "selection") " · 合卷" else " · 每话独立",
+                                            style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                                        Icon(Icons.Rounded.UnfoldMore, "展开输出选项", tint = p.textSecondary)
                                     }
-                                }
-                            } else {
-                                itemsIndexed(chapterRows, key = { _, it -> "${it.groupId}/${it.chapterId}" }) { idx, row ->
-                                    val key = "${row.groupId}/${row.chapterId}"
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(p.surface)
-                                            .padding(horizontal = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Checkbox(
-                                            checked = row.checked,
-                                            onCheckedChange = { controller.setChecked(key, it) },
-                                            colors = CheckboxDefaults.colors(
-                                                checkedColor = MaterialTheme.colorScheme.primary,
-                                                checkmarkColor = MaterialTheme.colorScheme.onPrimary,
-                                            ),
-                                        )
-                                        Text(
-                                            text = row.title + if (key in st.downloadedKeys) " · 已下载" else "",
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clickable { controller.clickTitle(key) }
-                                                .padding(vertical = 10.dp),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = p.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            if (row.pageCount > 0) "${row.pageCount}页" else row.groupTitle,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                            color = p.textMuted,
-                                            maxLines = 1,
-                                        )
-                                        IconButton(
-                                            onClick = { controller.downloadSingleChapter(key) },
-                                            enabled = st.enabled,
-                                            modifier = Modifier.size(40.dp),
-                                        ) {
-                                            Icon(Icons.Rounded.Download, contentDescription = "下载本话", tint = p.textSecondary, modifier = Modifier.size(18.dp))
+                                    AnimatedVisibility(outputOpen) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                ComicPillChip(selected = st.format == "cbz", label = "CBZ", onClick = { controller.setFormat("cbz") })
+                                                ComicPillChip(selected = st.format == "epub", label = "EPUB", onClick = { controller.setFormat("epub") })
+                                                ComicPillChip(selected = st.unitMode == "chapter", label = "每话独立", onClick = { controller.setUnitMode("chapter") })
+                                                ComicPillChip(selected = st.unitMode == "selection", label = "合卷", onClick = { controller.setUnitMode("selection") })
+                                                ComicPillChip(
+                                                    selected = st.direction == "rtl",
+                                                    label = if (st.direction == "rtl") "右至左" else "左至右",
+                                                    onClick = { controller.setDirection(if (st.direction == "rtl") "ltr" else "rtl") },
+                                                )
+                                            }
+                                            Text(
+                                                "成品 ${st.productCount} 个 · 预计大小 ${st.sizeText}\n示例：${st.sampleName} · 保存到 Download/LumaComics（不覆盖同名）",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                                color = p.textSecondary,
+                                            )
+                                            if (st.planProblems.isNotEmpty()) {
+                                                Text(st.planProblems.first(), color = p.danger, style = MaterialTheme.typography.bodySmall)
+                                            }
                                         }
                                     }
-                                    if (idx < chapterRows.lastIndex) Spacer(Modifier.height(4.dp))
                                 }
                             }
-
-                            // Output options & summary footer
-                            item(key = "output_footer") {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    LumaHairline()
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        ComicPillChip(selected = st.format == "cbz", label = "CBZ", onClick = { controller.setFormat("cbz") })
-                                        ComicPillChip(selected = st.format == "epub", label = "EPUB", onClick = { controller.setFormat("epub") })
-                                        ComicPillChip(selected = st.unitMode == "chapter", label = "每话独立", onClick = { controller.setUnitMode("chapter") })
-                                        ComicPillChip(selected = st.unitMode == "selection", label = "合卷", onClick = { controller.setUnitMode("selection") })
-                                        ComicPillChip(
-                                            selected = st.direction == "rtl",
-                                            label = if (st.direction == "rtl") "右至左" else "左至右",
-                                            onClick = { controller.setDirection(if (st.direction == "rtl") "ltr" else "rtl") },
-                                        )
-                                    }
-                                    Text(
-                                        "成品 ${st.productCount} 个 · 预计大小 ${st.sizeText}\n示例：${st.sampleName} · 保存到 Download/LumaComics（不覆盖同名）",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                        color = p.textSecondary,
-                                    )
-                                    if (st.planProblems.isNotEmpty()) {
-                                        Text(st.planProblems.first(), color = p.danger, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    if (isCompactHeight) {
-                                        Button(
-                                            onClick = { controller.startSelected() },
-                                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                                            shape = CircleShape,
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                                            ),
-                                            enabled = st.enabled && st.planReady,
-                                        ) { Text("确认并开始${if (st.isLocal) "成书" else "下载"}") }
-                                    }
-                                }
+                            if (chapterRows.isEmpty()) {
+                                item { Text("当前筛选下没有章节", Modifier.padding(14.dp), color = p.textSecondary) }
+                            }
+                            items(chapterRows, key = { it.key }, contentType = { "chapter" }) { row ->
+                                ComicChapterItem(row, row.key in checkedKeys, row.key in st.downloadedKeys,
+                                    st.previewKey == row.key, st.enabled, controller)
                             }
                         }
-
-                        if (!isCompactHeight) {
-                            Button(
-                                onClick = { controller.startSelected() },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 8.dp)
-                                    .defaultMinSize(minHeight = 48.dp),
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                ),
-                                enabled = st.enabled && st.planReady,
-                            ) { Text("确认并开始${if (st.isLocal) "成书" else "下载"}") }
+                        val empty = checkedKeys.isEmpty()
+                        Button(
+                            onClick = {
+                                if (empty) scope.launch { detailList.animateScrollToItem(1) }
+                                else controller.startSelected()
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).defaultMinSize(minHeight = 48.dp),
+                            shape = CircleShape,
+                            enabled = st.enabled && (empty || st.planReady),
+                        ) {
+                            Text(when {
+                                empty -> "选择章节"
+                                !st.planReady -> if (st.planProblems.isEmpty()) "核对中…" else "请检查输出选项"
+                                else -> (if (st.isLocal) "成书" else "下载") + " ${checkedKeys.size} 话" +
+                                    if (st.hiddenSelectedCount > 0) "（含隐藏 ${st.hiddenSelectedCount} 话）" else " · ${st.format.uppercase()}"
+                            })
                         }
                     }
                 }
-
                 1 -> {
                     if (st.tasks.isEmpty()) {
                         LumaEmptyState(
@@ -833,6 +720,7 @@ internal fun ComicScreen(
                                             if (t.canPause) TextButton(onClick = { controller.pauseTask(t.taskId) }) { Text("暂停", color = p.textPrimary) }
                                             if (t.canResume) TextButton(onClick = { controller.resumeTask(t.taskId) }) { Text("恢复", color = p.accent) }
                                             if (t.canCancel) TextButton(onClick = { controller.cancelTask(t.taskId) }) { Text("取消", color = p.danger) }
+                                            if (t.canRetry) TextButton(onClick = { controller.retryPublish(t.taskId) }) { Text("重试导出", color = p.accent) }
                                             if (t.products.isNotEmpty()) {
                                                 t.products.take(2).forEachIndexed { idx, u ->
                                                     TextButton(onClick = { controller.openProduct(u, t.productNames.getOrElse(idx) { "book.epub" }) }) {
@@ -913,6 +801,7 @@ internal fun ComicScreen(
                             ) {
                                 LumaCoverImage(
                                     url = item.coverUrl,
+                                    thumbnail = true,
                                     contentDescription = item.title,
                                     placeholderIcon = Icons.AutoMirrored.Rounded.MenuBook,
                                     modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
@@ -979,6 +868,42 @@ private fun ComicPillChip(
                 maxLines = 1,
                 softWrap = false,
             )
+        }
+    }
+}
+
+@Composable
+private fun ComicChapterItem(
+    row: ComicChapterRow, checked: Boolean, downloaded: Boolean, expanded: Boolean,
+    enabled: Boolean, controller: ComicController,
+) {
+    val p = LumaTheme.palette
+    var versions by remember(row.key) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+        .background(if (checked) p.accentSoft else p.surface).padding(end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, enabled = row.complete && enabled,
+            onCheckedChange = { controller.setChecked(row.key, it) })
+        Column(Modifier.weight(1f).clickable { controller.clickTitle(row.key) }.padding(vertical = 10.dp)) {
+            Text(row.title + if (downloaded) " · 已下载" else "", color = p.textPrimary,
+                style = MaterialTheme.typography.bodyMedium, maxLines = if (expanded) 5 else 1, overflow = TextOverflow.Ellipsis)
+            Text("${row.groupTitle} · ${row.detail}", color = p.textSecondary,
+                style = MaterialTheme.typography.labelSmall, maxLines = if (expanded) 5 else 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (row.versions.size > 1) Box {
+            TextButton(onClick = { versions = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                Text("${row.versions.size} 版", color = p.accent, maxLines = 1)
+            }
+            CascadeDropdownMenu(expanded = versions, onDismissRequest = { versions = false }) {
+                row.versions.forEachIndexed { index, edition ->
+                    DropdownMenuItem(text = { Text((if (row.key == edition.key) "✓ " else "") + "${index+1} · " + edition.label) },
+                        enabled = edition.available,
+                        onClick = { versions = false; controller.chooseEdition(row.key, edition.key) })
+                }
+            }
+        }
+        if (row.complete) IconButton(onClick = { controller.downloadSingleChapter(row.key) }, enabled = enabled) {
+            Icon(Icons.Rounded.Download, "下载本话", tint = p.textSecondary, modifier = Modifier.size(19.dp))
         }
     }
 }

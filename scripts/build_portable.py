@@ -119,7 +119,13 @@ PYTHON_LIB_PRUNE = {"ensurepip", "idlelib", "venv", "tkinter", "pydoc_data", "li
 PYSIDE6_DROP_SUBDIRS = {"metatypes", "typesystems", "include", "scripts", "glue", "doc", "lib"}
 PYSIDE6_TRANSLATIONS_KEEP = {"qt_zh_CN.qm", "qtbase_zh_CN.qm", "qt_en.qm", "qtbase_en.qm"}
 PYSIDE6_DROP_FILES = {
-    "designer.exe",
+    # Qt developer utilities; runtime QML loading and software rendering stay intact.
+    "designer.exe", "assistant.exe", "linguist.exe", "lrelease.exe", "lupdate.exe",
+    "qmlcachegen.exe", "qmlformat.exe", "qmlimportscanner.exe", "qmllint.exe",
+    "qmlls.exe", "qmltyperegistrar.exe", "rcc.exe", "svgtoqml.exe", "uic.exe",
+    # No QML Dialogs or Particles imports in the shipped module whitelist.
+    "Qt6QuickDialogs2.dll", "Qt6QuickDialogs2QuickImpl.dll",
+    "Qt6QuickDialogs2Utils.dll", "Qt6QuickParticles.dll",
     "Qt6Designer.dll", "Qt6DesignerComponents.dll", "QtDesigner.pyd",
     "Qt6QuickControls2FluentWinUI3.dll", "Qt6QuickControls2FluentWinUI3StyleImpl.dll",
     "Qt6QuickControls2Imagine.dll", "Qt6QuickControls2ImagineStyleImpl.dll",
@@ -372,6 +378,9 @@ def qt_prune(directory, *, include_next_ui=False):
         return False
     if entry.is_file():
         if len(rel) == 1 and (entry.suffix == ".pyi" or entry.name in PYSIDE6_DROP_FILES):
+            return True
+        # No Qt WebEngine or Qt SQL in this distribution.
+        if rel == ("resources", "icudtl.dat") or rel[:2] == ("plugins", "sqldrivers"):
             return True
         if len(rel) == 2 and rel[0] == "translations" and entry.name not in PYSIDE6_TRANSLATIONS_KEEP:
             return True

@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 2,
+  "channel": "stable",
+  "keyId": "luma-update-2026-12",
+  "version": "0.1.0-beta.2",
+  "versionCode": 13,
+  "size": 58556511,
+  "sha256": "48e739fbfcb41f2d17a001d2a959829fc38a643b8b53603bd2490e15d376e6da",
+  "sourceSha": "",
+  "publishedAt": "2026-12-27T17:09:16Z",
+  "releaseNotes": "应用内更新、R2 与 GitHub 线路切换、后台断点续传、安装包签名校验。",
+  "forceUpdate": false,
+  "mirrors": [
+    {
+      "id": "r2",
+      "name": "Cloudflare R2",
+      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.2/Luma-0.1.0-beta.2.apk"
+    },
+    {
+      "id": "github",
+      "name": "GitHub Release",
+      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.2/Luma-0.1.0-beta.2.apk"
+    }
+  ],
+  "signature": "MEQCIHBSWdkcBjpdSCCpby4Ks5XIstZ80a/ZW658xQoAxfD5AiArw41oEwVIyqIjCHdkqYGLaMoNXmdvgW2AQiwFAtwW4A=="
+}

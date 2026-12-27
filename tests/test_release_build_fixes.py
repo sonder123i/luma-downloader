@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import ast
 import contextlib
 import hashlib
 import io
@@ -37,6 +38,12 @@ from test_review_release import BuildInputFixture, sha  # noqa: E402
 class GitAttributesLineEndingTest(unittest.TestCase):
     def test_pinned_inputs_force_lf(self):
         rules = (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+        # Compare each snapshot to its own pins while preparing an uncommitted version bump.
+        head_source = subprocess.check_output(["git", "show", "HEAD:link_downloader/release_meta.py"], cwd=ROOT)
+        head_pins = next(ast.literal_eval(node.value) for node in ast.parse(head_source).body
+                         if isinstance(node, ast.Assign) and any(
+                             isinstance(t, ast.Name) and t.id == "INPUTS" for t in node.targets))
+        self.assertEqual(set(head_pins), set(meta.INPUTS))
         pinned = set(meta.INPUTS) | {".python-version"}
         for name in sorted(pinned):
             rule = next((line.strip() for line in rules
@@ -45,8 +52,11 @@ class GitAttributesLineEndingTest(unittest.TestCase):
             self.assertIn("text eol=lf", rule, f"{name} is not forced to LF")
             blob = subprocess.check_output(["git", "show", f"HEAD:{name}"], cwd=ROOT)
             self.assertNotIn(b"\r\n", blob, f"tracked {name} has CRLF in git")
-            self.assertEqual(hashlib.sha256(blob).hexdigest(),
-                             meta.INPUTS.get(name, hashlib.sha256(blob).hexdigest()))
+            working = (ROOT / name).read_bytes()
+            self.assertNotIn(b"\r\n", working, f"working {name} has CRLF")
+            if name in meta.INPUTS:
+                self.assertEqual(hashlib.sha256(blob).hexdigest(), head_pins[name])
+                self.assertEqual(hashlib.sha256(working).hexdigest(), meta.INPUTS[name])
 
 
 class RootLicenseBundleTest(unittest.TestCase):

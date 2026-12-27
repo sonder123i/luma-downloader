@@ -133,7 +133,7 @@ internal fun SmartLibraryScreen(
             checkSubscription = { subId, confirmAuto -> controller.checkSubscription(subId, confirmAuto) },
             setAutomationEnabled = { enabled, paused -> controller.setAutomationEnabled(enabled, paused) },
             clearBanner = { controller.clearBanner() },
-            saveSubscription = { title, url, mode -> controller.saveSubscription(title = title, url = url, workKey = url, mode = mode) },
+            saveSubscription = { title, url, mode -> controller.saveSubscription(title = title, url = url, mode = mode) },
         ),
     )
 }
@@ -204,9 +204,11 @@ private fun LumaDialogAction(
     modifier: Modifier = Modifier,
     emphasized: Boolean = false,
     destructive: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val p = LumaTheme.palette
     TextButton(
+        enabled = enabled,
         onClick = onClick,
         modifier = modifier.defaultMinSize(minHeight = 48.dp),
         colors = ButtonDefaults.textButtonColors(
@@ -273,7 +275,6 @@ private fun SmartLibraryScreenContent(
     var showAutoEnableConfirm by remember { mutableStateOf(false) }
     var tagDialogOpen by remember { mutableStateOf(false) }
     var addSubDialogOpen by remember { mutableStateOf(false) }
-    val pendingAutoSubId = remember { mutableStateOf<String?>(null) }
 
     val p = LumaTheme.palette
     Column(modifier = modifier.fillMaxSize().background(p.bg)) {
@@ -312,7 +313,6 @@ private fun SmartLibraryScreenContent(
             1 -> BookshelfTab(uiState, actions)
             else -> SubscriptionAutomationTab(uiState, actions,
                 onRequestAutoEnable = { showAutoEnableConfirm = true },
-                onRequestAutoCheck = { id -> pendingAutoSubId.value = id },
                 onAddSubscription = { addSubDialogOpen = true },
             )
         }
@@ -382,7 +382,7 @@ private fun SmartLibraryScreenContent(
         LumaAlertDialog(
             onDismissRequest = { showAutoEnableConfirm = false },
             title = "开启自动化规则？",
-            text = { Text("开启后，已配置为自动动作的订阅仍需单独确认规则才会执行。规则绝不删除文件、绝不执行脚本或命令，也不会覆盖已有文件。") },
+            text = { Text("此开关仅控制规则权限。本地订阅检查不会自动下载。") },
             confirmButton = {
                 LumaDialogAction(
                     text = "我已了解，开启",
@@ -394,41 +394,6 @@ private fun SmartLibraryScreenContent(
                 )
             },
             dismissButton = { LumaDialogAction(text = "取消", onClick = { showAutoEnableConfirm = false }) },
-        )
-    }
-
-    // Subscription auto-action confirmation before auto-download
-    val autoSubId = pendingAutoSubId.value
-    if (autoSubId != null) {
-        LumaAlertDialog(
-            onDismissRequest = { pendingAutoSubId.value = null },
-            title = "确认本次自动下载？",
-            text = { Text("仅当全局自动化已开启且该订阅设置为「自动」时，本次检查才会自动排队新内容。规则绝不删除文件。是否确认执行？") },
-            confirmButton = {
-                LumaDialogAction(
-                    text = "确认并检查",
-                    emphasized = true,
-                    onClick = {
-                        actions.checkSubscription(autoSubId, true)
-                        pendingAutoSubId.value = null
-                    },
-                )
-            },
-            dismissButton = {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LumaDialogAction(
-                        text = "只看不下载",
-                        onClick = {
-                            actions.checkSubscription(autoSubId, false)
-                            pendingAutoSubId.value = null
-                        },
-                    )
-                    LumaDialogAction(text = "取消", onClick = { pendingAutoSubId.value = null })
-                }
-            },
         )
     }
 
@@ -456,6 +421,7 @@ private fun SmartLibraryScreenContent(
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("来源标识或 https 链接") },
                     )
+                    Text("仅匹配本地资源，保存来源摘要，不保存原始链接。", style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Switch(
@@ -479,6 +445,7 @@ private fun SmartLibraryScreenContent(
             confirmButton = {
                 LumaDialogAction(
                     text = "保存",
+                    enabled = url.isNotBlank(),
                     emphasized = true,
                     onClick = {
                         actions.saveSubscription(name, url, if (includeExisting) "include_existing" else "future_only")
@@ -546,12 +513,23 @@ private fun ResourceTab(
         }
 
         if (uiState.selectionMode) {
+            val hidden = uiState.selectedIds.size - uiState.resources.count { it.id in uiState.selectedIds }
             LumaInsetGroup(
                 modifier = Modifier.padding(horizontal = LumaSpace.Lg, vertical = 6.dp),
                 cornerRadius = 14.dp,
                 containerColor = p.surface,
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    if (hidden > 0) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("筛选隐藏了 $hidden 个已选项，批量操作会包含它们。", modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall, color = p.warning)
+                            LumaDialogAction(text = "清除筛选", onClick = {
+                                actions.setQuery("")
+                                actions.setCategory("all")
+                            })
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text(
                             "已选 ${uiState.selectedIds.size} 项",
@@ -590,15 +568,17 @@ private fun ResourceTab(
                     color = p.textSecondary,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
-                    onClick = { actions.syncSources() },
-                    enabled = !uiState.busy,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = if (uiState.busy) p.textMuted else p.accent,
-                    ),
-                ) {
-                    Text(if (uiState.busy) "同步中…" else "同步下载记录", maxLines = 1, softWrap = false)
+                if (uiState.resources.isNotEmpty()) {
+                    TextButton(
+                        onClick = { actions.syncSources() },
+                        enabled = !uiState.busy,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = if (uiState.busy) p.textMuted else p.accent,
+                        ),
+                    ) {
+                        Text(if (uiState.busy) "同步中…" else "同步下载记录", maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
@@ -962,7 +942,6 @@ private fun SubscriptionAutomationTab(
     uiState: SmartLibraryUiState,
     actions: SmartLibraryActions,
     onRequestAutoEnable: () -> Unit,
-    onRequestAutoCheck: (String) -> Unit,
     onAddSubscription: () -> Unit,
 ) {
     val p = LumaTheme.palette
@@ -1022,7 +1001,7 @@ private fun SubscriptionAutomationTab(
                             color = p.textSecondary,
                         )
                         Text(
-                            "提示：移动端检查由系统调度或手动触发，非精确到点执行。",
+                            "仅检查已同步到本地的资源，不联网、不自动下载。待确认 ${sub["pendingCount"] ?: 0} 项。",
                             style = MaterialTheme.typography.labelSmall,
                             color = p.textMuted,
                         )
@@ -1035,7 +1014,8 @@ private fun SubscriptionAutomationTab(
                                 border = BorderStroke(0.5.dp, p.separator),
                             ) { Text(if (paused) "恢复" else "暂停", color = p.textPrimary, maxLines = 1, softWrap = false) }
                             OutlinedButton(
-                                onClick = { onRequestAutoCheck(subId) },
+                                onClick = { actions.checkSubscription(subId, false) },
+                                enabled = !paused,
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                                 shape = CircleShape,
                                 border = BorderStroke(0.5.dp, p.separator),
@@ -1054,7 +1034,7 @@ private fun SubscriptionAutomationTab(
                         Text("全局自动化", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            if (uiState.automationEnabled) "已开启（${if (uiState.automationPaused) "已暂停动作" else "运行中"}）" else "已关闭。开启前需明确确认；规则绝不删除文件或运行脚本。",
+                            if (uiState.automationEnabled) "已开启（${if (uiState.automationPaused) "已暂停动作" else "已允许规则"}）" else "已关闭。开启前需明确确认；规则绝不删除文件或运行脚本。",
                             style = MaterialTheme.typography.bodySmall,
                             color = p.textSecondary,
                         )

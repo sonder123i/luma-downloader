@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   full-installer-acceptance:
-    name: Full 0.1.0 installer silent install / uninstall on temporary Windows runner
+    name: Full installer silent install / uninstall on temporary Windows runner
     if: github.ref == 'refs/heads/main' && github.ref_type == 'branch'
     runs-on: windows-latest
     timeout-minutes: 45
@@ -58,7 +58,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "fetch_engines failed" }
           .\scripts\build_channels.ps1
 
-      - name: Build full 0.1.0 portable ZIP and Inno Setup installer
+      - name: Build full portable ZIP and Inno Setup installer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -72,7 +72,7 @@ jobs:
           $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe', 'C:\Program Files\Inno Setup 6\ISCC.exe') |
             Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $iscc) { throw "Inno Setup 6 ISCC.exe not found on runner" }
-          .\.venv\Scripts\python.exe scripts\build_inno_setup.py --zip $zip.FullName --out-dir $out --output-name Luma-Setup --version 0.1.0 --compression lzma2/max --iscc $iscc
+          .\.venv\Scripts\python.exe scripts\build_inno_setup.py --zip $zip.FullName --out-dir $out --output-name Luma-Setup --compression lzma2/max --iscc $iscc
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed" }
           $setup = Join-Path $out 'Luma-Setup.exe'
           "PORTABLE_ZIP=$($zip.FullName)"

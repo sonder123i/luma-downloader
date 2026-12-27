@@ -1,11 +1,14 @@
 package app.link.mobile;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Base64;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -40,37 +43,119 @@ final class SmartLibraryIndex {
     private final Set<String> processedEvents = new HashSet<>();
     private boolean globalAutomationEnabled = false;
     private boolean globalAutomationPaused = false;
+    private boolean trustedMain, writeBlocked, saveFailed, importing, dirty;
 
     SmartLibraryIndex(File file) {
         this.file = file;
         load();
     }
 
-    private synchronized void load() {
-        if (file == null || !file.isFile()) return;
-        try (FileInputStream in = new FileInputStream(file)) {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) >= 0) bos.write(buf, 0, n);
-            Object parsed = MiniJson.parse(bos.toString(StandardCharsets.UTF_8.name()));
-            if (!(parsed instanceof Map)) return;
-            Map<String, Object> root = castMap(parsed);
-            if (((Number) root.getOrDefault("schema", 0L)).longValue() != SCHEMA) return;
-            for (Map.Entry<String, Object> e : castMap(root.get("resources")).entrySet()) {
-                resources.put(e.getKey(), castMap(e.getValue()));
-            }
-            for (Map.Entry<String, Object> e : castMap(root.get("claims")).entrySet()) {
-                claims.put(e.getKey(), castMap(e.getValue()));
-            }
-            for (Map.Entry<String, Object> e : castMap(root.get("subscriptions")).entrySet()) {
-                subscriptions.put(e.getKey(), castMap(e.getValue()));
-            }
-            processedEvents.addAll(castStrings(root.get("processedEvents")));
-            globalAutomationEnabled = Boolean.TRUE.equals(root.get("automationEnabled"));
-        } catch (Exception ignored) {
-            // Corrupted local index is never used to delete disk files; callers can rebuild from receipts.
+    // Same encoding as RangeFile.hash / general task sourceHash. The library matches
+    // local receipts only and never needs to reconstruct a user-supplied address.
+    static String sourceHash(String source) {
+        if (source == null || source.trim().isEmpty()) return "";
+        try {
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    MessageDigest.getInstance("SHA-256").digest(source.trim().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+    }
+
+    static void protectSubscription(Map<String, Object> sub) {
+        String url = String.valueOf(sub.getOrDefault("url", "")).trim();
+        String work = String.valueOf(sub.getOrDefault("workKey", "")).trim();
+        String title = String.valueOf(sub.getOrDefault("title", "")).trim();
+        if (title.isEmpty() || title.contains("://") || (!url.isEmpty() && title.contains(url)))
+            sub.put("title", "未命名订阅");
+        if (!url.isEmpty() || !work.isEmpty()) sub.put("sourceHash", sourceHash(url.isEmpty() ? work : url));
+        sub.remove("url");
+        sub.remove("workKey");
+    }
+
+    // Upgrade each prior generation independently. Replacing the main file alone
+    // would rotate the unredacted version into the backup on the next save.
+    static Map<String, Object> migrateSidecar(File source) throws IOException {
+        Map<String, Object> root = readObject(source);
+        if (!(root.get("subs") instanceof Map) || !(root.get("sourceUrls") instanceof Map)
+                || !(root.get("relocated") instanceof Map)) throw new IOException("Invalid library metadata");
+        String before = MiniJson.write(root);
+        for (Object entry : castMap(root.get("subs")).values()) {
+            if (!(entry instanceof Map)) throw new IOException("Invalid subscription metadata");
+            protectSubscription(castMap(entry));
         }
+        Map<String, Object> urls = castMap(root.get("sourceUrls"));
+        Map<String, Object> hashes = castMap(root.get("sourceHashes"));
+        for (String id : new ArrayList<>(urls.keySet())) {
+            String value = String.valueOf(urls.get(id));
+            // Only links generated from known, public comic identifiers may be reopened.
+            if (!value.matches("https://mangadex[.]org/title/[0-9a-fA-F-]{32,36}")) {
+                hashes.putIfAbsent(id, sourceHash(value));
+                urls.remove(id);
+            }
+        }
+        root.put("sourceHashes", hashes);
+        String after = MiniJson.write(root);
+        if (!before.equals(after)) replaceFile(source, after.getBytes(StandardCharsets.UTF_8));
+        return root;
+    }
+
+    static Map<String, Object> readObject(File source) throws IOException {
+        Object raw = MiniJson.parse(new String(Files.readAllBytes(source.toPath()), StandardCharsets.UTF_8));
+        if (!(raw instanceof Map) || !Long.valueOf(SCHEMA).equals(castMap(raw).get("schema")))
+            throw new IOException("Unknown library schema");
+        return castMap(raw);
+    }
+
+    static void replaceFile(File destination, byte[] bytes) throws IOException {
+        File tmp = new File(destination.getParentFile(), destination.getName() + ".writing");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(bytes);
+            out.getFD().sync();
+        }
+        Files.move(tmp.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private synchronized void load() {
+        if (file == null) return;
+        resources.clear(); claims.clear(); subscriptions.clear(); processedEvents.clear();
+        globalAutomationEnabled = globalAutomationPaused = trustedMain = writeBlocked = false;
+        for (String suffix : Arrays.asList("", ".bak", ".tmp")) {
+            File source = new File(file.getParentFile(), file.getName() + suffix);
+            if (!source.exists()) continue;
+            try {
+                Map<String, Object> root = readObject(source);
+                for (String table : Arrays.asList("resources", "claims", "subscriptions")) {
+                    if (!(root.get(table) instanceof Map)) throw new IOException("Missing library table");
+                    for (Object row : castMap(root.get(table)).values())
+                        if (!(row instanceof Map)) throw new IOException("Malformed library row");
+                }
+                castMap(root.get("resources")).forEach((key, row) -> resources.put(key, castMap(row)));
+                castMap(root.get("claims")).forEach((key, row) -> claims.put(key, castMap(row)));
+                castMap(root.get("subscriptions")).forEach((key, row) -> subscriptions.put(key, castMap(row)));
+                processedEvents.addAll(castStrings(root.get("processedEvents")));
+                globalAutomationEnabled = Boolean.TRUE.equals(root.get("automationEnabled"));
+                globalAutomationPaused = Boolean.TRUE.equals(root.get("automationPaused"));
+                trustedMain = suffix.isEmpty();
+                writeBlocked = false;
+                return;
+            } catch (IOException | RuntimeException unreadable) {
+                writeBlocked = true;
+            }
+        }
+    }
+
+    synchronized boolean storageFailed() { return writeBlocked || saveFailed; }
+
+    synchronized boolean importBatch(Runnable collect) {
+        if (importing || writeBlocked) return false;
+        importing = true;
+        dirty = false;
+        try {
+            collect.run();
+        } catch (RuntimeException failed) {
+            load();
+            throw failed;
+        } finally { importing = false; }
+        return !dirty || save();
     }
 
     @SuppressWarnings("unchecked")
@@ -89,8 +174,10 @@ final class SmartLibraryIndex {
         return out;
     }
 
-    private synchronized void save() {
-        if (file == null) return;
+    private synchronized boolean save() {
+        if (file == null) return true;
+        if (importing) { dirty = true; return true; }
+        if (writeBlocked) { load(); return false; }
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("schema", SCHEMA);
         root.put("resources", resources);
@@ -98,26 +185,20 @@ final class SmartLibraryIndex {
         root.put("subscriptions", subscriptions);
         root.put("processedEvents", new ArrayList<String>(processedEvents));
         root.put("automationEnabled", globalAutomationEnabled);
-        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
+        root.put("automationPaused", globalAutomationPaused);
         File bak = new File(file.getParentFile(), file.getName() + ".bak");
         try {
-            file.getParentFile().mkdirs();
+            if (file.getParentFile() != null) file.getParentFile().mkdirs();
             byte[] bytes = MiniJson.write(root).getBytes(StandardCharsets.UTF_8);
-            try (FileOutputStream out = new FileOutputStream(tmp)) {
-                out.write(bytes);
-                out.getFD().sync();
-            }
-            if (file.isFile()) {
-                if (bak.exists()) bak.delete();
-                file.renameTo(bak);
-            }
-            if (!tmp.renameTo(file)) {
-                // Windows fallback: overwrite only after backup exists.
-                try (FileOutputStream out = new FileOutputStream(file)) { out.write(bytes); }
-                tmp.delete();
-            }
-        } catch (IOException ignored) {
-            // Fail-closed: keep in-memory state but never delete user files.
+            if (trustedMain) replaceFile(bak, Files.readAllBytes(file.toPath()));
+            replaceFile(file, bytes);
+            trustedMain = true;
+            saveFailed = false;
+            return true;
+        } catch (IOException | RuntimeException failed) {
+            load();
+            saveFailed = true;
+            return false;
         }
     }
 
@@ -221,6 +302,46 @@ final class SmartLibraryIndex {
         return out;
     }
 
+    // A probe belongs to the displayed file, not to every version of a resource.
+    // Keep only its fingerprint here: a relocated SAF URI belongs in the sidecar.
+    static String observedState(Map<String, ?> row, String locator) {
+        Object state = row.get("observedState");
+        return state instanceof String && sourceHash(locator).equals(row.get("observedLocator"))
+                ? (String) state : "";
+    }
+
+    synchronized boolean recordProbe(String id, String locator, String current, String state) {
+        Map<String, Object> row = resources.get(id);
+        if (row == null || locator.isEmpty() || !locator.equals(current)
+                || !Arrays.asList("missing", "uri_revoked", "permission_denied", "ok").contains(state)) return false;
+        if (state.equals(observedState(row, locator))) return true;
+        row.put("observedLocator", sourceHash(locator));
+        row.put("observedState", state);
+        for (Map<String, Object> a : artsOf(row)) {
+            if (Boolean.TRUE.equals(a.get("published")) && locator.equals(a.get("path")))
+                a.put("fileState", state);
+        }
+        return save();
+    }
+
+    // A retry after an interrupted sidecar write must match both the original
+    // general download and its published artifact, never a reused URI alone.
+    static void restoreSourceHash(Map<String, String> hashes, Map<String, ?> row,
+                                  String uri, String taskId, String hash) {
+        if (row == null || !("general:" + uri).equals(row.get("workKey"))
+                || taskId.isEmpty() || !hash.matches("[a-zA-Z0-9_-]{43}")) return;
+        String id = (String) row.get("resourceId");
+        if (id == null || hashes.containsKey(id)) return;
+        for (Object raw : castList(row.get("artifacts"))) {
+            Map<String, Object> artifact = castMap(raw);
+            if (Boolean.TRUE.equals(artifact.get("published")) && uri.equals(artifact.get("path"))
+                    && taskId.equals(artifact.get("taskId"))) {
+                hashes.put(id, hash);
+                return;
+            }
+        }
+    }
+
     static String summaryState(Map<String, Object> r) {
         List<Map<String, Object>> arts = artsOf(r);
         boolean hasPublished = false;
@@ -264,7 +385,7 @@ final class SmartLibraryIndex {
         Collections.sort(matched, (a, b) -> Long.compare(num(b.get("updatedAt")), num(a.get("updatedAt"))));
         int total = matched.size();
         int from = Math.min(Math.max(0, offset), total);
-        int to = Math.min(from + Math.max(1, limit), total);
+        int to = from + Math.min(Math.max(1, limit), total - from);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("total", total);
         out.put("items", new ArrayList<>(matched.subList(from, to)));
@@ -294,8 +415,7 @@ final class SmartLibraryIndex {
     synchronized boolean removeFromLibrary(List<String> ids) {
         // Removes index records ONLY, never deletes files.
         for (String id : ids) resources.remove(id);
-        save();
-        return true;
+        return save();
     }
 
     synchronized void markOpened(String id) {
@@ -403,6 +523,16 @@ final class SmartLibraryIndex {
     synchronized Map<String, Object> applySubscriptionFetch(String subId, String mode, String actionMode,
                                                             List<String> stableKeys, boolean fetchOk,
                                                             boolean pageComplete, boolean autoConfirm) {
+        return applySubscriptionFetch(subId, mode, actionMode, stableKeys, fetchOk, pageComplete, autoConfirm,
+                Collections.emptySet());
+    }
+
+    // A request to automate is never evidence that an item was accepted. The local
+    // library has no network queue; a producer must supply explicit accepted keys.
+    synchronized Map<String, Object> applySubscriptionFetch(String subId, String mode, String actionMode,
+                                                            List<String> stableKeys, boolean fetchOk,
+                                                            boolean pageComplete, boolean autoConfirm,
+                                                            Set<String> acceptedKeys) {
         Map<String, Object> out = new LinkedHashMap<>();
         Map<String, Object> sub = subscriptions.get(subId);
         if (sub == null) {
@@ -411,55 +541,49 @@ final class SmartLibraryIndex {
             subscriptions.put(subId, sub);
         }
         Set<String> seen = new LinkedHashSet<>(castStrings(sub.get("seen")));
+        int oldCount = seen.size();
         if (!fetchOk || !pageComplete) {
             out.put("outcome", "deferred"); out.put("seenCount", seen.size()); out.put("newCount", 0); out.put("queuedCount", 0);
-            save();
             return out;
         }
         Set<String> cur = new LinkedHashSet<>(stableKeys);
-        if (cur.isEmpty() && !seen.isEmpty() && !autoConfirm) {
+        if (cur.isEmpty() && !seen.isEmpty()) {
             // Single transient empty response never wipes baseline.
             sub.put("state", "needs_confirm");
             out.put("outcome", "empty_suspect"); out.put("seenCount", seen.size()); out.put("newCount", 0); out.put("queuedCount", 0);
-            save();
             return out;
         }
-        if (!Boolean.TRUE.equals(sub.get("baselineDone"))) {
-            sub.put("baselineDone", true);
-            if ("future_only".equals(mode)) {
-                sub.put("seen", new ArrayList<>(cur));
-                out.put("outcome", "baseline"); out.put("newCount", 0); out.put("queuedCount", 0); out.put("seenCount", cur.size());
-                save();
-                return out;
-            }
-            // include_existing: queue all (bounded by caller budget; here report count).
-            List<String> todo = new ArrayList<>(cur);
-            sub.put("seen", new ArrayList<>(cur));
-            int q = ("auto".equals(actionMode) && globalAutomationEnabled) ? todo.size() : 0;
-            sub.put("pending", q > 0 ? new ArrayList<String>() : new ArrayList<>(todo));
-            out.put("outcome", q > 0 ? "done_auto" : "needs_pick"); out.put("newCount", 0); out.put("queuedCount", q);
-            out.put("seenCount", cur.size());
-            save();
-            return out;
-        }
-        List<String> fresh = new ArrayList<>();
-        for (String k : cur) if (!seen.contains(k)) fresh.add(k);
+        boolean first = !Boolean.TRUE.equals(sub.get("baselineDone"));
+        boolean baseline = first && "future_only".equals(mode);
+        sub.put("baselineDone", true);
+        Set<String> fresh = new LinkedHashSet<>(cur);
+        fresh.removeAll(seen);
+        if (baseline) fresh.clear();
         seen.addAll(cur);
         sub.put("seen", new ArrayList<>(seen));
-        int queued = ("auto".equals(actionMode) && !globalAutomationPaused) ? fresh.size() : 0;
-        List<String> pending = new ArrayList<>(castStrings(sub.get("pending")));
-        if (queued == 0) pending.addAll(fresh);
-        sub.put("pending", pending);
-        out.put("outcome", queued > 0 ? "done_auto" : (fresh.isEmpty() ? "done" : "notified"));
+        Set<String> pending = new LinkedHashSet<>(castStrings(sub.get("pending")));
+        pending.addAll(fresh);
+        int before = pending.size();
+        boolean authorized = "auto".equals(actionMode) && autoConfirm && globalAutomationEnabled && !globalAutomationPaused;
+        if (authorized) pending.removeIf(key -> cur.contains(key) && acceptedKeys.contains(key));
+        int queued = before - pending.size();
+        sub.put("pending", new ArrayList<>(pending));
+        if (!save()) {
+            out.put("outcome", "deferred"); out.put("seenCount", oldCount); out.put("newCount", 0); out.put("queuedCount", queued);
+            return out;
+        }
+        String outcome = baseline ? "baseline" : queued > 0 && pending.isEmpty() ? "done_auto"
+                : !pending.isEmpty() && (first || authorized) ? "needs_pick" : fresh.isEmpty() ? "done" : "notified";
+        out.put("outcome", outcome);
+        out.put("pendingCount", pending.size());
         out.put("newCount", fresh.size()); out.put("queuedCount", queued); out.put("seenCount", seen.size());
-        save();
         return out;
     }
 
     // ------------------------------------------------------------------
     // Automation rule evaluation + persistent event id dedup
     // ------------------------------------------------------------------
-    void setGlobalAutomation(boolean enabled, boolean paused) {
+    synchronized void setGlobalAutomation(boolean enabled, boolean paused) {
         globalAutomationEnabled = enabled;
         globalAutomationPaused = paused;
         save();
@@ -505,6 +629,14 @@ final class SmartLibraryIndex {
         out.put("plannedActions", planned);
         out.put("outcome", dryRun ? "dry_run_ok" : "executed");
         return out;
+    }
+
+    synchronized Map<String, Object> findResource(String id) {
+        Map<String, Object> r = resources.get(id);
+        if (r == null) return null;
+        Map<String, Object> copy = new LinkedHashMap<>(r);
+        copy.put("summaryState", summaryState(r));
+        return copy;
     }
 
     synchronized int resourceCount() { return resources.size(); }

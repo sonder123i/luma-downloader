@@ -17,6 +17,8 @@ public final class TaskIndexChecks {
     }
     public static void main(String[] args) {
         String id=DirectBatch.Item.id("https://example.org/A08-batch-one.mp4");
+        check(TaskIndex.finished(id).contains(id+".attachmentFailure"));
+        check(TaskIndex.remove(id).contains(id+".attachmentFailure"));
         Map<String,String> store=new LinkedHashMap<>();
         store.put(id,"排队中");
         store.put(id+".name","A08-batch-one.mp4");

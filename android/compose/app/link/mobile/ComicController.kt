@@ -12,11 +12,11 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -24,16 +24,16 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
+data class ComicEdition(val key: String, val label: String, val available: Boolean)
+
 data class ComicChapterRow(
-    val chapterId: String,
+    val key: String,
     val groupId: String,
     val title: String,
     val groupTitle: String,
-    val pageCount: Int,
-    val declaredTotal: Int?,
-    val checked: Boolean,
-    val previewed: Boolean,
+    val detail: String,
     val complete: Boolean,
+    val versions: List<ComicEdition>,
 )
 
 data class ComicTaskItem(
@@ -89,6 +89,7 @@ data class ComicUiState(
     val isFavorite: Boolean = false,
     val isLocal: Boolean = false,
     val chapterTotal: Int = 0,
+    val chapterRows: List<ComicChapterRow> = emptyList(),
     val groups: List<Pair<String, String>> = emptyList(),  // groupId -> label
     val selectedGroup: String = "all",
     val sortDesc: Boolean = false,
@@ -119,6 +120,15 @@ data class ComicUiState(
     val sourceFailCount: Int = 0,
 )
 
+/** Retained by the Activity's ViewModelStore across rotations and page switches. */
+internal class ComicSession(app: android.app.Application) : androidx.lifecycle.AndroidViewModel(app) {
+    val controller = ComicController(app, app.getSharedPreferences("linkComicPrefs", Context.MODE_PRIVATE))
+    override fun onCleared() {
+        controller.dispose()
+        super.onCleared()
+    }
+}
+
 internal class ComicController(
     private val context: Context,
     private val prefs: android.content.SharedPreferences,
@@ -126,9 +136,39 @@ internal class ComicController(
     private val mdSource = ComicMangaDex()
     private val healthTracker = SourceHealth.Tracker()
     private var book: ComicPlan.Work? = null
+    private var detailRequestGen = 0L
+    private var discoverRequestGen = 0L
+    private var detailToken: ComicSource.CancelToken? = null
+    private var discoverToken: ComicSource.CancelToken? = null
+
+    private fun replaceDetail(token: ComicSource.CancelToken?): Long {
+        detailRequestGen++
+        detailToken?.cancel()
+        detailToken = token
+        return detailRequestGen
+    }
+
+    private fun replaceDiscover(token: ComicSource.CancelToken): Long {
+        discoverRequestGen++
+        // A keyword search owns both the list and the foreground busy flag.
+        if (discoverToken != null && discoverToken === detailToken) {
+            replaceDetail(null)
+            _state.update { it.copy(busy = false) }
+        } else {
+            discoverToken?.cancel()
+        }
+        discoverToken = token
+        return discoverRequestGen
+    }
     private val selected = LinkedHashSet<String>()
     private var undoSnapshot: List<String>? = null
     private var previewKey: String? = null
+    private var receiptProbe: Job? = null
+    private var selectionRevision = 0L
+    private var planJob: Job? = null
+    private var rows = emptyList<List<ComicPlan.Chapter>>()
+    private val choices = mutableMapOf<String, String>()
+    private var catalog = emptyList<ComicChapterRow>()
 
     private val _state = MutableStateFlow(
         ComicUiState(
@@ -145,8 +185,10 @@ internal class ComicController(
     val state: StateFlow<ComicUiState> = _state.asStateFlow()
 
     private val activeJobs = ConcurrentHashMap<String, ComicDownloadJob>()
+    @Volatile private var disposed = false
     private val cancelFlags = ConcurrentHashMap.newKeySet<String>()
     private val jobHandles = ConcurrentHashMap<String, Job>()
+    private val pendingRecords = ConcurrentHashMap<String, List<Map<String, String>>>()
 
 
 
@@ -158,6 +200,7 @@ internal class ComicController(
         syncHealth()
         controllerScope.launch(Dispatchers.IO) {
             ComicPublishBridge.reconcilePending(context)
+            restoreStagedTasks()
             refreshLibrary()
         }
     }
@@ -187,10 +230,14 @@ internal class ComicController(
     }
 
     fun dispose() {
+        disposed = true
         // Mark every running local and online task in cancelFlags FIRST so IO packaging loops
         // and pre-publish checks see cancellation and abort before writing to MediaStore.
         jobHandles.keys.forEach { cancelFlags.add(it) }
         activeJobs.values.forEach { it.cancel() }
+        replaceDetail(null)
+        discoverRequestGen++
+        discoverToken?.cancel()
         controllerScope.cancel()
         jobHandles.clear()
     }
@@ -225,13 +272,16 @@ internal class ComicController(
 
     // ---- local import ----
     fun importLocalTree(uri: Uri) {
+        val gen = replaceDetail(null)
         _state.update { it.copy(busy = true, errorText = "", noticeText = "") }
         controllerScope.launch {
             try {
                 val imported = withContext(Dispatchers.IO) { ComicPublishBridge.importTree(context, uri, null) }
+                if (gen != detailRequestGen) return@launch
                 applyBook(imported.work, isLocal = true,
                     notice = "已导入 ${imported.work.chapters.size} 个目录章节，忽略 ${imported.ignoredFiles} 个非图片文件。原图未改动。")
             } catch (e: Exception) {
+                if (gen != detailRequestGen) return@launch
                 _state.update { it.copy(busy = false, errorText = "导入失败：${e.message ?: "未找到可用图片"}") }
             }
         }
@@ -239,6 +289,8 @@ internal class ComicController(
 
     // ---- discover grid (update / category / ranking) ----
     fun loadDiscover(mode: String = _state.value.browseMode) {
+        val token = ComicSource.CancelToken()
+        val gen = replaceDiscover(token)
         prefs.edit { putString("comicBrowseMode", mode) }
         if (!_state.value.onlineEnabled) {
             _state.update { it.copy(browseMode = mode, discoverBusy = false) }
@@ -255,8 +307,9 @@ internal class ComicController(
         controllerScope.launch {
             try {
                 val list = withContext(Dispatchers.IO) {
-                    mdSource.browse(mode, ComicSource.CancelToken())
+                    mdSource.browse(mode, token)
                 }
+                if (gen != discoverRequestGen) return@launch
                 healthTracker.recordSuccess(mdSource.id())
                 syncHealth()
                 _state.update {
@@ -276,10 +329,12 @@ internal class ComicController(
                     )
                 }
             } catch (e: ComicSourceException) {
+                if (gen != discoverRequestGen) return@launch
                 healthTracker.recordFailure(mdSource.id(), e.code, null)
                 syncHealth()
                 _state.update { it.copy(discoverBusy = false, errorText = humanError(e.code, e.message)) }
             } catch (e: Exception) {
+                if (gen != discoverRequestGen) return@launch
                 healthTracker.recordFailure(mdSource.id(), "network_failed", null)
                 syncHealth()
                 _state.update { it.copy(discoverBusy = false, errorText = "加载发现列表失败：请检查网络连接后重试") }
@@ -297,12 +352,21 @@ internal class ComicController(
     }
 
     fun clearActiveWork() {
+        replaceDetail(null)
+        receiptProbe?.cancel()
+        planJob?.cancel()
+        selectionRevision++
+        rows = emptyList()
+        catalog = emptyList()
+        choices.clear()
         book = null
         selected.clear()
         undoSnapshot = null
         previewKey = null
         _state.update {
             it.copy(
+                downloadedKeys = emptySet(),
+                canSelectUndownloaded = false,
                 workTitle = "",
                 workAuthor = "",
                 workDescription = "",
@@ -312,7 +376,8 @@ internal class ComicController(
                 workTags = emptyList(),
                 workSourceLabel = "",
                 isFavorite = false,
-                chapterTotal = 0,
+                chapterTotal = 0, chapterRows = emptyList(), planReady = false,
+                busy = false,
                 groups = emptyList(),
                 selectedKeys = emptyList(),
                 errorText = "",
@@ -408,15 +473,8 @@ internal class ComicController(
     }
 
     fun downloadSingleChapter(key: String) {
-        val prev = selected.toList()
-        selected.clear()
-        selected.add(key)
-        recomputePlan()
-        startSelected()
-        // Restore previous selection if still browsing detail
-        selected.clear()
-        selected.addAll(prev)
-        recomputePlan()
+        if (catalog.none { it.key == key && it.complete }) return
+        startKeys(listOf(key))
     }
 
     // ---- online search / link ----
@@ -436,20 +494,27 @@ internal class ComicController(
         }
         val isDirectIdOrUrl = mdSource.canHandle(text) ||
             Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$").matches(text)
-        _state.update { it.copy(busy = true, errorText = "", noticeText = "") }
+        val token = ComicSource.CancelToken()
+        val listGen = if (isDirectIdOrUrl) null else replaceDiscover(token)
+        val gen = replaceDetail(token)
+        fun stale() = gen != detailRequestGen || (listGen != null && listGen != discoverRequestGen)
+        _state.update { it.copy(busy = true, discoverBusy = isDirectIdOrUrl && it.discoverBusy,
+            errorText = "", noticeText = "") }
         controllerScope.launch {
             try {
                 if (isDirectIdOrUrl) {
                     val result = withContext(Dispatchers.IO) {
-                        mdSource.getCatalog(mdSourceWorkId(text), ComicSource.CancelToken())
+                        mdSource.getCatalog(mdSourceWorkId(text), token)
                     }
+                    if (stale()) return@launch
                     healthTracker.recordSuccess(mdSource.id())
                     syncHealth()
                     applyBook(result, isLocal = false, notice = "已加载《${result.title}》目录，共 ${result.chapters.size} 话。")
                 } else {
                     val list = withContext(Dispatchers.IO) {
-                        mdSource.search(text, ComicSource.CancelToken())
+                        mdSource.search(text, token)
                     }
+                    if (stale()) return@launch
                     healthTracker.recordSuccess(mdSource.id())
                     syncHealth()
                     clearActiveWork()
@@ -464,10 +529,12 @@ internal class ComicController(
                     }
                 }
             } catch (e: ComicSourceException) {
+                if (stale()) return@launch
                 healthTracker.recordFailure(mdSource.id(), e.code, null)
                 syncHealth()
                 _state.update { it.copy(busy = false, errorText = humanError(e.code, e.message)) }
             } catch (e: Exception) {
+                if (stale()) return@launch
                 healthTracker.recordFailure(mdSource.id(), "network_failed", null)
                 syncHealth()
                 _state.update { it.copy(busy = false, errorText = "网络请求失败：请检查网络连接后重试") }
@@ -494,6 +561,11 @@ internal class ComicController(
     private fun applyBook(w: ComicPlan.Work, isLocal: Boolean, notice: String) {
         book = w
         selected.clear()
+        choices.clear()
+        rows = ComicMangaDex.editionRows(w)
+        indexCatalog(w)
+        val firstGroup = if (isLocal) "all" else catalog.firstOrNull { it.complete }?.groupId
+            ?: catalog.firstOrNull()?.groupId ?: "all"
         undoSnapshot = null
         previewKey = null
         val favs = prefs.getStringSet("favoriteWorks", emptySet()) ?: emptySet()
@@ -501,6 +573,7 @@ internal class ComicController(
         _state.update {
             it.copy(
                 busy = false,
+                downloadedKeys = emptySet(),
                 workTitle = w.title,
                 workAuthor = if (w.author.isBlank()) "未知" else w.author,
                 workDescription = w.description,
@@ -512,9 +585,9 @@ internal class ComicController(
                 isFavorite = isFav,
                 favoriteCount = favs.size,
                 isLocal = isLocal,
-                chapterTotal = w.chapters.size,
+                chapterTotal = catalog.size,
                 groups = w.groups.map { g -> g.groupId to g.title },
-                selectedGroup = "all",
+                selectedGroup = firstGroup,
                 sortDesc = false,
                 filterText = "",
                 selectedKeys = emptyList(),
@@ -523,6 +596,7 @@ internal class ComicController(
             )
         }
         recomputePlan()
+        refreshDownloadedKeys()
     }
 
     fun refreshCatalog() {
@@ -535,24 +609,34 @@ internal class ComicController(
             _state.update { it.copy(errorText = "来源冷却中，请等待约 ${secs} 秒后再试。") }
             return
         }
-        val oldSelected = selected.toList()
+        val token = ComicSource.CancelToken()
+        val gen = replaceDetail(token)
         _state.update { it.copy(busy = true) }
         controllerScope.launch {
             try {
-                val fresh = withContext(Dispatchers.IO) { mdSource.getCatalog(b.workId, ComicSource.CancelToken()) }
+                val fresh = withContext(Dispatchers.IO) { mdSource.getCatalog(b.workId, token) }
+                if (gen != detailRequestGen || book !== b) return@launch
                 healthTracker.recordSuccess(mdSource.id())
                 syncHealth()
                 book = fresh
-                val valid = fresh.chapters.map { it.key() }.toSet()
+                rows = ComicMangaDex.editionRows(fresh)
+                val valid = fresh.chapters.filter { it.selectable(true) }.map { it.key() }.toSet()
                 selected.retainAll(valid)
-                _state.update { it.copy(busy = false, chapterTotal = fresh.chapters.size,
+                undoSnapshot = null
+                indexCatalog(fresh)
+                _state.update { it.copy(busy = false, chapterTotal = catalog.size,
+                    selectedGroup = it.selectedGroup.takeIf { id -> fresh.groups.any { g -> g.groupId == id } }
+                        ?: catalog.firstOrNull { row -> row.complete }?.groupId ?: "all",
                     groups = fresh.groups.map { g -> g.groupId to g.title }, noticeText = "目录已刷新，有效勾选已保留。") }
                 recomputePlan()
+                refreshDownloadedKeys()
             } catch (e: ComicSourceException) {
+                if (gen != detailRequestGen || book !== b) return@launch
                 healthTracker.recordFailure(mdSource.id(), e.code, null)
                 syncHealth()
                 _state.update { it.copy(busy = false, errorText = humanError(e.code, e.message)) }
             } catch (e: Exception) {
+                if (gen != detailRequestGen || book !== b) return@launch
                 healthTracker.recordFailure(mdSource.id(), "network_failed", null)
                 syncHealth()
                 _state.update { it.copy(busy = false, errorText = "刷新目录失败：请检查网络连接后重试") }
@@ -561,46 +645,71 @@ internal class ComicController(
     }
 
     // ---- selection ----
-    fun visibleChapterRows(): List<ComicChapterRow> {
-        val b = book ?: return emptyList()
-        val st = _state.value
-        val groupTitles = b.groups.associate { it.groupId to it.title }
-        var ordered = ComicPlan.defaultChapterOrder(b.chapters, b.groups)
-        if (st.sortDesc) ordered = ordered.reversed()
-        return ordered.filter { c ->
-            (st.selectedGroup == "all" || c.groupId == st.selectedGroup) &&
-                (st.filterText.isBlank() || c.title.contains(st.filterText, ignoreCase = true))
-        }.map { c ->
-            ComicChapterRow(c.chapterId, c.groupId, c.title, groupTitles[c.groupId] ?: c.groupId,
-                c.pages.size, if (c.pages.isNotEmpty()) c.pages.size else null,
-                selected.contains(c.key()), previewKey == c.key(), c.complete())
+    private fun indexCatalog(b: ComicPlan.Work) {
+        val titles = b.groups.associate { it.groupId to it.title }
+        catalog = rows.map { versions ->
+            val group = b.editionKeys[versions.first().key()] ?: versions.first().key()
+            val c = versions.firstOrNull { it.key() in selected }
+                ?: versions.firstOrNull { it.key() == choices[group] && it.selectable(true) }
+                ?: versions.first()
+            ComicChapterRow(c.key(), c.groupId, c.title, titles[c.groupId] ?: c.groupId,
+                b.editionLabels[c.key()] ?: "${c.pages.size} 页", c.selectable(b.sourceId != "local"),
+                versions.map { ComicEdition(it.key(), b.editionLabels[it.key()] ?: it.title, it.selectable(b.sourceId != "local")) })
         }
     }
 
-    fun setFilterGroup(gid: String) { _state.update { it.copy(selectedGroup = gid) }; recomputePlan() }
-    fun setSortDesc(desc: Boolean) { _state.update { it.copy(sortDesc = desc) } }
-    fun setFilterText(text: String) { _state.update { it.copy(filterText = text) }; recomputePlan() }
+    fun chooseEdition(old: String, key: String) {
+        val b = book ?: return
+        val row = catalog.firstOrNull { it.key == old } ?: return
+        if (old == key || row.versions.none { it.key == key && it.available }) return
+        choices[b.editionKeys[old] ?: return] = key
+        if (selected.remove(old)) selected.add(key)
+        undoSnapshot = null
+        indexCatalog(b)
+        recomputePlan()
+    }
+
+    private fun visibleChapterRows(): List<ComicChapterRow> {
+        val st = _state.value
+        val visible = catalog.filter { c ->
+            (st.selectedGroup == "all" || c.groupId == st.selectedGroup) &&
+                (st.filterText.isBlank() || c.title.contains(st.filterText, ignoreCase = true))
+        }
+        return if (st.sortDesc) visible.asReversed() else visible
+    }
+
+    private fun updateFilter() {
+        selectionRevision++
+        val visible = visibleChapterRows()
+        val keys = visible.mapTo(hashSetOf()) { it.key }
+        _state.update { it.copy(chapterRows = visible, hiddenSelectedCount = selected.count { key -> key !in keys }) }
+    }
+
+    fun setFilterGroup(gid: String) { _state.update { it.copy(selectedGroup = gid) }; updateFilter() }
+    fun setSortDesc(desc: Boolean) { _state.update { it.copy(sortDesc = desc) }; updateFilter() }
+    fun setFilterText(text: String) { _state.update { it.copy(filterText = text) }; updateFilter() }
 
     private fun snapshot() { undoSnapshot = selected.toList() }
 
     fun clickTitle(key: String) {
-        previewKey = key
-        recomputePlan()
+        previewKey = if (previewKey == key) null else key
+        _state.update { it.copy(previewKey = previewKey) }
     }
     fun setChecked(key: String, checked: Boolean) {
+        if (checked && catalog.none { it.key == key && it.complete }) return
         if (checked) selected.add(key) else selected.remove(key)
         _state.update { it.copy(undoAvailable = undoSnapshot != null) }
         recomputePlan()
     }
     fun toggleAllVisible() {
-        val vis = visibleChapterRows().map { "${it.groupId}/${it.chapterId}" }
+        val vis = _state.value.chapterRows.filter { it.complete }.map { it.key }
         if (vis.isEmpty()) return
         snapshot()
         if (selected.containsAll(vis)) selected.removeAll(vis.toSet()) else selected.addAll(vis)
         recomputePlan()
     }
     fun invertVisible() {
-        val vis = visibleChapterRows().map { "${it.groupId}/${it.chapterId}" }
+        val vis = _state.value.chapterRows.filter { it.complete }.map { it.key }
         snapshot()
         vis.forEach { if (!selected.remove(it)) selected.add(it) }
         recomputePlan()
@@ -617,91 +726,98 @@ internal class ComicController(
         undoSnapshot = null
         recomputePlan()
     }
-    private fun recordPublishedReceipt(b: ComicPlan.Work, chapterKey: String, uri: String, fileName: String, fmt: String) {
-        val prefs = context.getSharedPreferences("linkComicPrefs", Context.MODE_PRIVATE)
-        val all = prefs.getStringSet("receiptKeys", emptySet()) ?: emptySet()
-        prefs.edit {
-            putStringSet("receiptKeys", all + listOf(receiptToken(b, chapterKey)))
-            putString("receipt:" + receiptToken(b, chapterKey), "$uri$fileName$fmt")
+    private fun commitReceipts(rows: List<Map<String, String>>, uri: String, fileName: String) {
+        val store = context.getSharedPreferences("linkComicPrefs", Context.MODE_PRIVATE)
+        val receipts = rows.associate { row ->
+            val token = row.getValue("sourceId") + "|" + row.getValue("workId") + "|" + row.getValue("chapterKey")
+            token to "$uri\u001f$fileName\u001f${row.getValue("format")}"
         }
+        check(ComicStore.commitReceipts(store, receipts)) { "漫画回执保存失败" }
     }
 
-    private fun receiptToken(b: ComicPlan.Work, chapterKey: String) =
-        b.sourceId + "|" + b.workId + "|" + chapterKey
-
-    private fun downloadedKeysForBook(b: ComicPlan.Work): Set<String> {
+    private suspend fun downloadedKeysForBook(b: ComicPlan.Work): Set<String> {
         val prefs = context.getSharedPreferences("linkComicPrefs", Context.MODE_PRIVATE)
         val all = prefs.getStringSet("receiptKeys", emptySet()) ?: emptySet()
         val prefix = b.sourceId + "|" + b.workId + "|"
         val result = HashSet<String>()
+        val readable = HashMap<String, Boolean>()
         for (token in all) {
+            kotlin.coroutines.coroutineContext.ensureActive()
             if (token.startsWith(prefix)) {
                 val rec = prefs.getString("receipt:$token", null) ?: continue
                 val uri = rec.substringBefore('')
-                val alive = try { context.contentResolver.openFileDescriptor(uri.toUri(), "r")?.use { true } == true } catch (_: Exception) { false }
+                val alive = readable.getOrPut(uri) {
+                    uri.startsWith("content://media/") && try {
+                        context.contentResolver.openFileDescriptor(uri.toUri(), "r")?.use { true } == true
+                    } catch (_: Exception) { false }
+                }
                 if (alive) result.add(token.removePrefix(prefix))
             }
         }
         return result
     }
 
-    fun selectOnlyNotDownloaded() {
-        val b = book ?: return
-        snapshot()
-        // Select all complete chapters that have no verified live publication receipt.
-        val done = downloadedKeysForBook(b)
-        selected.clear()
-        b.chapters.filter { it.complete() && !done.contains(it.key()) }.forEach { selected.add(it.key()) }
-        recomputePlan()
+    fun selectOnlyNotDownloaded() = refreshDownloadedKeys(selectMissing = true)
+
+    private fun refreshDownloadedKeys(selectMissing: Boolean = false) {
+        val current = book ?: return
+        val revision = selectionRevision
+        receiptProbe?.cancel()
+        receiptProbe = controllerScope.launch {
+            val done = withContext(Dispatchers.IO) { downloadedKeysForBook(current) }
+            if (book !== current) return@launch
+            _state.update { it.copy(downloadedKeys = done) }
+            // Only the explicit action may change selection. A late reply must not undo user edits.
+            if (!selectMissing || revision != selectionRevision) return@launch
+            snapshot()
+            for (row in _state.value.chapterRows) {
+                selected.remove(row.key)
+                if (row.complete && row.versions.none { it.key in done }) selected.add(row.key)
+            }
+            recomputePlan()
+        }
     }
 
     private fun recomputePlan() {
-        val b = book
+        planJob?.cancel()
+        updateFilter()
+        val b = book ?: return
         val st = _state.value
-        val rows = visibleChapterRows()
-        val visKeys = rows.map { "${it.groupId}/${it.chapterId}" }.toSet()
-        val hidden = selected.count { !visKeys.contains(it) }
-        var planReady = false
-        var productCount = 0
-        var sampleName = "—"
-        var sizeText = "待定"
-        val problems = mutableListOf<String>()
-        if (b != null && selected.isNotEmpty()) {
+        val keys = selected.toList()
+        _state.update { it.copy(selectedKeys = keys, undoAvailable = undoSnapshot != null,
+            previewKey = previewKey, canSelectUndownloaded = catalog.isNotEmpty(),
+            planReady = false, productCount = 0, sampleName = "—", sizeText = "待定", planProblems = emptyList()) }
+        if (keys.isEmpty()) return
+        planJob = controllerScope.launch {
             try {
-                val plan = ComicPlan.buildPlan(b, selected.toList(), st.format, st.unitMode,
-                    null, st.direction, context.cacheDir, "rename")
-                planReady = plan.units.all { it.ready } && plan.units.isNotEmpty()
-                productCount = plan.units.size
-                sampleName = plan.units.firstOrNull()?.filename ?: "—"
-                val est = plan.units.sumOf { it.estimatedBytes }
-                if (est > 0) sizeText = String.format(java.util.Locale.ROOT, "约 %.1f MB", est / 1048576.0)
-                if (!planReady) problems.add("部分所选章节存在缺页、空章或损坏图片，已拦截成书。")
+                val plan = withContext(Dispatchers.IO) {
+                    val previewMode = if (!st.isLocal && st.unitMode == "selection" && keys.size == 1) "chapter" else st.unitMode
+                    ComicPlan.buildPlan(b, keys, st.format, previewMode, null, st.direction, context.cacheDir, "rename")
+                }
+                if (book !== b || keys != _state.value.selectedKeys) return@launch
+                val ready = plan.units.isNotEmpty() && plan.units.all { it.ready }
+                val bytes = plan.units.sumOf { it.estimatedBytes }
+                _state.update { it.copy(planReady = ready, productCount = plan.units.size,
+                    sampleName = plan.units.firstOrNull()?.filename ?: "—",
+                    sizeText = if (bytes > 0) "约 ${android.text.format.Formatter.formatFileSize(context, bytes)}" else "待定",
+                    planProblems = if (ready) emptyList() else listOf("已选章节存在缺页或损坏图片，请重新选择。")) }
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (e: Exception) {
-                problems.add("输出计划无效：${e.message}")
+                _state.update { it.copy(planProblems = listOf("输出计划无效：${e.message}")) }
             }
-        }
-        _state.update {
-            it.copy(
-                selectedKeys = selected.toList(),
-                hiddenSelectedCount = hidden,
-                undoAvailable = undoSnapshot != null,
-                previewKey = previewKey,
-                downloadedKeys = if (b != null) downloadedKeysForBook(b) else emptySet(),
-                canSelectUndownloaded = b != null && b.chapters.isNotEmpty(),
-                planReady = planReady,
-                productCount = productCount,
-                sampleName = sampleName,
-                sizeText = sizeText,
-                planProblems = problems,
-            )
         }
     }
 
     // ---- task execution with Publication ----
     fun startSelected() {
+        if (_state.value.planReady) startKeys(selected.toList())
+    }
+
+    private fun startKeys(keys: List<String>) {
         val b = book ?: return
         val st = _state.value
-        if (selected.isEmpty()) {
+        if (keys.isEmpty()) {
             _state.update { it.copy(errorText = "尚未勾选任何章节。") }
             return
         }
@@ -714,8 +830,6 @@ internal class ComicController(
         val fmt = st.format
         val unitMode = st.unitMode
         val direction = st.direction
-        val keys = selected.toList()
-        val stageRoot = File(context.filesDir, "comic-staging/$taskId").apply { mkdirs() }
         val item = ComicTaskItem(
             taskId = taskId, title = b.title,
             subtitle = "${keys.size} 话 · ${fmt.uppercase()}",
@@ -724,166 +838,214 @@ internal class ComicController(
         )
         _state.update { it.copy(tasks = listOf(item) + it.tasks, pageTab = 1, errorText = "") }
 
-        val jobHandle = controllerScope.launch {
+        launchTask(taskId) {
+            val stageRoot = File(context.filesDir, "comic-staging/$taskId").apply { mkdirs() }
+            File(stageRoot, "expected").writeText(keys.size.toString())
+            if (isLocal) {
+                runLocalBook(taskId, b, keys, fmt, unitMode, direction, stageRoot)
+            } else {
+                ComicDownloadJob.Resume(b, keys, fmt, unitMode, direction).save(stageRoot)
+                runOnlineBook(taskId, b, keys, fmt, unitMode, direction, stageRoot)
+            }
+        }
+    }
+
+    private fun launchTask(taskId: String, action: suspend () -> Unit) {
+        val handle = controllerScope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                if (isLocal) {
-                    runLocalBook(taskId, b, keys, fmt, unitMode, direction, stageRoot)
-                } else {
-                    runOnlineBook(taskId, b, keys, fmt, unitMode, direction, stageRoot)
-                }
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                val hasRecords = pendingRecords.containsKey(taskId) ||
+                    File(context.filesDir, "comic-staging/$taskId/state/move/comic-receipts.json").isFile ||
+                    File(context.filesDir, "comic-staging/$taskId/state/comic-receipts.json").isFile
+                updateTask(taskId) { it.copy(status = "failed", statusText = "未完成，请检查存储空间及文件权限",
+                    canPause = false, canResume = false, canCancel = false, canRetry = hasRecords) }
             } finally {
                 activeJobs.remove(taskId)
                 cancelFlags.remove(taskId)
+                jobHandles.remove(taskId)
             }
         }
-        jobHandles[taskId] = jobHandle
+        if (jobHandles.putIfAbsent(taskId, handle) != null) {
+            handle.cancel()
+            return
+        }
+        handle.start()
     }
 
-    private suspend fun runLocalBook(taskId: String, b: ComicPlan.Work, keys: List<String>, fmt: String,
-                                     unitMode: String, direction: String, stageRoot: File) {
-        updateTask(taskId) { it.copy(status = "packaging", statusText = "成书中") }
-        val plan = ComicPlan.buildPlan(b, keys, fmt, unitMode, null, direction, stageRoot, "rename")
-        val doneUris = mutableListOf<String>()
-        val doneNames = mutableListOf<String>()
+    private fun runLocalBook(taskId: String, b: ComicPlan.Work, keys: List<String>, fmt: String,
+                             unitMode: String, direction: String, stageRoot: File) {
+        val out = File(stageRoot, "out").apply { mkdirs() }
+        val stateDir = File(stageRoot, "state")
+        val plan = ComicPlan.buildPlan(b, keys, fmt, unitMode, null, direction, out, "rename")
+        val records = mutableListOf<Map<String, String>>()
         val failures = mutableListOf<String>()
         var donePages = 0
         val totalPages = plan.units.sumOf { it.pages }
-        for ((idx, u) in plan.units.withIndex()) {
-            if (cancelFlags.contains(taskId)) {
-                updateTask(taskId) { it.copy(status = "cancelled", statusText = "已取消", canCancel = false) }
-                return
-            }
+        for ((idx, unit) in plan.units.withIndex()) {
+            if (taskId in cancelFlags) break
             updateTask(taskId) {
-                it.copy(currentChapter = u.chapters.firstOrNull()?.title ?: "",
+                it.copy(status = "packaging", statusText = "成书中", currentChapter = unit.chapters.firstOrNull()?.title ?: "",
                     totalPages = totalPages, completedPages = donePages)
             }
-            val stageFile = File(stageRoot, "unit-$idx.$fmt")
+            val archive = File(out, "unit-$idx.$fmt")
             try {
-                if (!u.ready) throw java.io.IOException("章节缺页或损坏，已跳过")
-                withContext(Dispatchers.IO) {
-                    if (fmt == "cbz") ComicArchive.writeCbz(u.chapters, stageFile, { cancelFlags.contains(taskId) }, null)
-                    else ComicArchive.writeEpub(u.chapters, b.title, b.author, b.language, direction, stageFile, { cancelFlags.contains(taskId) }, null)
+                if (!unit.ready) throw java.io.IOException("章节缺页或损坏")
+                if (fmt == "cbz") ComicArchive.writeCbz(unit.chapters, archive, { taskId in cancelFlags }, null)
+                else ComicArchive.writeEpub(unit.chapters, b.title, b.author, b.language, direction, archive, { taskId in cancelFlags }, null)
+                val digest = ComicPlan.sha256File(archive)
+                records += unit.chapters.map { ch ->
+                    mapOf("chapterKey" to ch.key(), "sourceId" to b.sourceId, "workId" to b.workId,
+                        "format" to fmt, "fileName" to unit.filename, "path" to archive.absolutePath, "sha256" to digest)
                 }
-                updateTask(taskId) { it.copy(status = "verifying", statusText = "校验中") }
-                kotlin.coroutines.coroutineContext.ensureActive()
-                if (cancelFlags.contains(taskId)) throw CancellationException("cancelled")
-                val pub = withContext(Dispatchers.IO) {
-                    ComicPublishBridge.publishArchive(context, stageFile, u.filename)
-                }
-                doneUris.add(pub[0]); doneNames.add(pub[1])
-                u.chapters.forEach { ch -> recordPublishedReceipt(b, ch.key(), pub[0], pub[1], fmt) }
-                donePages += u.pages
-                stageFile.delete()
-            } catch (ce: CancellationException) {
-                stageFile.delete()
-                updateTask(taskId) { it.copy(status = "cancelled", statusText = "已取消", canCancel = false) }
-                refreshLibrary()
-                throw ce
+                donePages += unit.pages
+                updateTask(taskId) { it.copy(completedPages = donePages) }
             } catch (e: Exception) {
-                stageFile.delete()
-                if (cancelFlags.contains(taskId)) {
-                    updateTask(taskId) { it.copy(status = "cancelled", statusText = "已取消", canCancel = false) }
-                    refreshLibrary()
-                    return
-                }
-                failures.add(e.message ?: "导出失败")
+                archive.delete() // This unit never completed archive verification.
+                if (taskId in cancelFlags) break
+                failures.add("${unit.filename} 成书失败，请核对原图和剩余空间")
+                continue
             }
+            pendingRecords[taskId] = records.toList()
+            ComicDownloadJob.writeReceipts(stateDir, records)
+            pendingRecords.remove(taskId)
         }
-        refreshLibrary()
-        val finalStatus = when {
-            doneUris.isEmpty() && failures.isNotEmpty() -> "failed"
-            failures.isNotEmpty() -> "partial_failed"
-            else -> "completed"
-        }
-        val label = when (finalStatus) {
-            "completed" -> "已完成"
-            "partial_failed" -> "部分失败（成功章节已保留）"
-            else -> "失败"
-        }
-        updateTask(taskId) {
-            it.copy(status = finalStatus, statusText = label, completedPages = donePages, totalPages = totalPages,
-                products = doneUris, productNames = doneNames, failures = failures,
-                canPause = false, canResume = false, canCancel = false, canRetry = failures.isNotEmpty())
-        }
+        publishStaged(taskId, failures)
     }
 
-    private suspend fun runOnlineBook(taskId: String, b: ComicPlan.Work, keys: List<String>, fmt: String,
-                                      unitMode: String, direction: String, stageRoot: File) {
-        val appCache = context.cacheDir
+    private fun runOnlineBook(taskId: String, b: ComicPlan.Work, keys: List<String>, fmt: String,
+                              unitMode: String, direction: String, stageRoot: File) {
         val outPrivate = File(stageRoot, "out").apply { mkdirs() }
         val cacheDir = File(context.filesDir, "comic-cache").apply { mkdirs() }
         val stateDir = File(stageRoot, "state").apply { mkdirs() }
-        val canonicalKeys = ComicPlan.defaultChapterOrder(b.chapters, b.groups).map { it.key() }.filter { keys.contains(it) }
+        val requested = keys.toHashSet()
+        val canonicalKeys = ComicPlan.defaultChapterOrder(b.chapters, b.groups).map { it.key() }.filter { it in requested }
         val job = ComicDownloadJob(mdSource, b, canonicalKeys, fmt, unitMode, direction, outPrivate, cacheDir, stateDir) { snap ->
-            val label = when (snap.status) {
+            val stage = when (snap.status) {
+                "completed", "partial_failed", "failed", "cancelled" -> "saving"
+                else -> snap.status
+            }
+            val label = when (stage) {
                 "queued" -> "等待"; "resolving" -> "解析中"; "downloading" -> "下载中"
+                "net_held" -> "流量保护暂停中，网络允许后自动继续"
                 "paused" -> "暂停"; "packaging" -> "成书中"; "verifying" -> "校验中"
-                "completed" -> "已完成"; "partial_failed" -> "部分失败"; "failed" -> "失败"
-                "cancelled" -> "已取消"; else -> snap.status
+                else -> "核对导出清单"
             }
             updateTask(taskId) {
-                it.copy(status = snap.status, statusText = label, currentChapter = snap.currentChapter,
+                it.copy(status = stage,
+                    statusText = label, currentChapter = snap.currentChapter,
                     completedPages = snap.completedPages, totalPages = snap.totalPages,
-                    failedPages = snap.failedPages, canPause = snap.status == "downloading",
-                    canResume = snap.status == "paused",
-                    canCancel = snap.status !in listOf("completed", "partial_failed", "failed", "cancelled"))
+                    failedPages = snap.failedPages, canPause = snap.status == "downloading" || snap.status == "net_held",
+                    canResume = snap.status == "paused", canCancel = true)
             }
         }
         activeJobs[taskId] = job
-        val snap = withContext(Dispatchers.IO) { job.run(); job.snapshot() }
-        kotlin.coroutines.coroutineContext.ensureActive()
-        if (cancelFlags.contains(taskId) || snap.status == "cancelled") {
-            updateTask(taskId) { it.copy(status = "cancelled", statusText = "已取消（已保留已发布成品）", canCancel = false, canRetry = true) }
-            refreshLibrary()
-            return
+        if (taskId in cancelFlags) job.cancel()
+        val guard = NetGuard.get()
+        val listener = Runnable { job.setNetworkHeld(guard.blocks(false)) }
+        guard.addListener(listener)
+        try {
+            listener.run()
+            job.run()
+        } finally {
+            guard.removeListener(listener)
         }
-        // Publish verified job archives through Publication (IS_PENDING + rename avoidance).
-        val publishedUris = mutableListOf<String>()
-        val publishedNames = mutableListOf<String>()
-        val recs = job.recoverRecords()
-        for (p in snap.products) {
-            if (cancelFlags.contains(taskId)) break
-            try { kotlin.coroutines.coroutineContext.ensureActive() } catch (ce: CancellationException) { break }
-            val f = File(p)
-            if (!f.isFile) continue
-            try {
-                val pub = withContext(Dispatchers.IO) { ComicPublishBridge.publishArchive(context, f, f.name) }
-                publishedUris.add(pub[0]); publishedNames.add(pub[1])
-                // Strict match by receipt fileName (equals f.name) only; split comma-joined keys per chapter.
-                recs.filter { it["fileName"] == f.name }.forEach { rc ->
-                    val ck = rc["chapterKey"]
-                    if (ck != null) ck.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { key ->
-                        recordPublishedReceipt(b, key, pub[0], pub[1], fmt)
-                    }
+        val snap = job.snapshot()
+        if (snap.status == "cancelled") cancelFlags.add(taskId)
+        val staged = job.stagedRecords()
+        if (disposed && staged.isEmpty()) return
+        if (job.recoverRecords() != staged) pendingRecords[taskId] = staged
+        publishStaged(taskId, snap.failures)
+    }
+
+    private fun restoreStagedTasks() {
+        val restored = File(context.filesDir, "comic-staging").listFiles().orEmpty().mapNotNull { root ->
+            if (!File(root, "expected").isFile) return@mapNotNull null
+            val records = runCatching { ComicDownloadJob.recoverMoved(root) }.getOrElse {
+                return@mapNotNull ComicTaskItem(root.name, "漫画导出", "已保留暂存文件",
+                    "failed", "归档与回执待核对，请检查存储后重试", canRetry = true)
+            }
+            if (records.isEmpty()) {
+                val plan = ComicDownloadJob.Resume.load(root)
+                if (plan == null) {
+                    if (File(root, "out").listFiles().isNullOrEmpty()) return@mapNotNull null
+                    return@mapNotNull ComicTaskItem(root.name, "漫画导出", "已保留暂存文件",
+                        "failed", "缺少匹配回执，未自动导出，请核对后重新选话")
                 }
-                // Remove private staging archive after verified publication so no duplicate copies remain.
-                f.delete()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Keep record with private path only if it still exists; user can still open from task
+                return@mapNotNull ComicTaskItem(root.name, plan.book.title,
+                    "${plan.keys.size} 话 · ${plan.format.uppercase()}", "paused",
+                    "下载中断，可手动恢复", canResume = true)
+            }
+            ComicTaskItem(root.name, records.firstOrNull()?.get("fileName") ?: "漫画导出",
+                "已保留暂存文件", "paused", "导出尚未核对", canRetry = records.isNotEmpty())
+        }
+        _state.update { st -> st.copy(tasks = (st.tasks + restored).distinctBy { it.taskId }) }
+    }
+
+    fun retryPublish(taskId: String) {
+        if (_state.value.tasks.none { it.taskId == taskId && it.canRetry }) return
+        launchTask(taskId) { publishStaged(taskId, emptyList()) }
+    }
+
+    // All archive and provider operations run on IO. The receipt manifest survives process death.
+    private fun publishStaged(taskId: String, previousFailures: List<String>) {
+        updateTask(taskId) { it.copy(status = "saving", statusText = "正在保存", canRetry = false,
+            canCancel = true, canPause = false, canResume = false) }
+        val root = File(context.filesDir, "comic-staging/$taskId")
+        val expected = File(root, "expected").readText().trim().toInt()
+        pendingRecords[taskId]?.let { pending ->
+            ComicDownloadJob.writeReceipts(File(root, "state"), pending)
+            pendingRecords.remove(taskId)
+        }
+        val records = ComicDownloadJob.recoverMoved(root)
+        val units = records.groupBy { it.getValue("path") }
+        val failures = previousFailures.toMutableList()
+        val saved = linkedMapOf<String, String>()
+        if (records.map { it["chapterKey"] }.distinct().size != expected) {
+            failures.add("部分章节未能成书，请核对章节并补下缺少的内容。")
+        }
+        for ((path, chapters) in units) {
+            if (taskId in cancelFlags) break
+            val archive = File(path)
+            val row = chapters.first()
+            try {
+                check(archive.canonicalFile.parentFile == File(root, "out").canonicalFile)
+                val digest = row.getValue("sha256")
+                check(digest.length == 64 && chapters.all { it["sha256"] == digest })
+                val pub = ComicPublishBridge.publishArchive(context, taskId, archive, row.getValue("fileName"), digest)
+                commitReceipts(chapters, pub[0], pub[1])
+                saved[pub[0]] = pub[1]
+                archive.delete()
+                updateTask(taskId) { it.copy(products = saved.keys.toList(), productNames = saved.values.toList()) }
+            } catch (_: Exception) {
+                failures.add("${row["fileName"] ?: archive.name} 尚未确认保存，已保留记录，请重试导出。")
             }
         }
-        try { stageRoot.listFiles()?.forEach { if (it.isDirectory && it.name in listOf("out", "state")) it.deleteRecursively() } } catch (_: Exception) {}
+        val status = ComicPlan.publicationStatus(units.size, saved.size, failures.isNotEmpty(), taskId in cancelFlags)
+        val label = when (status) {
+            "completed" -> "已完成"
+            "partial_failed" -> "部分失败（成功章节已保留）"
+            "cancelled" -> "已取消（已保留已完成成品）"
+            else -> "未能确认保存"
+        }
+        val pending = saved.size < units.size
+        // A failed download can still have every staged archive fully published.
+        // Retain only unresolved archives for export retry, not already-indexed chapters.
+        if (!pending && File(root, "out").listFiles()?.isEmpty() == true) {
+            File(root, "resume.v1").delete()
+            File(root, "expected").delete()
+            File(root, "state/comic-receipts.json").delete()
+            File(root, "state").delete()
+            File(root, "out").delete()
+            root.delete()
+        }
+        updateTask(taskId) { it.copy(status = status, statusText = label, products = saved.keys.toList(),
+            productNames = saved.values.toList(), failures = failures, canPause = false, canResume = false,
+            canCancel = false, canRetry = pending) }
         refreshLibrary()
-        val okPublish = publishedUris.isNotEmpty()
-        val finalStatus = when {
-            snap.status == "cancelled" -> "cancelled"
-            snap.status == "completed" && okPublish -> "completed"
-            (snap.status == "partial_failed" || snap.status == "completed") && okPublish -> "partial_failed"
-            else -> if (snap.failures.isNotEmpty()) "failed" else snap.status
-        }
-        val label = when (finalStatus) {
-            "completed" -> "已完成"; "partial_failed" -> "部分失败（成功章节已保存）"
-            "cancelled" -> "已取消（保留已完成成品）"; else -> "失败"
-        }
-        updateTask(taskId) {
-            it.copy(status = finalStatus, statusText = label,
-                products = if (publishedUris.isNotEmpty()) publishedUris else snap.products,
-                productNames = if (publishedNames.isNotEmpty()) publishedNames else emptyList(),
-                failures = snap.failures, canPause = false, canResume = false, canCancel = false,
-                canRetry = finalStatus in listOf("failed", "partial_failed", "cancelled"))
-        }
+        controllerScope.launch { refreshDownloadedKeys() }
     }
 
     private fun updateTask(taskId: String, transform: (ComicTaskItem) -> ComicTaskItem) {
@@ -893,7 +1055,22 @@ internal class ComicController(
     }
 
     fun pauseTask(taskId: String) { activeJobs[taskId]?.pause() }
-    fun resumeTask(taskId: String) { activeJobs[taskId]?.resume() }
+    fun resumeTask(taskId: String) {
+        activeJobs[taskId]?.let { it.resume(); return }
+        val current = _state.value
+        if (current.tasks.none { it.taskId == taskId && it.canResume }) return
+        if (!current.enabled || !current.onlineEnabled) {
+            _state.update { it.copy(errorText = "请先开启漫画和在线来源，再恢复下载。") }
+            return
+        }
+        launchTask(taskId) {
+            val root = File(context.filesDir, "comic-staging/$taskId")
+            val plan = checkNotNull(ComicDownloadJob.Resume.load(root))
+            check(File(root, "expected").readText().trim().toInt() == plan.keys.size)
+            updateTask(taskId) { it.copy(status = "queued", statusText = "等待恢复", canResume = false, canCancel = true) }
+            runOnlineBook(taskId, plan.book, plan.keys, plan.format, plan.mode, plan.direction, root)
+        }
+    }
     fun cancelTask(taskId: String) {
         cancelFlags.add(taskId)
         activeJobs[taskId]?.cancel()
@@ -906,12 +1083,13 @@ internal class ComicController(
         try {
             val intent = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, mime)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
             try {
                 // Fallback for readers that filter by generic octet-stream or zip
-                context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "*/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: RuntimeException) {
                 Toast.makeText(context, "已保存到 Download/LumaComics，未找到可打开它的阅读器，可稍后再打开。", Toast.LENGTH_LONG).show()
             }
@@ -925,3 +1103,8 @@ internal class ComicController(
         _state.update { it.copy(library = items.map { t -> Triple(t[0], t[1], t[2]) }) }
     }
 }
+
+private val coverSource = ComicMangaDex()
+
+internal fun loadMangaCover(url: String, thumbnail: Boolean): ByteArray? =
+    coverSource.fetchCover(url, thumbnail, ComicSource.CancelToken())

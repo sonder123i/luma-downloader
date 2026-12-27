@@ -1,15 +1,36 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
-    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher"
+    <application android:name=".LumaApplication" android:label="@string/app_name" android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:theme="@style/Theme" android:allowBackup="false" android:usesCleartextTraffic="false">
-        <service android:name=".TransferService" android:exported="false" android:foregroundServiceType="dataSync"/>
+        android:theme="@style/Theme" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="false">
+        <service android:name=".GeneralTransferService" android:exported="false" android:foregroundServiceType="dataSync|specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="下载用户自行添加的文件，大文件可能需要长时间后台下载"/>
+        </service>
+        <service android:name=".TransferService" android:exported="false" android:foregroundServiceType="dataSync|specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="下载用户自行选择的视频和音轨，并在本地合并保存"/>
+        </service>
+        <service android:name=".AndroidUpdateService" android:exported="false" android:foregroundServiceType="dataSync"/>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.update"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths"/>
+        </provider>
+        <activity android:name=".AccountsActivity" android:exported="false"
+            android:launchMode="singleTop" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".MainActivity" android:exported="true"
+            android:theme="@style/Theme.Luma.Splash"
             android:windowSoftInputMode="adjustResize" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

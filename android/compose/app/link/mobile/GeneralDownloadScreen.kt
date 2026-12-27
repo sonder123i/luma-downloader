@@ -1,6 +1,11 @@
 package app.link.mobile
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,11 +35,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,8 +66,21 @@ private fun fmtSize(n: Long): String = when {
 @Composable
 internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifier: Modifier = Modifier) {
     val st by controller.state.collectAsStateWithLifecycle()
-    var urlInput by remember { mutableStateOf("") }
+    var showChecksum by rememberSaveable { mutableStateOf(false) }
     val p = LumaTheme.palette
+    LaunchedEffect(st.ready) { if (st.ready) controller.onPageVisible() }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, controller) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) controller.onPageVisible()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    if (!st.ready) {
+        Text("正在核对文件任务与保存记录…", modifier = modifier.padding(LumaSpace.Lg), color = p.textSecondary)
+        return
+    }
     val tabNames = listOf("文件任务", "批量导入", "设置")
 
     Column(
@@ -73,26 +89,6 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
             .padding(horizontal = LumaSpace.Lg),
     ) {
         Spacer(Modifier.height(LumaSpace.Sm))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "通用文件",
-                style = MaterialTheme.typography.headlineSmall,
-                color = p.textPrimary,
-            )
-            LumaStatusPill(
-                label = if (st.enabled) "已开启" else "已暂停",
-                tint = if (st.enabled) p.success else p.warning,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable { controller.setEnabled(!st.enabled) },
-            )
-        }
-        Spacer(Modifier.height(LumaSpace.Md))
-
         LumaSegmentedControl(
             items = tabNames,
             selectedIndex = st.pageTab,
@@ -130,26 +126,48 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     LumaTextField(
-                        value = urlInput,
-                        onValueChange = { urlInput = it },
+                        value = st.singleInput,
+                        onValueChange = controller::setSingleInput,
                         modifier = Modifier.weight(1f),
                         placeholder = { Text("粘贴 HTTPS 文件直链", color = p.textMuted) },
                         singleLine = true,
                     )
                     Button(
-                        enabled = st.enabled,
+                        enabled = st.enabled && !st.submitting && st.singleInput.isNotBlank(),
                         shape = CircleShape,
-                        onClick = { controller.addSingle(urlInput.trim()); urlInput = "" },
+                        onClick = { controller.submit(batch = false) },
                         modifier = Modifier.defaultMinSize(minHeight = 50.dp),
                     ) { Text("下载") }
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = { controller.pauseSelected() }) { Text("批量暂停", color = p.textSecondary) }
-                    TextButton(onClick = { controller.resumeSelected() }) { Text("批量继续", color = p.textSecondary) }
-                    TextButton(onClick = { controller.cancelSelected() }) { Text("批量取消", color = p.textMuted) }
+                    if (st.tasks.isNotEmpty()) {
+                        TextButton(enabled = st.tasks.any { it.taskId in st.selectedIds && it.canPause }, onClick = { controller.pauseSelected() }) { Text("批量暂停", color = p.textSecondary) }
+                        TextButton(enabled = st.enabled && st.tasks.any { it.taskId in st.selectedIds && it.canResume }, onClick = { controller.resumeSelected() }) { Text("批量继续", color = p.textSecondary) }
+                        TextButton(enabled = st.tasks.any { it.taskId in st.selectedIds && it.canCancel }, onClick = { controller.cancelSelected() }) { Text("批量取消", color = p.textMuted) }
+                    }
+                    TextButton(onClick = { showChecksum = !showChecksum }) {
+                        Text(if (showChecksum) "收起校验" else if (st.checksum.isEmpty()) "添加 SHA-256 校验" else "已填校验值")
+                    }
+                    if (!st.enabled) {
+                        LumaStatusPill(
+                            label = "下载已暂停 · 点此恢复",
+                            tint = p.warning,
+                            modifier = Modifier.clip(CircleShape).clickable { controller.setEnabled(true) },
+                        )
+                    }
+                }
+                if (showChecksum) {
+                    LumaTextField(
+                        value = st.checksum,
+                        onValueChange = controller::setChecksum,
+                        label = { Text("单文件 SHA-256（可选，64 位）") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
                 }
                 if (st.tasks.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -224,6 +242,11 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                                             )
                                         }
                                     }
+                                    if (task.digest.isNotEmpty()) {
+                                        SelectionContainer {
+                                            Text("SHA-256  ${task.digest}", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                                        }
+                                    }
                                     if (task.message.isNotEmpty()) {
                                         Text(
                                             task.message,
@@ -234,14 +257,21 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                                         )
                                     }
                                     Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
+                                        if (task.status == "queued" || task.status == "waiting") {
+                                            val preferred = task.priority > 1
+                                            TextButton(onClick = { controller.setPriority(task.taskId, if (preferred) 1 else 2) }) {
+                                                Text(if (preferred) "取消优先" else "优先下载", color = if (preferred) p.accent else p.textPrimary)
+                                            }
+                                        }
                                         if (task.canPause) TextButton(onClick = { controller.pause(task.taskId) }) { Text("暂停", color = p.textPrimary) }
-                                        if (task.canResume) TextButton(onClick = { controller.resume(task.taskId) }) { Text("继续", color = p.accent) }
+                                        if (task.canResume) TextButton(enabled = st.enabled, onClick = { controller.resume(task.taskId) }) { Text("继续", color = p.accent) }
                                         if (task.canCancel) TextButton(onClick = { controller.cancel(task.taskId) }) { Text("取消", color = p.textSecondary) }
                                         if (task.canOpen) TextButton(onClick = { controller.openProduct(task.taskId) }) { Text("打开", color = p.textPrimary) }
-                                        TextButton(onClick = { controller.remove(task.taskId, false) }) { Text("移除", color = p.textMuted) }
+                                        TextButton(enabled = task.status !in setOf("running", "saving"), onClick = { controller.remove(task.taskId, false) }) { Text("移除", color = p.textMuted) }
                                     }
                                 }
                             }
@@ -265,9 +295,9 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                     placeholder = { Text("https://example.com/file.zip", color = p.textMuted) },
                 )
                 Button(
-                    enabled = st.enabled,
+                    enabled = st.enabled && !st.submitting && st.batchInput.isNotBlank(),
                     shape = CircleShape,
-                    onClick = { controller.submitBatch(); controller.setPageTab(0) },
+                    onClick = { controller.submit(batch = true) },
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                 ) { Text("解析并批量下载") }
             }
@@ -281,19 +311,27 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("仅 Wi-Fi 下载", style = MaterialTheme.typography.bodyLarge, color = p.textPrimary)
-                                Text("移动网络下暂停派发新文件任务", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                                Text("开启后仅通过 Wi-Fi 连接。断网等待最多 15 分钟，超时自动暂停。", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
                             }
                             Spacer(Modifier.width(LumaSpace.Sm))
                             Switch(checked = st.wifiOnly, onCheckedChange = { controller.setWifiOnly(it) })
                         }
                         LumaHairline()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("加密保存新任务链接", color = p.textPrimary)
+                                Text("包含局域网转入的文件。关闭会清除已保存链接，应用重启后需重新提交原链接。", style = MaterialTheme.typography.bodySmall, color = p.textMuted)
+                            }
+                            Switch(checked = st.rememberLinks, onCheckedChange = { controller.setRememberLinks(it) })
+                        }
+                        LumaHairline()
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                "同时下载任务数：${st.maxConcurrent}",
+                                "同时下载任务数（另可保存 1 项）：${st.maxConcurrent}",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                 color = p.textPrimary,
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 for (n in listOf(1, 2, 3, 4, 6)) {
                                     FilterChip(
                                         selected = st.maxConcurrent == n,
@@ -306,16 +344,16 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                         LumaHairline()
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                "全局限速（0 为不限）：${st.globalLimitKib} KB/s",
+                                "每个任务限速（0 为不限）：${st.globalLimitKib} KB/s",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                 color = p.textPrimary,
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                for (k in listOf(0, 512, 2048, 10240)) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (k in listOf(0, 32, 128, 512, 2048, 10240)) {
                                     FilterChip(
                                         selected = st.globalLimitKib == k,
                                         onClick = { controller.setGlobalLimitKib(k) },
-                                        label = { Text(if (k == 0) "不限" else "${k / 1024}M") },
+                                        label = { Text(when (k) { 0 -> "不限"; 32, 128, 512 -> "${k}K"; else -> "${k / 1024}M" }) },
                                     )
                                 }
                             }

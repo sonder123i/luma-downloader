@@ -13,6 +13,156 @@ import java.util.concurrent.atomic.AtomicReference;
  * per-chapter or merged packaging, exclusive no-overwrite publication and receipts.
  */
 final class ComicDownloadJob {
+    // Packaging reads the files after all network workers finish. Hold the lease
+    // through verification, including pauses, and skip pruning during any job.
+    private static final Object CACHE_LOCK = new Object();
+    private static int cacheUsers;
+    private static final String CACHE_OWNER = ".luma-comic-cache-v1";
+    private static final String CACHE_MARK = ".luma-comic-pages-v1";
+    private static boolean ownsCache(File dir) {
+        File owner = new File(dir, CACHE_OWNER);
+        return owner.isFile() && !Files.isSymbolicLink(owner.toPath()) && owner.length() == 0;
+    }
+    private static final long CACHE_BUDGET = 256L << 20;
+    private final Set<File> usedCaches = new HashSet<>();
+
+    /** Public MangaDex chapter identities and output options only, never page URLs or credentials. */
+    static final class Resume {
+        final ComicPlan.Work book;
+        final List<String> keys;
+        final String format, mode, direction;
+        Resume(ComicPlan.Work book, List<String> keys, String format, String mode, String direction) {
+            this.book=book; this.keys=keys; this.format=format; this.mode=mode; this.direction=direction;
+        }
+
+        void save(File root) throws IOException {
+            Set<String> requested=new HashSet<>(keys);
+            if (keys.isEmpty() || keys.size()>10000 || requested.size()!=keys.size()
+                    || !"mangadex".equals(book.sourceId)) throw new IOException("invalid selection");
+            File tmp=new File(root,"resume.tmp");
+            try (FileOutputStream stream=new FileOutputStream(tmp); DataOutputStream out=new DataOutputStream(stream)) {
+                out.writeUTF("mangadex-v1"); out.writeUTF(root.getName());
+                out.writeUTF(book.workId); out.writeUTF(book.title);
+                out.writeUTF(book.author); out.writeUTF(book.language);
+                out.writeUTF(format); out.writeUTF(mode); out.writeUTF(direction);
+                out.writeInt(keys.size());
+                for (ComicPlan.Chapter c : ComicPlan.defaultChapterOrder(book.chapters,book.groups)) {
+                    if (!requested.remove(c.key())) continue;
+                    if (!c.selectable(true)) throw new IOException("chapter unavailable");
+                    out.writeUTF(c.groupId); out.writeUTF(c.chapterId); out.writeUTF(c.title);
+                }
+                if (!requested.isEmpty() || stream.getChannel().size() > 4L<<20) throw new IOException("selection changed");
+                stream.getFD().sync();
+            }
+            Files.move(tmp.toPath(),new File(root,"resume.v1").toPath(),StandardCopyOption.ATOMIC_MOVE);
+        }
+
+        // Once an archive exists, only its receipt may drive recovery. Never republish from a plan.
+        static Resume load(File root) {
+            File file=new File(root,"resume.v1"), out=new File(root,"out");
+            if (!file.isFile() || file.length()>4L<<20) return null;
+            File receipt=new File(root,"state/comic-receipts.json");
+            if (receipt.exists() && !emptyManifest(receipt)) return null;
+            if (out.exists()) {
+                String[] names=out.list();
+                if (names==null || names.length!=0) return null;
+            }
+            try (DataInputStream in=new DataInputStream(new FileInputStream(file))) {
+                if (!"mangadex-v1".equals(in.readUTF()) || !root.getName().equals(in.readUTF())) return null;
+                ComicPlan.Work b=new ComicPlan.Work();
+                b.sourceId="mangadex"; b.workId=in.readUTF(); b.title=in.readUTF();
+                if (!UUID.fromString(b.workId).toString().equalsIgnoreCase(b.workId)) return null;
+                b.author=in.readUTF(); b.language=in.readUTF();
+                String fmt=in.readUTF(), mode=in.readUTF(), direction=in.readUTF();
+                int n=in.readInt();
+                if (n<1 || n>10000 || !fmt.matches("epub|cbz") || !mode.matches("chapter|selection")
+                        || !direction.matches("ltr|rtl")) return null;
+                Set<String> keys=new LinkedHashSet<>();
+                for (int i=0;i<n;i++) {
+                    String group=in.readUTF(), id=in.readUTF();
+                    if (!group.matches("lang:[a-zA-Z0-9_-]{1,32}") || !UUID.fromString(id).toString().equalsIgnoreCase(id)) return null;
+                    ComicPlan.Chapter chapter=new ComicPlan.Chapter(id,group,in.readUTF(),i,Collections.emptyList(),0);
+                    if (!keys.add(chapter.key())) return null;
+                    b.chapters.add(chapter);
+                }
+                return in.read()==-1 ? new Resume(b,new ArrayList<>(keys),fmt,mode,direction) : null;
+            } catch (IOException | IllegalArgumentException invalid) { return null; }
+        }
+    }
+
+    private static boolean emptyManifest(File receipt) {
+        byte[] empty="{\"version\":1,\"records\":[]}".getBytes(StandardCharsets.UTF_8);
+        try {
+            return receipt.isFile() && receipt.length()==empty.length &&
+                    Arrays.equals(Files.readAllBytes(receipt.toPath()),empty);
+        } catch(IOException e) { return false; }
+    }
+
+    // Reconcile the private archive move before offering export. Neither filenames
+    // alone nor an uncommitted intent without matching bytes establish ownership.
+    static List<Map<String,String>> recoverMoved(File root) throws IOException {
+        File state=new File(root,"state"), intent=new File(state,"move");
+        List<Map<String,String>> existing=recoverRecords(state);
+        if (!new File(intent,"comic-receipts.json").isFile()) return existing;
+        List<Map<String,String>> prepared=recoverRecords(intent);
+        if (prepared.isEmpty()) throw new IOException("invalid archive move");
+        if (prepared.equals(existing)) {
+            clearMove(state);
+            return existing;
+        }
+        if (existing.size()>=prepared.size() || !existing.equals(prepared.subList(0,existing.size())))
+            throw new IOException("conflicting archive move");
+        File out=new File(root,"out").getCanonicalFile();
+        Set<String> verified=new HashSet<>();
+        for (Map<String,String> rec:prepared.subList(existing.size(),prepared.size())) {
+            File target=new File(rec.get("path"));
+            if (!out.equals(target.getCanonicalFile().getParentFile()) || Files.isSymbolicLink(target.toPath())
+                    || !target.getName().equals(rec.get("fileName"))) throw new IOException("invalid archive path");
+            if (!target.exists()) return existing;
+            if (verified.add(target.getAbsolutePath()) && !ComicPlan.sha256File(target).equals(rec.get("sha256")))
+                throw new IOException("archive changed");
+        }
+        writeReceipts(state,prepared);
+        clearMove(state);
+        return prepared;
+    }
+
+    private static void clearMove(File state) {
+        File intent=new File(state,"move");
+        new File(intent,"comic-receipts.json").delete();
+        intent.delete();
+    }
+
+    static void trimCache(File root, long budget) {
+        synchronized (CACHE_LOCK) {
+            if (cacheUsers != 0 || budget < 0 || Files.isSymbolicLink(root.toPath())) return;
+            File[] dirs = root.listFiles();
+            if (dirs == null) return;
+            List<File> pages = new ArrayList<>();
+            long size = 0;
+            for (File dir : dirs) {
+                if (!dir.getName().matches("[0-9a-f]{24}") || !dir.isDirectory()
+                        || Files.isSymbolicLink(dir.toPath()) || !ownsCache(dir)) continue;
+                File marker = new File(dir, CACHE_MARK);
+                if (!marker.isFile() || marker.length() != 0 || Files.isSymbolicLink(marker.toPath())) continue;
+                File[] files = dir.listFiles();
+                if (files == null) continue;
+                for (File page : files) {
+                    if (!page.getName().matches("[0-9]{4,8}[.](jpg|png)") || !page.isFile()
+                            || Files.isSymbolicLink(page.toPath())) continue;
+                    size += page.length();
+                    pages.add(page);
+                }
+            }
+            if (size <= budget) return;
+            pages.sort(Comparator.comparingLong(page -> page.getParentFile().lastModified()));
+            for (File page : pages) {
+                if (size <= budget) break;
+                long bytes = page.length();
+                if (page.delete()) size -= bytes;
+            }
+        }
+    }
     interface Listener {
         void onProgress(Snapshot s);
         default void chapterCompleted(String chapterKey, File publishedFile) {}
@@ -95,10 +245,16 @@ final class ComicDownloadJob {
         return t;
     }
 
+    void setNetworkHeld(boolean held) {
+        token.setHeld(held);
+        emit();
+    }
+
     void pause() {
         synchronized (lock) {
             if (!cancelled) {
                 paused = true;
+                token.setPaused(true);
                 status = "paused";
                 emit();
             }
@@ -108,9 +264,11 @@ final class ComicDownloadJob {
     void resume() {
         synchronized (lock) {
             paused = false;
+            token.setPaused(false);
             if ("paused".equals(status)) status = "downloading";
             lock.notifyAll();
         }
+        emit();
     }
 
     void cancel() {
@@ -128,6 +286,14 @@ final class ComicDownloadJob {
 
     /** Read previously written receipts (for "already downloaded" detection and reopen history). */
     List<Map<String, String>> recoverRecords() {
+        return recoverRecords(stateDir);
+    }
+
+    List<Map<String, String>> stagedRecords() {
+        synchronized (lock) { return new ArrayList<>(receipts); }
+    }
+
+    static List<Map<String, String>> recoverRecords(File stateDir) {
         List<Map<String, String>> out = new ArrayList<>();
         File f = new File(stateDir, "comic-receipts.json");
         if (!f.isFile()) return out;
@@ -155,6 +321,27 @@ final class ComicDownloadJob {
     }
 
     public void run() {
+        synchronized (CACHE_LOCK) { cacheUsers++; }
+        try {
+            runWithCache();
+        } finally {
+            synchronized (CACHE_LOCK) {
+                cacheUsers--;
+                if ("completed".equals(snapshot().status)) {
+                    for (File dir : usedCaches) {
+                        // Only verified archives make their input pages disposable.
+                        try {
+                            new File(dir, CACHE_MARK).createNewFile();
+                            dir.setLastModified(System.currentTimeMillis());
+                        } catch (IOException ignored) { /* leave unmarked storage alone */ }
+                    }
+                }
+                trimCache(cacheDir, CACHE_BUDGET);
+            }
+        }
+    }
+
+    private void runWithCache() {
         List<Map<String, String>> recovered = recoverRecords();
         synchronized (lock) { receipts.addAll(recovered); }
         try {
@@ -332,12 +519,23 @@ final class ComicDownloadJob {
                 .append(groupId).append('|').append(chapterId).append('|');
         for (int i = 0; i < specs.size(); i++) {
             if (i > 0) fpSeed.append(',');
-            fpSeed.append(specs.get(i).pageId);
+            String page = specs.get(i).pageId;
+            fpSeed.append(page.length()).append(':').append(page);
         }
         String fingerprint = sha256Hex(fpSeed.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 24);
         File chCache = new File(cacheDir, fingerprint);
-        if (!chCache.isDirectory() && !chCache.mkdirs() && !chCache.isDirectory()) {
-            throw new IOException("cannot create cache directory");
+        if (Files.isSymbolicLink(chCache.toPath())) throw new IOException("invalid cache directory");
+        synchronized (CACHE_LOCK) {
+            if (chCache.mkdirs()) {
+                new File(chCache, CACHE_OWNER).createNewFile();
+            } else if (!chCache.isDirectory()) {
+                throw new IOException("cannot create cache directory");
+            }
+            File marker = new File(chCache, CACHE_MARK);
+            if (ownsCache(chCache) && marker.isFile() && marker.length() == 0 && !Files.isSymbolicLink(marker.toPath())) {
+                Files.delete(marker.toPath());
+            }
+            if (ownsCache(chCache)) usedCaches.add(chCache);
         }
 
         synchronized (lock) { totalPages += specs.size(); }
@@ -360,13 +558,20 @@ final class ComicDownloadJob {
                     try {
                         if (firstError.get() != null) return;
                         checkpoint();
-                        File cached = findValidCachedPage(chCache, spec.ordinal);
+                        File cached = null;
                         ComicImage.Info info = null;
-                        if (cached != null) {
+                        String stem = String.format(Locale.ROOT, "%04d", spec.ordinal);
+                        for (String ext : new String[]{".jpg", ".png"}) {
+                            File candidate = new File(chCache, stem + ext);
+                            if (!candidate.isFile()) continue;
                             try {
-                                info = ComicImage.inspect(cached, 50_000_000L);
-                            } catch (Exception e) {
-                                cached = null;
+                                ComicImage.Info verified = ComicImage.inspect(candidate, 50_000_000L);
+                                if (!verified.ext.equals(ext)) continue;
+                                info = verified;
+                                cached = candidate;
+                                break;
+                            } catch (IOException invalid) {
+                                // Keep the previous copy until the verified replacement is ready.
                             }
                         }
                         if (cached == null) {
@@ -416,22 +621,6 @@ final class ComicDownloadJob {
             result.add(p);
         }
         return result;
-    }
-
-    private static File findValidCachedPage(File dir, int ordinal) {
-        String prefix = String.format(Locale.ROOT, "%04d", ordinal);
-        File[] candidates = dir.listFiles((d, name) -> name.startsWith(prefix) && (name.endsWith(".png") || name.endsWith(".jpg")));
-        if (candidates == null) return null;
-        for (File f : candidates) {
-            try {
-                ComicImage.inspect(f, 50_000_000L);
-                return f;
-            } catch (Exception e) {
-                // Corrupt or tampered cache entry: remove so it is re-fetched.
-                f.delete();
-            }
-        }
-        return null;
     }
 
     private byte[] fetchWithRetry(ComicSource.PageSpec spec) throws Exception {
@@ -494,10 +683,28 @@ final class ComicDownloadJob {
             if (cancelled || token.isCancelled()) throw new CancelledException();
 
             // Exclusive move without REPLACE_EXISTING; avoid collisions with " (n)".
+            String sha = ComicPlan.sha256File(stage);
             File published = null;
+            List<Map<String, String>> newReceipts = new ArrayList<>();
             for (int n = 0; n < 10000 && published == null; n++) {
                 String name = stem + (n == 0 ? "" : " (" + n + ")") + ext;
                 File candidate = new File(outDir, name);
+                if (candidate.exists()) continue;
+                newReceipts.clear();
+                for (ComicPlan.Chapter ch : chapters) {
+                    Map<String, String> rec = new LinkedHashMap<>();
+                    rec.put("chapterKey", ch.key());
+                    rec.put("sourceId", source.id());
+                    rec.put("workId", book.workId);
+                    rec.put("format", format);
+                    rec.put("fileName", name);
+                    rec.put("path", candidate.getAbsolutePath());
+                    rec.put("sha256", sha);
+                    newReceipts.add(rec);
+                }
+                List<Map<String,String>> prepared=stagedRecords();
+                prepared.addAll(newReceipts);
+                writeReceipts(new File(stateDir,"move"),prepared);
                 try {
                     Files.move(stage.toPath(), candidate.toPath());
                     published = candidate;
@@ -506,19 +713,6 @@ final class ComicDownloadJob {
                 }
             }
             if (published == null) throw new IOException("too many filename conflicts");
-            String sha = ComicPlan.sha256File(published);
-            List<Map<String, String>> newReceipts = new ArrayList<>();
-            for (ComicPlan.Chapter ch : chapters) {
-                Map<String, String> rec = new LinkedHashMap<>();
-                rec.put("chapterKey", ch.key());
-                rec.put("sourceId", source.id());
-                rec.put("workId", book.workId);
-                rec.put("format", format);
-                rec.put("fileName", published.getName());
-                rec.put("path", published.getAbsolutePath());
-                rec.put("sha256", sha);
-                newReceipts.add(rec);
-            }
             synchronized (lock) {
                 status = prevStatus.equals("packaging") ? "downloading" : prevStatus;
                 products.add(published.getAbsolutePath());
@@ -543,10 +737,13 @@ final class ComicDownloadJob {
     }
 
     private void writeReceipts() throws IOException {
-        synchronized (lock) { writeReceiptsLocked(); }
+        synchronized (lock) {
+            writeReceipts(stateDir, receipts);
+            clearMove(stateDir);
+        }
     }
 
-    private void writeReceiptsLocked() throws IOException {
+    static void writeReceipts(File stateDir, List<Map<String, String>> receipts) throws IOException {
         if (!stateDir.isDirectory() && !stateDir.mkdirs() && !stateDir.isDirectory()) {
             throw new IOException("cannot create state dir");
         }
@@ -565,7 +762,10 @@ final class ComicDownloadJob {
         sb.append("]}");
         File tmp = new File(stateDir, ".comic-receipts.tmp");
         try {
-            Files.write(tmp.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
+            try (FileOutputStream stream = new FileOutputStream(tmp)) {
+                stream.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                stream.getFD().sync();
+            }
             try {
                 Files.move(tmp.toPath(), new File(stateDir, "comic-receipts.json").toPath(),
                         StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
@@ -603,7 +803,8 @@ final class ComicDownloadJob {
     }
 
     private Snapshot snapshotLocked() {
-        return new Snapshot(status, currentChapter, completedPages, totalPages, failedPages,
+        String visible = "downloading".equals(status) && token.held() ? "net_held" : status;
+        return new Snapshot(visible, currentChapter, completedPages, totalPages, failedPages,
                 products, failures, doneChapterKeys);
     }
 

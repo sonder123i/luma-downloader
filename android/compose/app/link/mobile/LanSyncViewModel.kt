@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -41,6 +42,7 @@ internal data class LanSyncUiState(
     val tlsPin: String = "",
     val handoffUrl: String = "",
     val resolveUrl: String = "",
+    val resolveError: String = "",
     val resolving: Boolean = false,
     val resolveResult: LanResolveResult? = null,
     val statusText: String = "未配对。可粘贴电脑端配对 URI（含 TLS 指纹），或手动填写内网地址、端口、配对码与指纹。",
@@ -58,15 +60,26 @@ internal data class LanSyncUiState(
 internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
     private val deviceId: String = "and_" + UUID.randomUUID().toString().replace("-", "").take(12)
     private var activeClient: LanSync.Client? = null
+    private val pairingClient = java.util.concurrent.atomic.AtomicReference<LanSync.Client?>()
 
     private val _state = MutableStateFlow(LanSyncUiState())
     val state: StateFlow<LanSyncUiState> = _state.asStateFlow()
 
+    // Editing a destination revokes the previous route before the new address is displayed.
+    // The old peer must never receive a request intended for another computer.
+    private fun editDestination(change: (LanSyncUiState) -> LanSyncUiState) {
+        val previous = _state.value
+        if (previous.busy || change(previous) == previous) return
+        if (previous.paired || activeClient != null) disconnect()
+        _state.update(change)
+    }
+
     fun setPairingUri(value: String) {
-        _state.update { it.copy(pairingUri = value.trim()) }
+        editDestination { it.copy(pairingUri = value.trim(), pairCode = "") }
     }
 
     fun applyPairingUri() {
+        if (_state.value.busy) return
         val raw = _state.value.pairingUri
         if (raw.isBlank()) {
             _state.update { it.copy(statusText = "请先粘贴 luma-lan://pair?... 配对 URI。") }
@@ -74,8 +87,10 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
         }
         try {
             val parsed = LanSync.parsePairingUri(raw)
+            disconnect()
             _state.update {
                 it.copy(
+                    pairingUri = "",
                     host = parsed.host,
                     portText = parsed.port.toString(),
                     pairCode = parsed.code,
@@ -92,27 +107,40 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setHost(value: String) { _state.update { it.copy(host = value.trim()) } }
-    fun setPortText(value: String) { _state.update { it.copy(portText = value.filter(Char::isDigit).take(5)) } }
-    fun setPairCode(value: String) { _state.update { it.copy(pairCode = value.filter(Char::isDigit).take(6)) } }
-    fun setTlsPin(value: String) { _state.update { it.copy(tlsPin = value.trim().lowercase()) } }
+    fun setHost(value: String) = editDestination { it.copy(host = value.trim(), pairingUri = "") }
+    fun setPortText(value: String) = editDestination { it.copy(portText = value.filter(Char::isDigit).take(5), pairingUri = "") }
+    fun setPairCode(value: String) = editDestination { it.copy(pairCode = value.filter(Char::isDigit).take(6), pairingUri = "") }
+    fun setTlsPin(value: String) = editDestination { it.copy(tlsPin = value.trim().lowercase(), pairingUri = "") }
     fun setHandoffUrl(value: String) { _state.update { it.copy(handoffUrl = value) } }
-    fun setResolveUrl(value: String) { _state.update { it.copy(resolveUrl = value) } }
+    fun setResolveUrl(value: String) { _state.update { it.copy(resolveUrl = value, resolveResult = null, resolveError = "") } }
+
+    private val resolveGeneration = java.util.concurrent.atomic.AtomicLong(0)
 
     override fun onCleared() {
+        resolveGeneration.incrementAndGet()
+        pairingClient.getAndSet(null)?.cancelActive()
+        activeClient?.cancelActive()
         activeClient = null
         super.onCleared()
     }
 
     fun disconnect() {
+        resolveGeneration.incrementAndGet()
+        pairingClient.getAndSet(null)?.cancelActive()
+        activeClient?.cancelActive()
         activeClient = null
         _state.update {
             it.copy(
                 paired = false,
+                pairingUri = "",
+                handoffUrl = "",
+                resolveUrl = "",
                 tlsActive = false,
                 pairCode = "",
                 resolveResult = null,
+                resolveError = "",
                 resolving = false,
+                busy = false,
                 statusText = "已断开配对。",
             )
         }
@@ -121,6 +149,7 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
     fun discoverNearby() {
         if (_state.value.busy) return
         _state.update { it.copy(busy = true, statusText = "正在通过局域网组播发现微光桌面端…") }
+        val generation = resolveGeneration.get()
         val appCtx = getApplication<Application>().applicationContext
         val devIdSnap = deviceId
         viewModelScope.launch {
@@ -144,8 +173,9 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
+            if (resolveGeneration.get() != generation) return@launch
             _state.update {
-                val first = found.firstOrNull()
+                val first = found.firstOrNull()?.takeIf { _ -> !it.paired && it.host.isBlank() && it.portText.isBlank() && it.tlsPin.isBlank() }
                 it.copy(
                     busy = false,
                     discoveredPeers = found,
@@ -163,6 +193,8 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectDiscoveredPeer(peer: LanSyncDiscovery.DiscoveredPeer) {
+        if (_state.value.busy) return
+        disconnect()
         _state.update {
             it.copy(
                 host = peer.ip,
@@ -176,6 +208,8 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
     fun pair() {
         val snap = _state.value
         if (snap.busy) return
+        if (snap.paired || activeClient != null) disconnect()
+        val generation = resolveGeneration.incrementAndGet()
         val port = snap.portText.toIntOrNull()
         if (port == null || port !in 1..65535 || !LanSync.isLanIp(snap.host)) {
             _state.update { it.copy(statusText = "仅允许 RFC 1918 内网或回环 IP 及有效端口。") }
@@ -198,18 +232,29 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val cli = LanSync.Client(hostSnap, port, deviceId, "Luma Android", "", pinSnap)
-                    val r = cli.pairSecure(codeSnap)
-                    cli to r
+                    if (generation != resolveGeneration.get() || !pairingClient.compareAndSet(null, cli)) {
+                        throw kotlinx.coroutines.CancellationException()
+                    }
+                    try {
+                        if (generation != resolveGeneration.get() || !isActive) cli.cancelActive()
+                        cli to cli.pairSecure(codeSnap)
+                    } finally {
+                        pairingClient.compareAndSet(cli, null)
+                    }
                 }
             }
+            if (generation != resolveGeneration.get()) return@launch
             result.onSuccess { (cli, resp) ->
-                if (resp.status == 200) {
+                if (resp.status == 200 && cli.sessionKeyHex.isNotEmpty()) {
                     activeClient = cli
                     val modeText = if (cli.isTlsEnabled) "HTTPS/TLS 指纹钉扎" else "本地回环 HTTP"
                     _state.update {
                         it.copy(
                             busy = false,
                             paired = true,
+                            pairingUri = "",
+                            resolveResult = null,
+                            resolveError = "",
                             tlsActive = cli.isTlsEnabled,
                             pairCode = "",
                             statusText = "配对成功（X25519 + $modeText）。现在可以发送链接到电脑预览。",
@@ -219,7 +264,8 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             busy = false,
-                            statusText = "配对未通过（HTTP ${resp.status}），请确认配对码未过期。",
+                            paired = false,
+                            statusText = "配对未建立安全会话，请检查配对码及电脑端版本后重试。",
                         )
                     }
                 }
@@ -237,7 +283,7 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
     fun sendHandoff() {
         val snap = _state.value
         val cli = activeClient ?: return
-        if (snap.busy) return
+        if (snap.busy || !snap.paired) return
         val clean = LanSync.sanitizeHandoffUrl(snap.handoffUrl)
         if (clean == null) {
             _state.update { it.copy(statusText = "仅支持公开 http/https 链接（拒绝内网地址、凭据与敏感参数）。") }
@@ -253,6 +299,7 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
             val result = withContext(Dispatchers.IO) {
                 runCatching { cli.sendHandoffJson(payload, null, null) }
             }
+            if (activeClient !== cli) return@launch
             result.onSuccess { resp ->
                 if (resp.status == 202) {
                     _state.update {
@@ -285,26 +332,31 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
     fun resolve() {
         val snap = _state.value
         val cli = activeClient ?: return
-        if (snap.busy) return
+        if (snap.busy || !snap.paired) return
         val clean = LanSync.sanitizeHandoffUrl(snap.resolveUrl)
         if (clean == null) {
-            _state.update { it.copy(statusText = "仅支持公开 http/https 链接（拒绝内网地址、凭据与敏感参数）。") }
+            val reason = "仅支持公开 http/https 链接（拒绝内网地址、凭据与敏感参数）。"
+            _state.update { it.copy(statusText = reason, resolveError = reason, resolveResult = null) }
             return
         }
+        val myGen = resolveGeneration.incrementAndGet()
         val payload = JSONObject().put("url", clean).toString()
         _state.update {
             it.copy(
                 busy = true,
                 resolving = true,
                 resolveResult = null,
+                resolveError = "",
                 statusText = "正在请电脑端解析链接…",
             )
         }
         viewModelScope.launch {
+            fun stillCurrent(): Boolean = myGen == resolveGeneration.get() && activeClient === cli
             try {
                 val result = withContext(Dispatchers.IO) {
                     runCatching { cli.sendResolveJson(payload) }
                 }
+                if (!stillCurrent() || !isActive) return@launch
                 result.onSuccess { resp ->
                     val parsed = if (resp.status == 200) parseResolveResult(resp.body, clean) else null
                     if (resp.status == 200 && parsed != null) {
@@ -316,21 +368,42 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     } else {
                         val code = runCatching { JSONObject(resp.body).optString("error") }.getOrDefault("")
-                        _state.update { it.copy(statusText = resolveErrorText(resp.status, code)) }
+                        _state.update {
+                            it.copy(
+                                statusText = "电脑端解析未完成，详情见下方错误提示",
+                                resolveError = resolveErrorText(resp.status, code),
+                                resolveResult = null,
+                            )
+                        }
                     }
                 }.onFailure { err ->
-                    _state.update { it.copy(statusText = LanSync.classifyResolveFailure(err)) }
+                    if (!isActive || !stillCurrent()) return@launch
+                    if (err is java.io.IOException && !stillCurrent()) return@onFailure
+                    _state.update {
+                        it.copy(
+                            statusText = "电脑端解析未完成，详情见下方错误提示",
+                            resolveError = LanSync.classifyResolveFailure(err),
+                            resolveResult = null,
+                        )
+                    }
                 }
             } finally {
-                // Draft (resolveUrl) is intentionally preserved on all failure paths for retry.
-                _state.update { it.copy(busy = false, resolving = false) }
+                if (stillCurrent()) _state.update { it.copy(busy = false, resolving = false) }
             }
         }
     }
 
     /** Copy a validated public HTTPS direct link to the system clipboard. Never logs the URL. */
     fun copyDirectLink(rawUrl: String) {
-        val clean = LanSync.safePublicHttpsDownloadUrl(rawUrl)
+        val result = _state.value.resolveResult ?: return
+        viewModelScope.launch {
+            val clean = withContext(Dispatchers.IO) { LanSync.safePublicHttpsDownloadUrl(rawUrl) }
+            if (_state.value.resolveResult !== result) return@launch
+            copyCheckedLink(clean)
+        }
+    }
+
+    private fun copyCheckedLink(clean: String?) {
         if (clean == null) {
             _state.update { it.copy(statusText = "该直链未通过公开 HTTPS 安全校验，未复制。") }
             return
@@ -348,9 +421,9 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
     fun sendResolvedHandoff() {
         val snap = _state.value
         val cli = activeClient ?: return
-        if (snap.busy) return
+        if (snap.busy || !snap.paired) return
         val clean = LanSync.sanitizeHandoffUrl(
-            snap.resolveResult?.sourceUrl?.takeIf { it.isNotBlank() } ?: snap.resolveUrl
+            snap.resolveResult?.sourceUrl?.takeIf { it.isNotBlank() } ?: return
         )
         if (clean == null) {
             _state.update { it.copy(statusText = "仅支持公开 http/https 链接（拒绝内网地址、凭据与敏感参数）。") }
@@ -365,6 +438,7 @@ internal class LanSyncViewModel(app: Application) : AndroidViewModel(app) {
             val result = withContext(Dispatchers.IO) {
                 runCatching { cli.sendHandoffJson(payload, null, null) }
             }
+            if (activeClient !== cli) return@launch
             result.onSuccess { resp ->
                 if (resp.status == 202) {
                     _state.update {

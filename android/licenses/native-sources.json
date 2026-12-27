@@ -1,0 +1,86 @@
+{
+  "android.zip": {
+    "sha256": "9a40dc583f3b0efbe23780f9b8ce7a617e6e18f973ecf44bd470acd4bad5f3c4",
+    "url": "https://codeload.github.com/yausername/youtubedl-android/zip/refs/tags/0.18.1"
+  },
+  "bzip2-git.tgz": {
+    "sha256": "db106b740252669664fd8f3a1c69fe7f689d5cd4b132f82ba82b9afba27627df",
+    "url": "https://codeload.github.com/libarchive/bzip2/tar.gz/refs/tags/bzip2-1.0.8"
+  },
+  "gdbm-1.26.tar.gz": {
+    "sha256": "6a24504a14de4a744103dcb936be976df6fbe88ccff26065e54c1c47946f4a5e",
+    "url": "https://mirrors.kernel.org/gnu/gdbm/gdbm-1.26.tar.gz"
+  },
+  "libandroid-support.tgz": {
+    "sha256": "8f74ce0f9cf70ec29f548696c248cac0ba560a2d8916a0fe1cf9316d5f167a80",
+    "url": "https://codeload.github.com/termux/libandroid-support/tar.gz/refs/tags/v29"
+  },
+  "libexpat.tgz": {
+    "sha256": "7c853a76f7c2a562c3edfd84ca47e487d9eff3966786191dfb60cc441daf82d6",
+    "url": "https://codeload.github.com/libexpat/libexpat/tar.gz/refs/tags/R_2_7_3"
+  },
+  "libffi.tgz": {
+    "sha256": "f07c08c9c14977eafb9b5f9277713d91358ec18fc8aaa5607d6790cde90cba12",
+    "url": "https://codeload.github.com/libffi/libffi/tar.gz/refs/tags/v3.4.7"
+  },
+  "mutagen-git.tgz": {
+    "sha256": "f7489e19d375c31ba1962ab19e11eca8b9f86f05bfd99cef467f8dd875d8941e",
+    "url": "https://codeload.github.com/quodlibet/mutagen/tar.gz/refs/tags/release-1.47.0"
+  },
+  "ncurses.tgz": {
+    "sha256": "ec6122c3b8ab930d1477a1dbfd90299e9f715555a98b6e6805d5ae1b0d72becd",
+    "url": "https://codeload.github.com/ThomasDickey/ncurses-snapshots/tar.gz/a480458efb0662531287f0c75116c0e91fe235cb"
+  },
+  "openssl.tgz": {
+    "sha256": "ab2c26cc1ffead456bafdb920c90216a727a060d727b305e44f1e4f6dbf4c6cb",
+    "url": "https://codeload.github.com/openssl/openssl/tar.gz/refs/tags/openssl-3.5.2"
+  },
+  "pycryptodomex.tgz": {
+    "sha256": "71909758f010c82bc99b0abf4ea12012c98962fbf0583c2164f8b84533c2e4da",
+    "url": "https://pypi.org/project/pycryptodomex/3.23.0/#files"
+  },
+  "python.tgz": {
+    "sha256": "f59bc73d4233bcb3517ba085c064e1fe57c37fc7e539fe33bde982d92b0caf55",
+    "url": "https://codeload.github.com/python/cpython/tar.gz/refs/tags/v3.12.11"
+  },
+  "quickjs.tar.xz": {
+    "sha256": "2f20074c25166ef6f781f381c50d57b502cb85d470d639abccebbef7954c83bf",
+    "url": "https://bellard.org/quickjs/quickjs-2025-04-26.tar.xz"
+  },
+  "readline-8.3.tar.gz": {
+    "sha256": "fe5383204467828cd495ee8d1d3c037a7eba1389c22bc6a041f627976f9061cc",
+    "url": "https://mirrors.kernel.org/gnu/readline/readline-8.3.tar.gz"
+  },
+  "readline83-001": {
+    "sha256": "21f0a03106dbe697337cd25c70eb0edbaa2bdb6d595b45f83285cdd35bac84de",
+    "url": "https://mirrors.kernel.org/gnu/readline/readline-8.3-patches/readline83-001"
+  },
+  "sqlite.tgz": {
+    "sha256": "74ed9d2e5930d79564d92b838a61f943a9df01403b51f479fb64ce9aa5dca70d",
+    "url": "https://codeload.github.com/sqlite/sqlite/tar.gz/refs/tags/version-3.50.4"
+  },
+  "termux.zip": {
+    "sha256": "d16c2b258fb058e35e1082e4cf582d4c0bb7ac8bb9122e6e4df8fe795197b0c1",
+    "url": "https://codeload.github.com/termux/termux-packages/zip/refs/tags/bootstrap-2025.09.28-r1%2Bapt.android-7"
+  },
+  "wcwidth.tgz": {
+    "sha256": "08489e00f797ffb3b71f9c1894c83e5ebe12c90a2ee0e1f9dc7c6eb29a2ff1a8",
+    "url": "https://codeload.github.com/termux/wcwidth/tar.gz/refs/tags/v4"
+  },
+  "xz.tgz": {
+    "sha256": "bdbc23fbf9098843357e71e49685724fda2c320c29cb1b25fd90505f14bb0b3d",
+    "url": "https://codeload.github.com/tukaani-project/xz/tar.gz/refs/tags/v5.8.1"
+  },
+  "zlib.tgz": {
+    "sha256": "17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c",
+    "url": "https://codeload.github.com/madler/zlib/tar.gz/refs/tags/v1.3.1"
+  },
+  "Python-3.12.11.tar.xz": {
+    "sha256": "c30bb24b7f1e9a19b11b55a546434f74e739bb4c271a3e3a80ff4380d49f7adb",
+    "url": "https://www.python.org/ftp/python/3.12.11/Python-3.12.11.tar.xz"
+  },
+  "certifi.whl": {
+    "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+    "url": "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl"
+  }
+}

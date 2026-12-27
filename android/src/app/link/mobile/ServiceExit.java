@@ -25,4 +25,21 @@ final class ServiceExit {
     static String notice(boolean timedOut) {
         return timedOut?"系统后台下载时限已到，打开应用后可继续。":"已中断，点击继续下载";
     }
+
+    /** True when persisted status still says active even though no queue/pending writer owns it. */
+    static boolean orphanStatus(String stored, boolean userPaused, boolean hasQueue, boolean hasPending,
+                                boolean hasFile, boolean hasJournal) {
+        if (userPaused || hasQueue || hasPending || hasFile || hasJournal || stored == null) return false;
+        // Explicit active-progress prefixes (same vocabulary as TaskSnapshot's progress strings). Never use
+        // a bare "下载" prefix, which would swallow ErrorMapper's "下载或合并未完成，请检查…后重试。"
+        for (String prefix : ACTIVE_PREFIXES) if (stored.startsWith(prefix)) return true;
+        return stored.equals("排队中") || stored.equals("等待下载") || stored.startsWith("网络波动")
+                || stored.startsWith("等待 Wi-Fi") || stored.startsWith("等待网络")
+                || stored.startsWith("下载地址已过期") || stored.startsWith("流量保护暂停中")
+                || stored.startsWith("等待免费 Wi-Fi");
+    }
+
+    private static final String[] ACTIVE_PREFIXES = {
+        "下载中", "下载视频", "下载音轨", "正在合并", "正在保存", "正在读取", "读取中", "校验断点"
+    };
 }

@@ -58,8 +58,19 @@ public class LanSyncChecks {
         eq(null, LanSync.safePublicHttpsDownloadUrl("https://user:pw@example.com/a"), "userinfo rejected");
         eq(null, LanSync.safePublicHttpsDownloadUrl("https://example.com/a?token=abc"), "secret token query rejected");
         eq(null, LanSync.safePublicHttpsDownloadUrl(null), "null url rejected");
+        eq(null, LanSync.safePublicHttpsDownloadUrl("https://2130706433/a"), "decimal integer loopback IP rejected");
+        eq(null, LanSync.safePublicHttpsDownloadUrl("https://127.1/a"), "short 127.1 loopback IP rejected");
+        eq(null, LanSync.safePublicHttpsDownloadUrl("https://0x7f000001/a"), "hex loopback IP rejected");
+        eq(null, LanSync.safePublicHttpsDownloadUrl("https://0177.0.0.1/a"), "octal-style loopback IP rejected");
+        var key = LanSync.directKey("HTTPS://EXAMPLE.ORG:443/v.mp4?f=1#section");
+        eq(key, LanSync.directKey("https://example.org/v.mp4?f=1"), "host, default port and fragment normalized");
+        ok(!key.equals(LanSync.directKey("https://example.org/v.mp4?f=2")), "different formats independent");
+        ok(!key.equals(LanSync.directKey("https://example.org/V.mp4?f=1")), "path case significant");
+        ok(!key.equals(LanSync.directKey("https://example.org:444/v.mp4?f=1")), "port significant");
         String timeoutMsg = LanSync.classifyResolveFailure(new java.net.SocketTimeoutException("Read timed out https://secret.example/x"));
-        ok(timeoutMsg.contains("15 秒") && timeoutMsg.contains("草稿已保留"), "timeout message clear: " + timeoutMsg);
+        eq(65000, LanSync.readTimeoutMs("/v1/resolve"), "allow desktop inspect deadline");
+        eq(15000, LanSync.readTimeoutMs("/v1/handoff"), "ordinary request deadline");
+        ok(timeoutMsg.contains("65 秒") && timeoutMsg.contains("草稿已保留"), "timeout message clear: " + timeoutMsg);
         ok(!timeoutMsg.contains("secret.example"), "timeout message never leaks original url/message");
         ok(LanSync.classifyResolveFailure(new java.net.ConnectException("refused")).contains("无法连接"), "connect refused message");
         ok(LanSync.classifyResolveFailure(new javax.net.ssl.SSLHandshakeException("pin")).contains("TLS"), "ssl failure message");
@@ -111,6 +122,21 @@ public class LanSyncChecks {
 
         // 5. Real HTTP loopback against Python LanSyncServer
         LanSync.Client client = new LanSync.Client(host, port, "android_12345678", "Test Android", "");
+        LanSync.Client closed = new LanSync.Client(host, port, "android_stopped1", "Closed", "");
+        closed.cancelActive();
+        closed.cancelActive();
+        try {
+            closed.pairSecure(pairCode);
+            throw new AssertionError("closed client began pairing");
+        } catch (java.io.InterruptedIOException stopped) {
+            ok(closed.getSessionKeyHex().isEmpty(), "no session on cancelled client");
+        }
+        try {
+            closed.request("POST", "/v1/pair/confirm", new byte[0], null, false, null, null, "", null);
+            throw new AssertionError("closed client started next phase");
+        } catch (java.io.InterruptedIOException stopped) {
+            ok(true, "no next request after disconnect");
+        }
         // Public IP rejected by client constructor
         boolean rejectedPublic = false;
         try { new LanSync.Client("8.8.8.8", port, "android_12345678", "Bad", ""); }
@@ -257,6 +283,9 @@ def main() -> int:
             tls_fp = tls_srv.tls_fingerprint
             harness_file = td / "LanSyncChecks.java"
             harness_file.write_text(HARNESS, encoding="utf-8")
+            # Keep validation of hostnames offline. Actual HTTP and TLS requests are loopback only.
+            hosts = td / "hosts"
+            hosts.write_text("127.0.0.1 localhost\n192.0.2.10 upos-sz-mirrorcos.bilivideo.com\n", encoding="ascii")
             out_dir = td / "classes"
             out_dir.mkdir()
             subprocess.run(
@@ -264,7 +293,7 @@ def main() -> int:
                 check=True, timeout=60,
             )
             res = subprocess.run(
-                [java, "-Xmx256m", "-cp", str(out_dir), "LanSyncChecks",
+                [java, "-Xmx256m", f"-Djdk.net.hosts.file={hosts}", "-cp", str(out_dir), "LanSyncChecks",
                  str(FIXTURE), py_sig, "127.0.0.1", str(port), code,
                  str(tls_port), tls_code, tls_fp],
                 check=True, timeout=60, text=True, capture_output=True,

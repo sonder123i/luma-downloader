@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "runtime_version": "0.18.1-upstream-rev1",
+  "status": "precompiled-upstream-pending-source-rebuild",
+  "rebuilt_from_source": false,
+  "note": "Current pinned upstream youtubedl-android 0.18.1 runtime. Replace via independent WSL2 4-ABI source rebuild once accepted; never download silently or auto-rebuild from Gradle.",
+  "min_sdk": 31,
+  "python_version": "3.12.11",
+  "openssl_version": "3.5.2",
+  "quickjs_version": "2025-04-26",
+  "source_aar": {
+    "path": ".tools/downloads/youtubedl-android-0.18.1.aar",
+    "sha256": "579b5fb480892b1abc2b218c2089699d52759cc8d7ba256bf876453f0365faef"
+  },
+  "abis": {
+    "arm64-v8a": {
+      "libpython.so": {
+        "bytes": 4384,
+        "sha256": "58ba29cfc5a6d88281c07b2b480fb1d8cce1b78f280b002347f792cfd9cf5901"
+      },
+      "libpython.zip.so": {
+        "bytes": 14305904,
+        "sha256": "7edecb6c9bd3a94456168d44911d8aea9f917bedef90c320a29500d92ac3eb62"
+      },
+      "libqjs.so": {
+        "bytes": 916104,
+        "sha256": "a0fe160a8cd76eec34132f945664856e96687d701e3b1ff28dff44ea1fad13bc"
+      }
+    },
+    "armeabi-v7a": {
+      "libpython.so": {
+        "bytes": 3016,
+        "sha256": "33fb8c0fd0a6c2b0d8178f68c05c4d62e09d30d49455ec65ce3a4edb52fa74d0"
+      },
+      "libpython.zip.so": {
+        "bytes": 12822487,
+        "sha256": "4d860f1434442c69f128279705806916def2b323d1b43b7fa6ada7dfab0a0571"
+      },
+      "libqjs.so": {
+        "bytes": 634624,
+        "sha256": "f0358430cd1377d77bc44378ce7223418648d4ad3986fc750477127bc220d9ab"
+      }
+    },
+    "x86": {
+      "libpython.so": {
+        "bytes": 3240,
+        "sha256": "7984cfef7f1213628043d1b4b025ac2f3697e4f72a3c8dc7a15969af04de36a2"
+      },
+      "libpython.zip.so": {
+        "bytes": 13979299,
+        "sha256": "66ebb37673d4f005f56e4b433907026e23064fc74e0a10aadd3144de20d8bc82"
+      },
+      "libqjs.so": {
+        "bytes": 949596,
+        "sha256": "a7ff53d2c939aadf7d6b238e614924c8258be58c67fd974a401ee951e226242e"
+      }
+    },
+    "x86_64": {
+      "libpython.so": {
+        "bytes": 4272,
+        "sha256": "894dd7e4f8dcc47dd8e87b5d2696e0e6eb03d125683e8b81475682fb8f619e87"
+      },
+      "libpython.zip.so": {
+        "bytes": 14302766,
+        "sha256": "27caa316e09681ada860fdb6b35c1914e541e266e674141361758ac127fe2f15"
+      },
+      "libqjs.so": {
+        "bytes": 981912,
+        "sha256": "d295c3d13f5cbd17ac8de1a4e4352ac7099617e3cfa2706977a7c2ac7092b487"
+      }
+    }
+  }
+}

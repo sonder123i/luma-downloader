@@ -8,6 +8,7 @@ import android.provider.MediaStore;
 import android.provider.MediaStore.MediaColumns;
 import android.webkit.MimeTypeMap;
 import java.io.*;
+import java.nio.file.Files;
 import java.util.*;
 
 /**
@@ -47,12 +48,22 @@ final class GeneralStore implements Publication.Store {
         return mime == null ? "application/octet-stream" : mime;
     }
 
+    private static final String MARKER_WHERE = MediaColumns.DISPLAY_NAME + " LIKE ? AND "
+            + MediaColumns.RELATIVE_PATH + "=? AND " + MediaColumns.IS_PENDING + "=1 AND ("
+            + MediaColumns.OWNER_PACKAGE_NAME + "=? OR " + MediaColumns.OWNER_PACKAGE_NAME + " IS NULL)";
+
+    private String[] markerArgs(Publication p) { return new String[]{"link-" + p.token + "%", DIR, owner}; }
+
     @Override public boolean markerExists(Publication p) throws IOException {
         try (Cursor c = resolver.query(MediaStore.setIncludePending(DOWNLOADS),
-                new String[]{MediaColumns._ID}, MediaColumns.DISPLAY_NAME + " LIKE ?",
-                new String[]{"link-" + p.token + "%"}, null)) {
-            return c != null && c.moveToFirst();
+                new String[]{MediaColumns._ID}, MARKER_WHERE, markerArgs(p), null)) {
+            Publication.require(c != null);
+            return c.moveToFirst();
         }
+    }
+
+    @Override public void discardMarkers(Publication p) throws IOException {
+        resolver.delete(DOWNLOADS, MARKER_WHERE, markerArgs(p));
     }
 
     @Override public String insert(Publication p) throws IOException {
@@ -70,28 +81,45 @@ final class GeneralStore implements Publication.Store {
     @Override public OutputStream output(String uri) throws IOException { return resolver.openOutputStream(target(uri)); }
     @Override public InputStream input(String uri) throws IOException { return resolver.openInputStream(target(uri)); }
 
+    static boolean rowMatches(String ownPackage, String expectedPackage, String relativePath, String expectedDir,
+                              String displayName, int isPending, Publication p) {
+        return Publication.matchesRow(ownPackage, expectedPackage, relativePath, expectedDir, displayName, isPending, p);
+    }
+
     @Override public Publication.Row inspect(Publication p) throws IOException {
         String[] keys = {MediaColumns.OWNER_PACKAGE_NAME, MediaColumns.RELATIVE_PATH, MediaColumns.DISPLAY_NAME, MediaColumns.IS_PENDING};
         try (Cursor c = resolver.query(MediaStore.setIncludePending(target(p.uri)), keys, null, null, null)) {
-            Publication.require(c != null && c.moveToFirst() && c.getCount() == 1);
-            String own = c.getString(0);
-            if (own != null && !owner.equals(own)) return null;
-            boolean pending = c.getInt(3) == 1;
-            boolean ownDir = DIR.equals(c.getString(1));
-            if (!ownDir) return null;
-            return new Publication.Row(pending, c.getString(2));
+            Publication.require(c != null);
+            if (!c.moveToFirst()) return null;
+            Publication.require(c.getCount() == 1);
+            String own = c.getString(0), path = c.getString(1), display = c.getString(2);
+            int pending = c.isNull(3) ? -1 : c.getInt(3);
+            if (!rowMatches(own, owner, path, DIR, display, pending, p)) {
+                // A row that is genuinely gone is null; an existing row we cannot prove is ours is an error.
+                throw new IOException("publication row ownership mismatch");
+            }
+            return new Publication.Row(pending == 1, display);
         }
     }
 
+    private static final String ONLY_PENDING = MediaColumns.IS_PENDING + "=1 AND (" +
+            MediaColumns.OWNER_PACKAGE_NAME + "=? OR " + MediaColumns.OWNER_PACKAGE_NAME + " IS NULL) AND " +
+            MediaColumns.DISPLAY_NAME + "=? AND " + MediaColumns.RELATIVE_PATH + "=?";
+
     @Override public void cancelPending(Publication p) throws IOException {
-        resolver.delete(target(p.uri), MediaColumns.IS_PENDING + "=1", null);
+        resolver.delete(target(p.uri), ONLY_PENDING, new String[]{owner, p.marker(), DIR});
+        try (Cursor c = resolver.query(MediaStore.setIncludePending(target(p.uri)),
+                new String[]{MediaColumns.IS_PENDING}, null, null, null)) {
+            Publication.require(c != null && !c.moveToFirst());
+        }
     }
 
     private boolean nameTaken(String candidate) throws IOException {
         File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         if (new File(new File(dir, "LumaFiles"), candidate).exists()) return true;
         try (Cursor c = resolver.query(MediaStore.setIncludePending(DOWNLOADS),
-                new String[]{MediaColumns._ID}, MediaColumns.DISPLAY_NAME + "=?", new String[]{candidate}, null)) {
+                new String[]{MediaColumns._ID}, MediaColumns.DISPLAY_NAME + "=? AND " + MediaColumns.RELATIVE_PATH + "=?",
+                new String[]{candidate, DIR}, null)) {
             return c != null && c.getCount() > 0;
         }
     }
@@ -102,13 +130,15 @@ final class GeneralStore implements Publication.Store {
             if (nameTaken(candidate)) continue;
             ContentValues values = new ContentValues();
             values.put(MediaColumns.DISPLAY_NAME, candidate);
+            values.put(MediaColumns.MIME_TYPE, mimeFor(p.name));
             values.put(MediaColumns.IS_PENDING, 0);
             try {
-                int n = resolver.update(target(p.uri), values, MediaColumns.IS_PENDING + "=1", null);
-                if (n == 1) return;
+                if (resolver.update(target(p.uri), values, ONLY_PENDING,
+                        new String[]{owner, p.marker(), DIR}) == 1) return;
             } catch (RuntimeException e) {
                 throw new Publication.RenameConflict(e);
             }
+            throw new IOException("publish update count 0");
         }
         throw new IOException("general publish rename exhausted");
     }
@@ -123,8 +153,33 @@ final class GeneralStore implements Publication.Store {
     }
 
     @Override public void clean() throws IOException {
-        for (String f : new String[]{"primary", "primary.gen-meta"}) {
-            new File(folder, f).delete();
+        // Remove any timestamped saveMeta temp leftovers (primary.gen-meta.<nano>.tmp) so folder.delete() succeeds.
+        File[] leftovers = folder.listFiles();
+        if (leftovers != null) for (File lf : leftovers) {
+            String n = lf.getName();
+            if (n.startsWith("primary.gen-meta.") && n.endsWith(".tmp")) Files.deleteIfExists(lf.toPath());
+        }
+        for (String f : new String[]{"primary", "joined.mp4"}) {
+            Files.deleteIfExists(new File(folder, f).toPath());
+            Files.deleteIfExists(new File(folder, f + ".gen-meta").toPath());
+            Files.deleteIfExists(new File(folder, f + ".gen-meta.tmp").toPath());
+            Files.deleteIfExists(new File(folder, f + ".checkpoint").toPath());
+            Files.deleteIfExists(new File(folder, f + ".checkpoint.tmp").toPath());
+            SegmentedRangeDownloader.clearSegmentMeta(new File(folder, f));
+        }
+    }
+
+    String findLegacyProduct(String name, long bytes) {
+        if (name == null || name.isEmpty() || bytes <= 0) return null;
+        String where = MediaColumns.OWNER_PACKAGE_NAME + "=? AND " + MediaColumns.RELATIVE_PATH
+                + "=? AND " + MediaColumns.DISPLAY_NAME + "=? AND " + MediaColumns.SIZE
+                + "=? AND " + MediaColumns.IS_PENDING + "=0";
+        try (Cursor c = resolver.query(DOWNLOADS, new String[]{MediaColumns._ID}, where,
+                new String[]{owner, DIR, name, Long.toString(bytes)}, null)) {
+            if (c == null || c.getCount() != 1 || !c.moveToFirst()) return null;
+            return ContentUris.withAppendedId(DOWNLOADS, c.getLong(0)).toString();
+        } catch (RuntimeException unavailable) {
+            return null;
         }
     }
 

@@ -173,18 +173,15 @@ def open_url(url: str, *, method: str = "GET", headers: dict | None = None,
                 conn.putheader(k, v)
             conn.endheaders()
             response = conn.getresponse()
-        except DownloadError:
-            if conn:
-                conn.close()
-            raise
         except socket.timeout as exc:
-            if conn:
-                conn.close()
             raise DownloadError("timeout", retryable=True) from exc
         except OSError as exc:
-            if conn:
-                conn.close()
             raise DownloadError("connect_failed", retryable=True) from exc
+        finally:
+            # Each hop is single-use. HTTPResponse owns a makefile reference
+            # until EOF/close, so release our socket reference even on keep-alive.
+            if sock is not None:
+                sock.close()
 
         if response.status in (301, 302, 303, 307, 308):
             location = response.headers.get("Location")

@@ -1,5 +1,8 @@
 package app.link.mobile;
 
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -28,7 +31,61 @@ interface ComicSource {
     final class CancelToken {
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
 
-        public void cancel() { cancelled.set(true); }
+        private final HashSet<HttpURLConnection> sockets = new HashSet<>();
+        private boolean held, paused;
+        private long epoch;
+
+        public void cancel() {
+            cancelled.set(true);
+            interruptRequests();
+        }
+
+        void setHeld(boolean value) { change(value, true); }
+        void setPaused(boolean value) { change(value, false); }
+
+        private void change(boolean value, boolean policy) {
+            synchronized (this) {
+                if ((policy ? held : paused) == value) return;
+                if (policy) held = value; else paused = value;
+                if (!value) { notifyAll(); return; }
+            }
+            interruptRequests();
+        }
+
+        private void interruptRequests() {
+            HttpURLConnection[] open;
+            synchronized (this) {
+                epoch++;
+                open = sockets.toArray(new HttpURLConnection[0]);
+                notifyAll();
+            }
+            for (HttpURLConnection c : open) {
+                try { c.disconnect(); } catch (RuntimeException ignored) {}
+            }
+        }
+
+        synchronized long awaitRequest() throws ComicSourceException {
+            while (!cancelled.get() && (held || paused)) {
+                try { wait(); }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new ComicSourceException("cancelled", "操作已取消", false);
+                }
+            }
+            check();
+            return epoch;
+        }
+
+        synchronized boolean interrupted(long generation) {
+            return held || paused || cancelled.get() || generation != epoch;
+        }
+
+        synchronized void track(HttpURLConnection connection, long generation) throws IOException {
+            if (interrupted(generation)) throw new IOException("comic request suspended");
+            sockets.add(connection);
+        }
+        synchronized void untrack(HttpURLConnection connection) { sockets.remove(connection); }
+        synchronized boolean held() { return held; }
         public boolean isCancelled() { return cancelled.get(); }
 
         public void check() throws ComicSourceException {

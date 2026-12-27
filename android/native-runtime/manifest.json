@@ -1,0 +1,74 @@
+{
+  "abis": {
+    "arm64-v8a": {
+      "libpython.so": {
+        "bytes": 4208,
+        "sha256": "07ecdee6792e5bdc99f7e500643967701a36107f6db41a98e0e9bbc5ee95249a"
+      },
+      "libpython.zip.so": {
+        "bytes": 11377650,
+        "sha256": "f5bb4e0ec146473d3353810e82cc441918e27ae12854f398a74d758475346b30"
+      },
+      "libqjs.so": {
+        "bytes": 884464,
+        "sha256": "6f914766ad656a437605a82a93734dea70f2528b1104bcfd0be1f2ec07f6a391"
+      }
+    },
+    "armeabi-v7a": {
+      "libpython.so": {
+        "bytes": 2760,
+        "sha256": "eb429704ff3a3a451e34c093a7640ab5664fb28aae801351cda90edc2d1ac1be"
+      },
+      "libpython.zip.so": {
+        "bytes": 10693079,
+        "sha256": "59375757338832738da3ef0b6cb9b78462eb3c5fc0c6eb73ec64f5c5d1e16d4b"
+      },
+      "libqjs.so": {
+        "bytes": 854424,
+        "sha256": "1c2ec174cc3aef8a124191c7bac593034f30d1a48b57621f8152ec826fc12851"
+      }
+    },
+    "x86": {
+      "libpython.so": {
+        "bytes": 2924,
+        "sha256": "da522dd78867b96e6b200f9a4cc45ffa174d24623398cc093b8d088df3ed810e"
+      },
+      "libpython.zip.so": {
+        "bytes": 11085032,
+        "sha256": "f82f42f3c86dcfdb660e3897b635fcb6ac51cf054af621fd97665952dc8d5694"
+      },
+      "libqjs.so": {
+        "bytes": 928472,
+        "sha256": "15842e98a7f10db9fedc44ea41aa0938c1777a2ada7c5146bc029aa95649f4a3"
+      }
+    },
+    "x86_64": {
+      "libpython.so": {
+        "bytes": 3928,
+        "sha256": "e424f027cb187930c3761010a782de004ea13d42c3c16fa014a4d0b8c19d02eb"
+      },
+      "libpython.zip.so": {
+        "bytes": 11306507,
+        "sha256": "cb8f0daf5f22fe5f1627902b03f3bbe0d174d81afbf78370421dfc3d321898b6"
+      },
+      "libqjs.so": {
+        "bytes": 953688,
+        "sha256": "e83c1455a921aba99d815c3d1ad514691bd76b5fad3d2360bd2c6592d0de12f5"
+      }
+    }
+  },
+  "evidence_sha256": "78aabb87c309bb00d4a4f3055fae8afaf0ff36ad7231aa763cf35b4e2e341590",
+  "min_sdk": 31,
+  "note": "NDK r28c Linux, API 31. Two matching builds. No upstream Termux binary inputs.",
+  "openssl_version": "3.5.2",
+  "python_version": "3.12.11",
+  "quickjs_version": "2025-04-26",
+  "rebuilt_from_source": true,
+  "runtime_version": "0.18.1-ndk-r2",
+  "schema_version": 1,
+  "source_aar": {
+    "path": "build/android-0.1.0-beta.1/native-linux/luma-ndk-r2.aar",
+    "sha256": "cadc9c4c3f716edbe2280cd7d0d0a3ff518765eca853d5dbb8a6a77801da98eb"
+  },
+  "status": "local-source-rebuild"
+}

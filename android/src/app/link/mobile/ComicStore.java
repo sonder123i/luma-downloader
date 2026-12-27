@@ -31,6 +31,23 @@ final class ComicStore implements Publication.Store {
         folder = new File(context.getFilesDir(), "comic-transfers/" + id);
     }
 
+    // These receipts are commit barriers. The caller must distinguish a durable write
+    // from a failed commit before deleting the archive or marking the import complete.
+    static synchronized boolean commitReceipts(SharedPreferences store, java.util.Map<String,String> rows) {
+        java.util.Set<String> keys = new java.util.HashSet<>(
+                store.getStringSet("receiptKeys", java.util.Collections.emptySet()));
+        SharedPreferences.Editor edit = store.edit();
+        for (java.util.Map.Entry<String,String> row : rows.entrySet()) {
+            keys.add(row.getKey());
+            edit.putString("receipt:" + row.getKey(), row.getValue());
+        }
+        return edit.putStringSet("receiptKeys", keys).commit();
+    }
+
+    static boolean commitImported(SharedPreferences store, java.util.Set<String> tokens) {
+        return store.edit().putStringSet("importedComicTokens", new java.util.HashSet<>(tokens)).commit();
+    }
+
     private static Uri target(String raw) throws IOException {
         Uri uri = Uri.parse(raw);
         long row = ContentUris.parseId(uri);
@@ -40,12 +57,25 @@ final class ComicStore implements Publication.Store {
         return uri;
     }
 
+    private static final String MARKER_WHERE = MediaColumns.DISPLAY_NAME + " LIKE ? AND "
+            + MediaColumns.RELATIVE_PATH + "=? AND " + MediaColumns.IS_PENDING + "=1 AND ("
+            + MediaColumns.OWNER_PACKAGE_NAME + "=? OR " + MediaColumns.OWNER_PACKAGE_NAME + " IS NULL)";
+    private static final String ONLY_PENDING = MediaColumns.IS_PENDING + "=1 AND ("
+            + MediaColumns.OWNER_PACKAGE_NAME + "=? OR " + MediaColumns.OWNER_PACKAGE_NAME + " IS NULL) AND "
+            + MediaColumns.DISPLAY_NAME + "=? AND " + MediaColumns.RELATIVE_PATH + "=?";
+    private String[] markerArgs(Publication p) { return new String[]{"link-" + p.token + "%", DIR, owner}; }
+    private String[] expectedArgs(Publication p) { return new String[]{owner, p.marker(), DIR}; }
+
     @Override public boolean markerExists(Publication p) throws IOException {
         try (Cursor c = resolver.query(MediaStore.setIncludePending(DOWNLOADS),
-                new String[]{MediaColumns._ID}, MediaColumns.DISPLAY_NAME + " LIKE ?",
-                new String[]{"link-" + p.token + "%"}, null)) {
-            return c != null && c.moveToFirst();
+                new String[]{MediaColumns._ID}, MARKER_WHERE, markerArgs(p), null)) {
+            Publication.require(c != null);
+            return c.moveToFirst();
         }
+    }
+
+    @Override public void discardMarkers(Publication p) throws IOException {
+        resolver.delete(DOWNLOADS, MARKER_WHERE, markerArgs(p));
     }
 
     @Override public String insert(Publication p) throws IOException {
@@ -77,24 +107,32 @@ final class ComicStore implements Publication.Store {
         String[] keys = {MediaColumns.OWNER_PACKAGE_NAME, MediaColumns.RELATIVE_PATH,
                 MediaColumns.DISPLAY_NAME, MediaColumns.IS_PENDING};
         try (Cursor c = resolver.query(MediaStore.setIncludePending(target(p.uri)), keys, null, null, null)) {
-            Publication.require(c != null && c.moveToFirst() && c.getCount() == 1);
-            String disp = c.getString(2);
-            boolean pending = c.getInt(3) == 1;
-            boolean ownDir = DIR.equals(c.getString(1));
-            if (!ownDir) return null;
-            return new Publication.Row(pending, disp);
+            Publication.require(c != null);
+            if (!c.moveToFirst()) return null; // Store contract: absent row returns null, never throws
+            Publication.require(c.getCount() == 1);
+            String own = c.getString(0), path = c.getString(1), disp = c.getString(2);
+            int pending = c.isNull(3) ? -1 : c.getInt(3);
+            if (!Publication.matchesRow(own, owner, path, DIR, disp, pending, p)) {
+                throw new IOException("comic publication row ownership mismatch");
+            }
+            return new Publication.Row(pending == 1, disp);
         }
     }
 
     @Override public void cancelPending(Publication p) throws IOException {
-        resolver.delete(target(p.uri), MediaColumns.IS_PENDING + "=1", null);
+        resolver.delete(target(p.uri), ONLY_PENDING, expectedArgs(p));
+        try (Cursor c = resolver.query(MediaStore.setIncludePending(target(p.uri)),
+                new String[]{MediaColumns.IS_PENDING}, null, null, null)) {
+            Publication.require(c != null && !c.moveToFirst());
+        }
     }
 
     private boolean nameTaken(String candidate) throws IOException {
         File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         if (new File(new File(dir, "LumaComics"), candidate).exists()) return true;
         try (Cursor c = resolver.query(MediaStore.setIncludePending(DOWNLOADS),
-                new String[]{MediaColumns._ID}, MediaColumns.DISPLAY_NAME + "=?", new String[]{candidate}, null)) {
+                new String[]{MediaColumns._ID}, MediaColumns.DISPLAY_NAME + "=? AND " + MediaColumns.RELATIVE_PATH + "=?",
+                new String[]{candidate, DIR}, null)) {
             return c != null && c.getCount() > 0;
         }
     }
@@ -107,11 +145,12 @@ final class ComicStore implements Publication.Store {
             values.put(MediaColumns.DISPLAY_NAME, candidate);
             values.put(MediaColumns.IS_PENDING, 0);
             try {
-                int n = resolver.update(target(p.uri), values, MediaColumns.IS_PENDING + "=1", null);
+                int n = resolver.update(target(p.uri), values, ONLY_PENDING, expectedArgs(p));
                 if (n == 1) return;
             } catch (RuntimeException e) {
                 throw new Publication.RenameConflict(e);
             }
+            throw new IOException("comic publish update count 0");
         }
         throw new IOException("comic publish rename exhausted");
     }

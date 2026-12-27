@@ -39,7 +39,7 @@ SUITE_CONFIG = {
     "a09": {
         "script": "android/tests/check_a09.py",
         "timeout": 180.0,
-        "description": "A08/A09 六组纯 Java 套件（参考 237 项断言）",
+        "description": "A08/A09 六组纯 Java 套件（参考 257 项断言）",
     },
     "range": {
         "script": "android/tests/check_range.py",
@@ -53,12 +53,12 @@ RANGE_REFERENCE = 14
 A09_SUITE_REFERENCE = (
     ("core", 51),
     ("batch", 33),
-    ("queue", 104),
+    ("queue", 113),
     ("index", 14),
-    ("exit", 16),
+    ("exit", 27),
     ("document", 19),
 )
-A09_TOTAL_REFERENCE = 237
+A09_TOTAL_REFERENCE = 257
 A09_OUTPUT_LABELS = {
     "core": "A09 core checks",
     "batch": "batch selection checks",
@@ -349,7 +349,8 @@ def read_build_declarations(root: Path = ROOT) -> dict:
         "agp": _grab(r'agp\s*=\s*"([^"]+)"', catalog) if catalog else _grab(r'id\("com\.android\.application"\)\s+version\s+"([^"]+)"', gradle),
         "kotlin_compose": _grab(r'kotlin\s*=\s*"([^"]+)"', catalog) if catalog else _grab(
             r'id\("org\.jetbrains\.kotlin\.plugin\.compose"\)\s+version\s+"([^"]+)"', gradle),
-        "compile_sdk": _grab(r"compileSdk\s*=\s*(\d+)", gradle),
+        "compile_sdk": _grab(r"compileSdk\s*=\s*(\d+)", gradle) if "compileSdk =" in gradle else _grab(
+            r"compileSdk\s*\{\s*version\s*=\s*release\((\d+)\)\s*\{\s*minorApiLevel\s*=\s*\d+\s*\}\s*\}", gradle),
         "min_sdk": _grab(r"minSdk\s*=\s*(\d+)", gradle),
         "target_sdk": _grab(r"targetSdk\s*=\s*(\d+)", gradle),
         "version_code": _grab(r"versionCode\s*=\s*(\d+)", gradle),

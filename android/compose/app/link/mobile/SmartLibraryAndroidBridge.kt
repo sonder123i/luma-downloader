@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
-import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.Properties
@@ -67,6 +66,11 @@ class SmartLibraryAndroidBridge(private val context: Context) {
     // Sidecar state (relocatedPaths, sourceUrl extras, subscription metadata).
     private var relocatedPaths: MutableMap<String, String> = LinkedHashMap()
     private var sourceUrls: MutableMap<String, String> = LinkedHashMap()
+    private val sourceHashes: MutableMap<String, String> = LinkedHashMap()
+    var storageWarning: String = ""
+        get() = if (index.storageFailed()) "资源库读写失败，请检查存储空间。已保留上次保存的记录。" else field
+        private set
+    private var sidecarWritable = true
     private var subMeta: MutableMap<String, MutableMap<String, Any?>> = LinkedHashMap()
     private var globalAutomationPaused: Boolean = prefs.getBoolean("automationPaused", false)
     private val importedComicTokens: MutableSet<String> =
@@ -81,14 +85,30 @@ class SmartLibraryAndroidBridge(private val context: Context) {
     // Persistence helpers (sidecar JSON; never touches SmartLibraryIndex.java)
     // ------------------------------------------------------------------
     private fun loadSidecar() {
-        if (!sidecarFile.isFile) return
-        try {
-            val root = MiniJson.parse(sidecarFile.readText(StandardCharsets.UTF_8)) as? Map<*, *> ?: return
+        val generations = listOf(sidecarFile, File(libDir, sidecarFile.name + ".bak"), File(libDir, sidecarFile.name + ".tmp"))
+        val valid = generations.filter { it.isFile }.mapNotNull { file ->
+            try {
+                SmartLibraryIndex.migrateSidecar(file)
+            } catch (_: Exception) {
+                if (file == sidecarFile) sidecarWritable = false
+                storageWarning = "部分旧记录无法安全迁移，请检查存储空间并重试。原记录已保留。"
+                null
+            }
+        }
+        val root = valid.firstOrNull()
+        if (root == null) {
+            sidecarWritable = generations.none { it.exists() }
+            return
+        }
+        run {
             (root["relocated"] as? Map<*, *>)?.forEach { (k, v) ->
                 if (k != null && v != null) relocatedPaths[k.toString()] = v.toString()
             }
             (root["sourceUrls"] as? Map<*, *>)?.forEach { (k, v) ->
                 if (k != null && v != null) sourceUrls[k.toString()] = v.toString()
+            }
+            (root["sourceHashes"] as? Map<*, *>)?.forEach { (k, v) ->
+                if (k != null && v != null) sourceHashes[k.toString()] = v.toString()
             }
             (root["subs"] as? Map<*, *>)?.forEach { (k, v) ->
                 if (k != null && v is Map<*, *>) {
@@ -97,40 +117,34 @@ class SmartLibraryAndroidBridge(private val context: Context) {
                     subMeta[k.toString()] = m
                 }
             }
-        } catch (_: Exception) {
-            // Corrupted sidecar only loses optional overrides; index & disk files untouched.
         }
     }
 
-    private fun saveSidecarLocked() {
-        try {
+    private fun saveSidecarLocked(): Boolean {
+        if (!sidecarWritable) return false
+        return try {
             val root = LinkedHashMap<String, Any?>()
             root["schema"] = 1L
             root["relocated"] = relocatedPaths
             root["sourceUrls"] = sourceUrls
+            root["sourceHashes"] = sourceHashes
             root["subs"] = subMeta
             val bytes = MiniJson.write(root).toByteArray(StandardCharsets.UTF_8)
-            val tmp = File(libDir, sidecarFile.name + ".tmp")
-            FileOutputStream(tmp).use { out ->
-                out.write(bytes)
-                out.fd.sync()
-            }
             val bak = File(libDir, sidecarFile.name + ".bak")
             if (sidecarFile.isFile) {
-                if (bak.exists()) bak.delete()
-                sidecarFile.renameTo(bak)
+                val previous = runCatching { SmartLibraryIndex.migrateSidecar(sidecarFile) }.getOrNull()
+                if (previous != null) SmartLibraryIndex.replaceFile(bak, MiniJson.write(previous).toByteArray(StandardCharsets.UTF_8))
             }
-            if (!tmp.renameTo(sidecarFile)) {
-                sidecarFile.writeBytes(bytes)
-                tmp.delete()
-            }
+            SmartLibraryIndex.replaceFile(sidecarFile, bytes)
+            true
         } catch (_: Exception) {
-            // Fail-closed: never propagate disk write failure into destructive actions.
+            storageWarning = "资源库记录未能保存，请检查存储空间后重试。"
+            false
         }
     }
 
-    private fun allKnownLocatorsLocked(): MutableSet<String> {
-        val res = index.query("all", "", 100000, 0)
+    private fun allKnownLocatorsLocked(general: MutableMap<String, Map<String, Any?>>): MutableSet<String> {
+        val res = index.query("all", "", index.resourceCount(), 0)
         @Suppress("UNCHECKED_CAST")
         val items = (res["items"] as? List<Map<String, Any?>>) ?: emptyList()
         val set = LinkedHashSet<String>()
@@ -140,6 +154,7 @@ class SmartLibraryAndroidBridge(private val context: Context) {
             for (a in arts) {
                 val p = a["path"]?.toString()
                 if (!p.isNullOrBlank()) set.add(p)
+                if (!p.isNullOrBlank() && r["workKey"] == "general:$p") general[p] = r
             }
         }
         return set
@@ -151,194 +166,206 @@ class SmartLibraryAndroidBridge(private val context: Context) {
     suspend fun importLocalReceipts(): Int = withContext(Dispatchers.IO) {
         synchronized(lock) {
             var imported = 0
-            val knownLocators = allKnownLocatorsLocked()
-
-            // a) Comic receipts in linkComicPrefs: receiptKeys + receipt:<token>
-            try {
-                val cprefs = appContext.getSharedPreferences("linkComicPrefs", Context.MODE_PRIVATE)
-                val tokens = cprefs.getStringSet("receiptKeys", emptySet()) ?: emptySet()
-                val dirtyTokens = mutableSetOf<String>()
-                for (token in tokens.toList().sorted()) {
-                    val rec = cprefs.getString("receipt:$token", null) ?: continue
-                    val parts = rec.split(SEP_UNIT)
-                    val uri = (parts.getOrNull(0) ?: "").trim()
-                    val fileName = (parts.getOrNull(1) ?: "").trim().ifEmpty { uri.substringAfterLast('/') }
-                    val fmt = (parts.getOrNull(2) ?: "").trim().ifEmpty { extOf(fileName) }
-                    if (uri.isEmpty() || !isPublishedLocator(uri)) continue
-                    val stamp = token + "" + uri
-                    if (importedComicTokens.contains(stamp)) continue
-                    val tokenParts = token.split('|')
-                    val srcId = tokenParts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "comic-local"
-                    val workIdSrc = tokenParts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "unkeyed"
-                    val chapterKey = tokenParts.drop(2).joinToString("|").ifBlank { "main" }
-                    val groupId = chapterKey.substringBefore('/', "main")
-                    val chapterId = chapterKey.substringAfter('/', chapterKey)
-                    val stem = stripExt(fileName).ifBlank { chapterId }
-                    val workTitle = stem.substringBefore('_').trim().ifBlank { workIdSrc }
-                    val cand = linkedMapOf<String, Any>(
-                        "sourceId" to srcId,
-                        "workKey" to workIdSrc,
-                        "itemKey" to "ch:$groupId/$chapterId",
-                        "contentType" to "comic",
-                        "title" to stem,
-                        "workTitle" to workTitle,
-                        "author" to "",
-                    )
-                    val artifact = linkedMapOf<String, Any>(
-                        "path" to uri,
-                        "format" to fmt.ifBlank { extOf(fileName).ifBlank { "cbz" } },
-                        "published" to true,
-                        "existsOnDisk" to true,
-                        "fileState" to "ok",
-                        "taskId" to token,
-                    )
-                    val rid = index.upsertResource(cand, artifact)
-                    knownLocators.add(uri)
-                    imported++
-                    dirtyTokens.add(stamp)
-                    if (sourceUrls[rid] == null) {
-                        val web = lookupComicWebUrl(srcId, workIdSrc)
-                        if (web.isNotEmpty()) sourceUrls[rid] = web
-                    }
-                }
-                if (dirtyTokens.isNotEmpty()) {
-                    importedComicTokens.addAll(dirtyTokens)
-                    prefs.edit { putStringSet("importedComicTokens", importedComicTokens.toSet()) }
-                }
-                // Local-import comic products indexed directly by ComicStore (<id>.file).
-                val allPub = try { ComicStore.allPublished(appContext) } catch (_: Throwable) { emptyList<Array<String>>() }
-                for (row in allPub) {
-                    val uri = row.getOrNull(0) ?: continue
-                    val name = row.getOrNull(1) ?: "未命名漫画"
-                    val ts = row.getOrNull(2)?.toLongOrNull() ?: 0L
-                    if (uri.isBlank() || !isPublishedLocator(uri) || knownLocators.contains(uri)) continue
-                    val stem = stripExt(name)
-                    val cand = linkedMapOf<String, Any>(
-                        "sourceId" to "comic-local",
-                        "workKey" to "local-file:$uri",
-                        "itemKey" to "main",
-                        "contentType" to "comic",
-                        "title" to stem,
-                        "workTitle" to stem,
-                        "author" to "",
-                    )
-                    val artifact = linkedMapOf<String, Any>(
-                        "path" to uri,
-                        "format" to (extOf(name).ifBlank { "cbz" }),
-                        "published" to true,
-                        "existsOnDisk" to true,
-                        "fileState" to "ok",
-                    )
-                    index.upsertResource(cand, artifact)
-                    knownLocators.add(uri)
-                    imported++
-                    @Suppress("UNUSED_VARIABLE") val unusedTs = ts
-                }
-            } catch (_: Exception) {
-                // Never let one broken receipt block other imports.
+            val dirtyTokens = mutableSetOf<String>()
+            val committed = index.importBatch { imported = collectReceipts(dirtyTokens) }
+            if (!committed) return@synchronized -1
+            if ((sourceUrls.isNotEmpty() || sourceHashes.isNotEmpty()) && !saveSidecarLocked()) return@synchronized -1
+            if (dirtyTokens.isNotEmpty()) {
+                val next = importedComicTokens + dirtyTokens
+                if (!ComicStore.commitImported(prefs, next)) return@synchronized -1
+                importedComicTokens.addAll(dirtyTokens)
             }
-
-            // Also link the same physical volume archive to every chapter receipt that shares it;
-            // SmartLibraryIndex dedups by (workKey, itemKey) so chapters never collapse.
-            imported += relinkSharedComicVolumeArchives(knownLocators)
-
-            // b) General download completed records (linkGeneralPrefs pub.* + task.properties).
-            try {
-                val gprefs = appContext.getSharedPreferences(GeneralDownloadManager.PREFS, Context.MODE_PRIVATE)
-                val ids = LinkedHashSet<String>()
-                for (k in gprefs.all.keys) {
-                    if (k.startsWith("pub.") && k.endsWith(".uri")) {
-                        ids.add(k.removePrefix("pub.").removeSuffix(".uri"))
-                    }
-                }
-                val baseDir = File(appContext.filesDir, "general-transfers")
-                baseDir.listFiles()?.forEach { d -> if (d.isDirectory) ids.add(d.name) }
-                for (id in ids) {
-                    val meta = readGeneralTaskMeta(File(File(appContext.filesDir, "general-transfers"), "$id/task.properties"))
-                    val status = meta["status"] ?: ""
-                    val uri = (meta["productUri"]?.takeIf { it.isNotBlank() }
-                        ?: gprefs.getString("pub.$id.uri", null) ?: "").trim()
-                    if (uri.isBlank() || !isPublishedLocator(uri)) continue
-                    if (status.isNotEmpty() && status != GeneralDownloadManager.ST_DONE && !gprefs.contains("pub.$id.uri")) continue
-                    if (knownLocators.contains(uri)) continue
-                    val filename = (meta["filename"]?.takeIf { it.isNotBlank() }
-                        ?: gprefs.getString("pub.$id.name", null)
-                        ?: uri.substringAfterLast('/')).substringBefore('?')
-                    if (isTemporaryName(filename) || isTemporaryName(uri)) continue
-                    val ct = contentTypeFor(filename, gprefs.getString("pub.$id.mime", null))
-                    val url = meta["url"].orEmpty()
-                    val size = meta["size"]?.toLongOrNull() ?: -1L
-                    val cand = linkedMapOf<String, Any>(
-                        "sourceId" to sourceIdForGeneralUrl(url),
-                        "workKey" to "general:$uri",
-                        "itemKey" to "main",
-                        "contentType" to ct,
-                        "title" to stripExt(filename).ifBlank { filename },
-                        "workTitle" to stripExt(filename).ifBlank { filename },
-                        "author" to "",
-                    )
-                    val artifact = linkedMapOf<String, Any>(
-                        "path" to uri,
-                        "format" to extOf(filename),
-                        "published" to true,
-                        "existsOnDisk" to true,
-                        "fileState" to "ok",
-                        "taskId" to id,
-                    )
-                    if (size > 0) artifact["size"] = size
-                    val sha = meta["sha256"].orEmpty()
-                    if (sha.isNotEmpty()) artifact["sha256"] = sha
-                    val rid = index.upsertResource(cand, artifact)
-                    knownLocators.add(uri)
-                    imported++
-                    if (url.startsWith("https://", true)) {
-                        sourceUrls[rid] = canonicalSafeUrl(url)
-                    }
-                }
-            } catch (_: Exception) {
-            }
-
-            // b2) Existing video/completed TransferService publications (unsealed plain keys only).
-            // Never touches .sealed or .plan encrypted blobs.
-            try {
-                val tprefs = appContext.getSharedPreferences("linkTransfers", Context.MODE_PRIVATE)
-                for (k in tprefs.all.keys) {
-                    if (!k.endsWith(".file")) continue
-                    val id = k.removeSuffix(".file")
-                    val uri = tprefs.getString("$id.file", null)?.trim() ?: continue
-                    if (!isPublishedLocator(uri) || knownLocators.contains(uri)) continue
-                    val name = tprefs.getString("$id.name", null) ?: uri.substringAfterLast('/')
-                    if (isTemporaryName(name) || isTemporaryName(uri)) continue
-                    val ct = contentTypeFor(name, null)
-                    val cand = linkedMapOf<String, Any>(
-                        "sourceId" to "video-transfer",
-                        "workKey" to "transfer:$uri",
-                        "itemKey" to "main",
-                        "contentType" to ct,
-                        "title" to stripExt(name).ifBlank { name },
-                        "workTitle" to stripExt(name).ifBlank { name },
-                        "author" to "",
-                    )
-                    val artifact = linkedMapOf<String, Any>(
-                        "path" to uri,
-                        "format" to extOf(name),
-                        "published" to true,
-                        "existsOnDisk" to true,
-                        "fileState" to "ok",
-                        "taskId" to id,
-                    )
-                    index.upsertResource(cand, artifact)
-                    knownLocators.add(uri)
-                    imported++
-                }
-            } catch (_: Exception) {
-            }
-
-            // c) MediaStore Downloads query (own package, non-pending, non-temp, published).
-            imported += ingestMediaStore(knownLocators)
-            if (sourceUrls.isNotEmpty()) synchronized(lock) { saveSidecarLocked() }
             imported
         }
+    }
+
+    private fun collectReceipts(dirtyTokens: MutableSet<String>): Int {
+        var imported = 0
+        val general = HashMap<String, Map<String, Any?>>()
+        val knownLocators = allKnownLocatorsLocked(general)
+
+        // a) Comic receipts in linkComicPrefs: receiptKeys + receipt:<token>
+        try {
+            val cprefs = appContext.getSharedPreferences("linkComicPrefs", Context.MODE_PRIVATE)
+            val tokens = cprefs.getStringSet("receiptKeys", emptySet()) ?: emptySet()
+            for (token in tokens.toList().sorted()) {
+                val rec = cprefs.getString("receipt:$token", null) ?: continue
+                val parts = rec.split(SEP_UNIT)
+                val uri = (parts.getOrNull(0) ?: "").trim()
+                val fileName = (parts.getOrNull(1) ?: "").trim().ifEmpty { uri.substringAfterLast('/') }
+                val fmt = (parts.getOrNull(2) ?: "").trim().ifEmpty { extOf(fileName) }
+                if (uri.isEmpty() || !isPublishedLocator(uri)) continue
+                val stamp = token + "" + uri
+                if (importedComicTokens.contains(stamp)) continue
+                val tokenParts = token.split('|')
+                val srcId = tokenParts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "comic-local"
+                val workIdSrc = tokenParts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "unkeyed"
+                val chapterKey = tokenParts.drop(2).joinToString("|").ifBlank { "main" }
+                val groupId = chapterKey.substringBefore('/', "main")
+                val chapterId = chapterKey.substringAfter('/', chapterKey)
+                val stem = stripExt(fileName).ifBlank { chapterId }
+                val workTitle = stem.substringBefore('_').trim().ifBlank { workIdSrc }
+                val cand = linkedMapOf<String, Any>(
+                    "sourceId" to srcId,
+                    "workKey" to workIdSrc,
+                    "itemKey" to "ch:$groupId/$chapterId",
+                    "contentType" to "comic",
+                    "title" to stem,
+                    "workTitle" to workTitle,
+                    "author" to "",
+                )
+                val artifact = linkedMapOf<String, Any>(
+                    "path" to uri,
+                    "format" to fmt.ifBlank { extOf(fileName).ifBlank { "cbz" } },
+                    "published" to true,
+                    "existsOnDisk" to true,
+                    "fileState" to "ok",
+                    "taskId" to token,
+                )
+                val rid = index.upsertResource(cand, artifact)
+                knownLocators.add(uri)
+                imported++
+                dirtyTokens.add(stamp)
+                if (sourceUrls[rid] == null) {
+                    val web = lookupComicWebUrl(srcId, workIdSrc)
+                    if (web.isNotEmpty()) sourceUrls[rid] = web
+                }
+            }
+            // Local-import comic products indexed directly by ComicStore (<id>.file).
+            val allPub = try { ComicStore.allPublished(appContext) } catch (_: Throwable) { emptyList<Array<String>>() }
+            for (row in allPub) {
+                val uri = row.getOrNull(0) ?: continue
+                val name = row.getOrNull(1) ?: "未命名漫画"
+                val ts = row.getOrNull(2)?.toLongOrNull() ?: 0L
+                if (uri.isBlank() || !isPublishedLocator(uri) || knownLocators.contains(uri)) continue
+                val stem = stripExt(name)
+                val cand = linkedMapOf<String, Any>(
+                    "sourceId" to "comic-local",
+                    "workKey" to "local-file:$uri",
+                    "itemKey" to "main",
+                    "contentType" to "comic",
+                    "title" to stem,
+                    "workTitle" to stem,
+                    "author" to "",
+                )
+                val artifact = linkedMapOf<String, Any>(
+                    "path" to uri,
+                    "format" to (extOf(name).ifBlank { "cbz" }),
+                    "published" to true,
+                    "existsOnDisk" to true,
+                    "fileState" to "ok",
+                )
+                index.upsertResource(cand, artifact)
+                knownLocators.add(uri)
+                imported++
+                @Suppress("UNUSED_VARIABLE") val unusedTs = ts
+            }
+        } catch (_: Exception) {
+            // Never let one broken receipt block other imports.
+        }
+
+        // Also link the same physical volume archive to every chapter receipt that shares it;
+        // SmartLibraryIndex dedups by (workKey, itemKey) so chapters never collapse.
+        imported += relinkSharedComicVolumeArchives(knownLocators)
+
+        // b) General download completed records (linkGeneralPrefs pub.* + task.properties).
+        try {
+            val gprefs = appContext.getSharedPreferences(GeneralDownloadManager.PREFS, Context.MODE_PRIVATE)
+            val ids = LinkedHashSet<String>()
+            for (k in gprefs.all.keys) {
+                if (k.startsWith("pub.") && k.endsWith(".uri")) {
+                    ids.add(k.removePrefix("pub.").removeSuffix(".uri"))
+                }
+            }
+            val baseDir = File(appContext.filesDir, "general-transfers")
+            baseDir.listFiles()?.forEach { d -> if (d.isDirectory) ids.add(d.name) }
+            for (id in ids) {
+                val meta = readGeneralTaskMeta(File(File(appContext.filesDir, "general-transfers"), "$id/task.properties"))
+                val status = meta["status"] ?: ""
+                val uri = (meta["productUri"]?.takeIf { it.isNotBlank() }
+                    ?: gprefs.getString("pub.$id.uri", null) ?: "").trim()
+                if (uri.isBlank() || !isPublishedLocator(uri)) continue
+                if (status.isNotEmpty() && status != GeneralDownloadManager.ST_DONE && !gprefs.contains("pub.$id.uri")) continue
+                val url = meta["url"].orEmpty()
+                val hash = meta["sourceHash"]?.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{43}")) }
+                    ?: SmartLibraryIndex.sourceHash(url)
+                if (knownLocators.contains(uri)) {
+                    SmartLibraryIndex.restoreSourceHash(sourceHashes, general[uri], uri, id, hash)
+                    continue
+                }
+                val filename = (meta["filename"]?.takeIf { it.isNotBlank() }
+                    ?: gprefs.getString("pub.$id.name", null)
+                    ?: uri.substringAfterLast('/')).substringBefore('?')
+                if (isTemporaryName(filename) || isTemporaryName(uri)) continue
+                val ct = contentTypeFor(filename, gprefs.getString("pub.$id.mime", null))
+                val size = meta["size"]?.toLongOrNull() ?: -1L
+                val cand = linkedMapOf<String, Any>(
+                    "sourceId" to sourceIdForGeneralUrl(url),
+                    "workKey" to "general:$uri",
+                    "itemKey" to "main",
+                    "contentType" to ct,
+                    "title" to stripExt(filename).ifBlank { filename },
+                    "workTitle" to stripExt(filename).ifBlank { filename },
+                    "author" to "",
+                )
+                val artifact = linkedMapOf<String, Any>(
+                    "path" to uri,
+                    "format" to extOf(filename),
+                    "published" to true,
+                    "existsOnDisk" to true,
+                    "fileState" to "ok",
+                    "taskId" to id,
+                )
+                if (size > 0) artifact["size"] = size
+                val sha = meta["sha256"].orEmpty()
+                if (sha.isNotEmpty()) artifact["sha256"] = sha
+                val rid = index.upsertResource(cand, artifact)
+                knownLocators.add(uri)
+                imported++
+                if (hash.isNotEmpty()) sourceHashes[rid] = hash
+            }
+        } catch (_: Exception) {
+        }
+
+        // b2) Existing video/completed TransferService publications (unsealed plain keys only).
+        // Never touches .sealed or .plan encrypted blobs.
+        try {
+            val tprefs = appContext.getSharedPreferences("linkTransfers", Context.MODE_PRIVATE)
+            for (k in tprefs.all.keys) {
+                if (!k.endsWith(".file")) continue
+                val id = k.removeSuffix(".file")
+                val uri = tprefs.getString("$id.file", null)?.trim() ?: continue
+                if (!isPublishedLocator(uri) || knownLocators.contains(uri)) continue
+                val name = tprefs.getString("$id.name", null) ?: uri.substringAfterLast('/')
+                if (isTemporaryName(name) || isTemporaryName(uri)) continue
+                val ct = contentTypeFor(name, null)
+                val cand = linkedMapOf<String, Any>(
+                    "sourceId" to "video-transfer",
+                    "workKey" to "transfer:$uri",
+                    "itemKey" to "main",
+                    "contentType" to ct,
+                    "title" to stripExt(name).ifBlank { name },
+                    "workTitle" to stripExt(name).ifBlank { name },
+                    "author" to "",
+                )
+                val artifact = linkedMapOf<String, Any>(
+                    "path" to uri,
+                    "format" to extOf(name),
+                    "published" to true,
+                    "existsOnDisk" to true,
+                    "fileState" to "ok",
+                    "taskId" to id,
+                )
+                index.upsertResource(cand, artifact)
+                knownLocators.add(uri)
+                imported++
+            }
+        } catch (_: Exception) {
+        }
+
+        // c) MediaStore Downloads query (own package, non-pending, non-temp, published).
+        imported += ingestMediaStore(knownLocators)
+        return imported
     }
 
     /**
@@ -349,7 +376,7 @@ class SmartLibraryAndroidBridge(private val context: Context) {
         try {
             val cprefs = appContext.getSharedPreferences("linkComicPrefs", Context.MODE_PRIVATE)
             val tokens = cprefs.getStringSet("receiptKeys", emptySet()) ?: emptySet()
-            val snap = index.query("comic", "", 10000, 0)
+            val snap = index.query("comic", "", index.resourceCount(), 0)
             @Suppress("UNCHECKED_CAST")
             val existing = (snap["items"] as? List<Map<String, Any?>>) ?: emptyList()
             val existingKeys = existing.map { Triple(it["sourceId"]?.toString(), it["workKey"]?.toString(), it["itemKey"]?.toString()) }.toHashSet()
@@ -479,16 +506,19 @@ class SmartLibraryAndroidBridge(private val context: Context) {
     // ------------------------------------------------------------------
     fun snapshot(query: String = "", category: String = "all", sortDesc: Boolean = true): LibrarySnapshot {
         synchronized(lock) {
-            val idxCategory = if (category == "recent") "recent" else category
-            val res = index.query(idxCategory, query, 10000, 0)
+            // A resource can have a healthy older artifact and a missing selected
+            // version. Apply the issues filter after resolving the displayed URI.
+            val idxCategory = if (category == "issues") "all" else category
+            val res = index.query(idxCategory, query, index.resourceCount(), 0)
             val total = (res["total"] as? Number)?.toInt() ?: 0
             @Suppress("UNCHECKED_CAST")
             val rawItems = (res["items"] as? List<Map<String, Any?>>) ?: emptyList()
             var cards = rawItems.map { itemToUi(it) }
+            if (category == "issues") cards = cards.filter { it.stateCode !in setOf("ok", "incomplete") }
             if (!sortDesc || category == "recent") {
                 if (!sortDesc) cards = cards.reversed()
             }
-            return LibrarySnapshot(cards, total, query, category)
+            return LibrarySnapshot(cards, if (category == "issues") cards.size else total, query, category)
         }
     }
 
@@ -499,7 +529,7 @@ class SmartLibraryAndroidBridge(private val context: Context) {
         @Suppress("UNCHECKED_CAST")
         val arts = (r["artifacts"] as? List<Map<String, Any?>>) ?: emptyList()
         val published = arts.filter { it["published"] != false }
-        val best = published.maxByOrNull { (it["qualityRank"] as? Number)?.toInt() ?: 0 }
+        val best = published.asReversed().maxByOrNull { (it["qualityRank"] as? Number)?.toInt() ?: 0 }
         val overrideUri = relocatedPaths[id]
         val locator = when {
             !overrideUri.isNullOrBlank() -> overrideUri
@@ -515,9 +545,13 @@ class SmartLibraryAndroidBridge(private val context: Context) {
         }
         val sizeBytes = (best?.get("size") as? Number)?.toLong() ?: -1L
         val artState = best?.get("fileState")?.toString().orEmpty()
+        val observed = SmartLibraryIndex.observedState(r, locator)
         // Do not open thousands of streams on every snapshot; live probing is via checkFileState / refreshCardState.
         val stateCode = when {
             locator.isBlank() -> "missing"
+            observed.isNotEmpty() && observed != "ok" -> observed
+            !overrideUri.isNullOrBlank() -> "ok"
+            observed == "ok" && artState in setOf("missing", "uri_revoked", "permission_denied") -> "ok"
             artState == "missing" -> "missing"
             artState == "uri_revoked" || artState == "permission_denied" -> artState
             summary == "ok" || summary == "none" -> "ok"
@@ -560,7 +594,7 @@ class SmartLibraryAndroidBridge(private val context: Context) {
             tags = tags,
             locator = locator,
             isUri = locator.startsWith("content://", ignoreCase = true),
-            openable = locator.isNotBlank() && stateCode != "missing",
+            openable = locator.isNotBlank() && stateCode == "ok",
             lastOpenedAt = (r["lastOpenedAt"] as? Number)?.toLong() ?: 0L,
             sourceUrl = sourceUrls[id].orEmpty(),
         )
@@ -578,12 +612,13 @@ class SmartLibraryAndroidBridge(private val context: Context) {
         synchronized(lock) { index.setTags(ids, add, remove) }
     }
 
-    fun removeFromLibrary(ids: List<String>) {
+    fun removeFromLibrary(ids: List<String>): Boolean {
         synchronized(lock) {
-            index.removeFromLibrary(ids)
+            if (!index.removeFromLibrary(ids)) return false
             // Clean sidecar overrides only; NEVER deletes files on disk.
-            ids.forEach { relocatedPaths.remove(it); sourceUrls.remove(it) }
+            ids.forEach { relocatedPaths.remove(it); sourceUrls.remove(it); sourceHashes.remove(it) }
             saveSidecarLocked()
+            return true
         }
     }
 
@@ -593,24 +628,23 @@ class SmartLibraryAndroidBridge(private val context: Context) {
 
     fun findById(id: String): LibraryResourceUi? {
         synchronized(lock) {
-            val res = index.query("all", "", 10000, 0)
-            @Suppress("UNCHECKED_CAST")
-            val items = (res["items"] as? List<Map<String, Any?>>) ?: emptyList()
-            return items.firstOrNull { it["resourceId"]?.toString() == id }?.let { itemToUi(it) }
+            return index.findResource(id)?.let { itemToUi(it) }
         }
     }
 
     /** Live-probe a card's locator and return an updated copy (never mutates or deletes files). */
-    fun withLiveState(card: LibraryResourceUi): LibraryResourceUi {
+    fun withLiveState(card: LibraryResourceUi): LibraryResourceUi? {
         val state = checkFileState(card.locator)
-        val label = when (state) {
-            "ok" -> "可用"
-            "missing" -> "缺失"
-            "uri_revoked" -> "授权失效"
-            "permission_denied" -> "无权限"
-            else -> "异常"
+        synchronized(lock) {
+            val current = findById(card.id) ?: return null
+            if (current.locator != card.locator) return null
+            if (state == current.stateCode || card.locator.isBlank()) return current
+            if (state == "ok" && current.stateCode in setOf("incomplete", "issue")) return current
+            if (!index.recordProbe(card.id, card.locator, current.locator, state)) {
+                return current.copy(stateCode = state, stateLabel = "检查结果未保存", openable = false)
+            }
+            return findById(card.id)
         }
-        return card.copy(stateCode = state, stateLabel = label, openable = card.locator.isNotBlank() && state != "missing")
     }
 
     // ------------------------------------------------------------------
@@ -662,8 +696,13 @@ class SmartLibraryAndroidBridge(private val context: Context) {
         }
         val state = checkFileState(uriStr)
         synchronized(lock) {
+            if (state != "ok") return state
+            val previous = relocatedPaths[resourceId]
             relocatedPaths[resourceId] = uriStr
-            if (state == "ok") saveSidecarLocked() else saveSidecarLocked()
+            if (!saveSidecarLocked()) {
+                if (previous == null) relocatedPaths.remove(resourceId) else relocatedPaths[resourceId] = previous
+                return "save_failed"
+            }
         }
         return state
     }
@@ -693,6 +732,23 @@ class SmartLibraryAndroidBridge(private val context: Context) {
         }
     }
 
+    fun checkIndexedSubscription(id: String): Map<String, Any?> = synchronized(lock) {
+        val sub = subMeta[id] ?: return@synchronized mapOf("outcome" to "deferred")
+        if (index.storageFailed() || !sidecarWritable || sub["sourceHash"]?.toString().isNullOrBlank())
+            return@synchronized mapOf("outcome" to "deferred")
+        val local = snapshot()
+        val keys = local.items.filter { matchesSubscription(sub, it) }.map { it.id }
+        checkSubscriptionLocal(id, keys, pageComplete = local.items.size == local.totalCount)
+    }
+
+    private fun matchesSubscription(sub: Map<String, Any?>, item: LibraryResourceUi): Boolean {
+        val source = sub["sourceId"]?.toString().orEmpty()
+        val hash = sub["sourceHash"]?.toString().orEmpty()
+        return (source.isBlank() || source == "web" || source == item.sourceId) && hash.isNotEmpty() &&
+            (hash == sourceHashes[item.id] || hash == SmartLibraryIndex.sourceHash(item.workKey) ||
+                hash == SmartLibraryIndex.sourceHash(item.sourceUrl))
+    }
+
     fun saveSubscription(
         title: String,
         sourceId: String = "web",
@@ -710,10 +766,11 @@ class SmartLibraryAndroidBridge(private val context: Context) {
             val id = subId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString().replace("-", "").take(16)
             val old = subMeta[id]
             val m = LinkedHashMap<String, Any?>()
-            m["title"] = title.ifBlank { workKey.ifBlank { "未命名订阅" } }
+            m["title"] = title.ifBlank { "未命名订阅" }
             m["sourceId"] = sourceId.ifBlank { "web" }
             m["workKey"] = workKey
             m["url"] = url
+            SmartLibraryIndex.protectSubscription(m)
             m["author"] = author
             m["mode"] = old?.get("mode")?.toString() ?: safeMode
             m["actionMode"] = old?.get("actionMode")?.toString() ?: safeAction
@@ -721,22 +778,27 @@ class SmartLibraryAndroidBridge(private val context: Context) {
             m["contentType"] = contentType
             m["createdAt"] = old?.get("createdAt") ?: System.currentTimeMillis()
             subMeta[id] = m
-            saveSidecarLocked()
+            if (!saveSidecarLocked()) {
+                if (old == null) subMeta.remove(id) else subMeta[id] = old
+                return ""
+            }
             return id
         }
     }
 
     fun setSubscriptionPaused(subId: String, paused: Boolean) {
         synchronized(lock) {
-            subMeta[subId]?.put("paused", paused)
-            saveSidecarLocked()
+            val sub = subMeta[subId] ?: return
+            val old = sub["paused"]
+            sub["paused"] = paused
+            if (!saveSidecarLocked()) sub["paused"] = old
         }
     }
 
     fun removeSubscription(subId: String) {
         synchronized(lock) {
-            subMeta.remove(subId)
-            saveSidecarLocked()
+            val old = subMeta.remove(subId) ?: return
+            if (!saveSidecarLocked()) subMeta[subId] = old
         }
     }
 
@@ -748,11 +810,12 @@ class SmartLibraryAndroidBridge(private val context: Context) {
         confirmAuto: Boolean = false,
     ): Map<String, Any?> {
         synchronized(lock) {
-            val m = subMeta.getOrPut(subId) { LinkedHashMap() }
+            val m = subMeta[subId] ?: return mapOf("outcome" to "deferred")
             if (m["title"] == null) m["title"] = "未命名订阅"
             val mode = m["mode"]?.toString() ?: "future_only"
             val wantAction = m["actionMode"]?.toString() ?: "notify_only"
             val paused = m["paused"] == true || m["paused"]?.toString() == "true"
+            if (paused) return mapOf("outcome" to "paused")
             // Auto-download requires BOTH global automation enabled AND explicit user confirmation
             // for this check; otherwise actions are downgraded to notify-only (queuedCount=0).
             val effectiveAction = if (wantAction == "auto" && confirmAuto && !paused) "auto" else "notify_only"
@@ -763,26 +826,29 @@ class SmartLibraryAndroidBridge(private val context: Context) {
             m["lastCheckedAt"] = System.currentTimeMillis()
             m["seenCount"] = out["seenCount"] ?: 0L
             m["newCount"] = out["newCount"] ?: 0L
-            m["baselineDone"] = out["outcome"] != "deferred"
-            if (confirmAuto && wantAction == "auto" && !paused) m["autoConfirmedAt"] = System.currentTimeMillis()
+            if (out["outcome"] !in setOf("deferred", "empty_suspect")) m["baselineDone"] = true
+            if (out.containsKey("pendingCount")) m["pendingCount"] = out["pendingCount"]
             saveSidecarLocked()
             return out
         }
     }
 
-    fun setAutomationEnabled(enabled: Boolean, paused: Boolean) {
-        synchronized(lock) {
+    fun setAutomationEnabled(enabled: Boolean, paused: Boolean): Boolean = synchronized(lock) {
+        // The batch returns the actual save result even though the index setter returns void.
+        val saved = index.importBatch { index.setGlobalAutomation(enabled, paused) }
+        if (saved) {
             globalAutomationPaused = paused
             prefs.edit {
                 putBoolean("automationEnabled", enabled)
                 putBoolean("automationPaused", paused)
             }
-            index.setGlobalAutomation(enabled, paused)
         }
+        saved
     }
 
-    fun automationState(): Pair<Boolean, Boolean> =
+    fun automationState(): Pair<Boolean, Boolean> = synchronized(lock) {
         Pair(prefs.getBoolean("automationEnabled", false), globalAutomationPaused)
+    }
 
     companion object {
         private val SEP_UNIT: Char = 31.toChar()
@@ -840,8 +906,5 @@ class SmartLibraryAndroidBridge(private val context: Context) {
             }
         }
 
-        private fun canonicalSafeUrl(url: String): String {
-            return try { SmartLibraryContract.canonicalUrlLocator(url) } catch (_: Exception) { url }
-        }
     }
 }

@@ -69,6 +69,8 @@ internal fun TasksSurface(
     onLoadMore: () -> Unit,
     onPauseAll: () -> Unit,
     onResumeAll: () -> Unit,
+    onRetryFailed: () -> Unit,
+    onRetryAttachments: (Map<String, String>) -> Unit,
     onRemoveIdle: () -> Unit,
     onRestoreAllSealed: () -> Unit,
     onPauseTask: (String) -> Unit,
@@ -76,6 +78,7 @@ internal fun TasksSurface(
     onRestoreSealedTask: (String, String) -> Unit,
     onReconnectPan: () -> Unit,
     onDiscardTask: (String, String) -> Unit,
+    onResetCheckTask: (String, String) -> Unit,
     onOpenTask: (String) -> Unit,
     onForgetTask: (String, Boolean) -> Unit,
     onOpenLegacyTask: (Long) -> Unit,
@@ -122,15 +125,16 @@ internal fun TasksSurface(
 
             val showQueueBar = (uiState.runningCount + uiState.queuedCount + uiState.pausedCount) > 0
             val showBulkRestore = uiState.restorableSealedCount > 1
-            if (showQueueBar || showBulkRestore) {
+            val showRetry = uiState.failedResumableCount > 0
+            if (showQueueBar || showBulkRestore || showRetry) {
                 Spacer(Modifier.height(LumaSpace.Md))
                 LumaInsetGroup(cornerRadius = 16.dp, containerColor = p.surface) {
                     Column(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
                     ) {
-                        if (showQueueBar) {
-                            Text(
+                        if (showQueueBar || showRetry) {
+                            if (showQueueBar) Text(
                                 text = "传输中 ${uiState.runningCount} · 排队 ${uiState.queuedCount} · 已暂停 ${uiState.pausedCount}",
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                 color = p.textPrimary,
@@ -150,6 +154,20 @@ internal fun TasksSurface(
                                         onClick = onResumeAll,
                                         modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                                     ) { Text("全部继续", color = p.accent) }
+                                }
+                                if (uiState.failedAttachments.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = { onRetryAttachments(uiState.failedAttachments) },
+                                        enabled = !uiState.retryingFailures,
+                                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                    ) { Text("仅重试 B 站失败附件 ${uiState.failedAttachments.size} 项", color = p.accent) }
+                                }
+                                if (showRetry) {
+                                    TextButton(
+                                        onClick = onRetryFailed,
+                                        enabled = !uiState.retryingFailures,
+                                        modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                                    ) { Text("重试失败 ${uiState.failedResumableCount} 项", color = p.accent) }
                                 }
                                 if (uiState.queuedCount > 0 || uiState.pausedCount > 0) {
                                     TextButton(
@@ -224,6 +242,7 @@ internal fun TasksSurface(
                             onRestoreSealed = { onRestoreSealedTask(card.id, card.name) },
                             onReconnectPan = onReconnectPan,
                             onDiscard = { onDiscardTask(card.id, card.name) },
+                            onResetCheck = { onResetCheckTask(card.id, card.name) },
                             onOpen = { onOpenTask(card.id) },
                             onForget = { onForgetTask(card.id, false) },
                         )
@@ -261,7 +280,7 @@ internal fun TasksSurface(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp),
                             ) {
-                                Text("显示更多 · 还有 ${uiState.shownCount - uiState.taskLimit} 项", color = p.textPrimary)
+                                Text("显示更多 · 还有 ${uiState.matchedCount - uiState.shownCount} 项", color = p.textPrimary)
                             }
                         }
                     }
@@ -280,6 +299,7 @@ private fun LumaTaskCard(
     onRestoreSealed: () -> Unit,
     onReconnectPan: () -> Unit,
     onDiscard: () -> Unit,
+    onResetCheck: () -> Unit,
     onOpen: () -> Unit,
     onForget: () -> Unit,
 ) {
@@ -448,6 +468,15 @@ private fun LumaTaskCard(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         modifier = Modifier.defaultMinSize(minHeight = 42.dp),
                     ) { Text("重新连接 123 云盘", color = p.textPrimary) }
+                }
+                if (card.canResetCheck) {
+                    OutlinedButton(
+                        onClick = onResetCheck,
+                        shape = CircleShape,
+                        border = BorderStroke(0.5.dp, p.separator),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
+                    ) { Text(if (card.canDiscard) "重置发布核对（保留断点）" else "核对完成回执", color = p.accent) }
                 }
                 if (card.canDiscard) {
                     TextButton(

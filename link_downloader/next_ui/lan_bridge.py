@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -32,34 +33,107 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _RESOLVE_TIMEOUT_SEC = 60
 
 
-def _default_resolve_url(url: str) -> dict:
+def _default_resolve_url(url: str, cancel_event: threading.Event | None = None) -> dict:
     """Resolve one public URL through the existing worker inspect pipeline.
 
     Runs in a bounded subprocess so the Qt event loop and LAN HTTP thread are
     never blocked by the download engine. Only sanitized metadata is returned;
-    the worker never exposes source media URLs, cookies, or local paths.
+    only public standalone files may include a validated direct URL.
     """
     request = json.dumps(
-        {"operation": "inspect", "url": url, "preview": True}, ensure_ascii=False
+        {"operation": "inspect", "url": url, "preview": True, "lan_direct_files": True}, ensure_ascii=False
     ).encode("utf-8")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    popen_kwargs: dict = {"cwd": str(_PROJECT_ROOT), "creationflags": flags}
+    if sys.platform != "win32":
+        popen_kwargs["start_new_session"] = True
+    if cancel_event is not None and cancel_event.is_set():
+        raise ResolveError("resolver_unavailable")
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             [sys.executable, "-m", "link_downloader.worker"],
-            input=request,
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            cwd=str(_PROJECT_ROOT),
-            timeout=_RESOLVE_TIMEOUT_SEC,
-            creationflags=flags,
+            **popen_kwargs,
         )
-    except subprocess.TimeoutExpired:
-        raise ResolveError("resolve_failed") from None
     except (OSError, ValueError, subprocess.SubprocessError):
         raise ResolveError("resolver_unavailable") from None
+    job_handle = None
+    if sys.platform == "win32":
+        try:
+            from ..windows_job import attach_process
+            job_handle = attach_process(proc.pid)
+        except OSError:
+            job_handle = None
+
+    job_close_lock = threading.Lock()
+
+    def _close_job_once() -> None:
+        nonlocal job_handle
+        with job_close_lock:
+            h = job_handle
+            job_handle = None
+            if h is not None:
+                try:
+                    from ..windows_job import close_job
+                    close_job(h)
+                except Exception:
+                    pass
+
+    def _kill_tree() -> None:
+        _close_job_once()
+        try:
+            if sys.platform == "win32":
+                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            else:
+                import os, signal
+                os.killpg(proc.pid, signal.SIGKILL)
+        except Exception:
+            pass
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+    timed_out = threading.Event()
+    cancelled = threading.Event()
+    def _on_timeout() -> None:
+        timed_out.set()
+        _kill_tree()
+    timer = threading.Timer(_RESOLVE_TIMEOUT_SEC, _on_timeout)
+    cancel_watch: threading.Thread | None = None
+    if cancel_event is not None:
+        def _watch_cancel() -> None:
+            while proc.poll() is None:
+                if cancel_event.is_set() or cancel_event.wait(0.2):
+                    cancelled.set()
+                    _kill_tree()
+                    return
+        cancel_watch = threading.Thread(target=_watch_cancel, daemon=True)
+        cancel_watch.start()
+    timer.start()
+    try:
+        stdout, _ = proc.communicate(input=request, timeout=_RESOLVE_TIMEOUT_SEC + 10)
+    except subprocess.TimeoutExpired:
+        _kill_tree()
+        try:
+            stdout, _ = proc.communicate(timeout=5)
+        except Exception:
+            stdout = b""
+        timed_out.set()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        _kill_tree()
+        raise ResolveError("resolver_unavailable") from None
+    finally:
+        timer.cancel()
+        _close_job_once()
+    if timed_out.is_set() or cancelled.is_set() or (proc.returncode not in (0, None) and not (stdout or b"").strip()):
+        raise ResolveError("resolve_failed") from None
     meta: dict = {}
     error_frame = False
-    for line in proc.stdout.decode("utf-8", "replace").splitlines():
+    for line in (stdout or b"").decode("utf-8", "replace").splitlines():
         try:
             msg = json.loads(line)
         except ValueError:
@@ -81,6 +155,7 @@ def _default_resolve_url(url: str) -> dict:
     heights = meta.get("heights") if isinstance(meta.get("heights"), list) else []
     sizes = meta.get("sizes") if isinstance(meta.get("sizes"), dict) else {}
     quality = meta.get("quality_details") if isinstance(meta.get("quality_details"), dict) else {}
+    direct = meta.get("lan_files") if isinstance(meta.get("lan_files"), dict) else {}
     formats: list[dict] = []
     for raw_h in heights:
         try:
@@ -93,7 +168,10 @@ def _default_resolve_url(url: str) -> dict:
         detail = quality.get(key) if isinstance(quality.get(key), dict) else {}
         tier = detail.get("tier") if isinstance(detail.get("tier"), str) else ""
         label = f"{tier or f'{height}P'} MP4"
-        size = sizes.get(key, sizes.get(height))
+        file = direct.get(key)
+        direct_url = file.get("url") if isinstance(file, dict) else None
+        direct_size = file.get("size") if isinstance(file, dict) else -1
+        size = direct_size if direct_url and isinstance(direct_size, int) and direct_size > 0 else sizes.get(key, sizes.get(height))
         size_bytes = -1
         if isinstance(size, dict):
             val = size.get("bytes")
@@ -101,7 +179,10 @@ def _default_resolve_url(url: str) -> dict:
                 size_bytes = int(val)
         elif isinstance(size, (int, float)) and not isinstance(size, bool) and 0 < size < 2**60:
             size_bytes = int(size)
-        formats.append({"id": f"{height}p", "label": label, "size_bytes": size_bytes})
+        entry = {"id": f"{height}p", "label": label, "size_bytes": size_bytes}
+        if direct_url:
+            entry["url"] = direct_url
+        formats.append(entry)
     if not formats:
         formats.append({"id": "auto", "label": "自动最佳", "size_bytes": -1})
     duration_ms = meta.get("duration_ms")

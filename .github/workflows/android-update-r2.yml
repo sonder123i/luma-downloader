@@ -1,0 +1,63 @@
+name: Android Update Notice to Cloudflare R2
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published Android release tag (e.g. android-v0.1.0-beta.2)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-update-r2
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install manifest verifier
+        run: python -m pip install pycryptodomex==3.24.2
+      - name: Download the already-published APK
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ($env:TAG -notmatch '^android-v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$') {
+            throw "Invalid Android release tag: $env:TAG"
+          }
+          $dir = "build/android-update-r2"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          gh release download $env:TAG --pattern "Luma-*.apk" --dir $dir
+          $apk = @(Get-ChildItem -LiteralPath $dir -Filter "Luma-*.apk")
+          if ($apk.Count -ne 1) { throw "Expected exactly one Android APK in release $env:TAG" }
+          $expected = "Luma-" + $env:TAG.Substring("android-v".Length) + ".apk"
+          if ($apk[0].Name -ne $expected) { throw "Unexpected APK name: $($apk[0].Name)" }
+          "apk=$($apk[0].FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        id: release
+      - name: Verify and publish Android update to R2
+        shell: pwsh
+        env:
+          LUMA_MIRROR_BASE_URL: ${{ vars.LUMA_MIRROR_BASE_URL }}
+          LUMA_R2_ENDPOINT: ${{ vars.LUMA_R2_ENDPOINT }}
+          LUMA_R2_BUCKET: ${{ vars.LUMA_R2_BUCKET }}
+          LUMA_R2_ACCESS_KEY_ID: ${{ secrets.LUMA_R2_ACCESS_KEY_ID }}
+          LUMA_R2_SECRET_ACCESS_KEY: ${{ secrets.LUMA_R2_SECRET_ACCESS_KEY }}
+          APK: ${{ steps.release.outputs.apk }}
+        run: |
+          python scripts/publish_android_update.py `
+            --artifact "$env:APK" `
+            --manifest "android/update/stable.json" `
+            --base-url "$env:LUMA_MIRROR_BASE_URL"

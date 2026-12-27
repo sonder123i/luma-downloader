@@ -54,6 +54,7 @@ data class SmartLibraryUiState(
     val category: String = "all",
     val viewMode: SmartLibraryViewMode = SmartLibraryViewMode.GRID,
     val selectedIds: Set<String> = emptySet(),
+    val selectedCards: Map<String, LibraryResourceUi> = emptyMap(),
     val selectionMode: Boolean = false,
     val selectedAllFavorite: Boolean = false,
     val selectedTagSummary: String = "",
@@ -114,7 +115,6 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val _events = MutableSharedFlow<SmartLibraryEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<SmartLibraryEvent> = _events.asSharedFlow()
 
-    private var searchJob: Job? = null
     private var refreshJob: Job? = null
     private val searchDebounceMs = 220L
 
@@ -128,34 +128,51 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------
     // Queries & filters
     // ------------------------------------------------------------------
-    fun refresh() {
+    fun refresh() = scheduleSearch(immediate = true)
+
+    // Read the selected IDs independently of the visible category/search. A missing
+    // detail in a filtered page is not evidence of deletion. Only the latest scope wins.
+    private fun scheduleSearch(immediate: Boolean = false) {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
-            val snap = withContext(Dispatchers.IO) { bridge.snapshot(_uiState.value.query, _uiState.value.category, _uiState.value.sortDesc) }
-            applySnapshot(snap)
-        }
-    }
-
-    private fun applySnapshot(snap: LibrarySnapshot) {
-        _uiState.update { prev ->
-            val selectedStillThere = prev.selectedIds.filter { id -> snap.items.any { it.id == id } }.toSet()
-            val selItems = snap.items.filter { selectedStillThere.contains(it.id) }
-            val updatedDetail = prev.detailResource?.let { old ->
-                snap.items.firstOrNull { it.id == old.id }?.let { bridge.withLiveState(it) } ?: old.copy(openable = false, stateLabel = "已移出")
+            if (!immediate) delay(searchDebounceMs)
+            val requested = _uiState.value
+            val apply = withContext(Dispatchers.IO) {
+                val detail = requested.detailResource?.let { old ->
+                    bridge.findById(old.id)
+                        ?: old.copy(openable = false, stateLabel = "已移出")
+                }
+                val snap = bridge.snapshot(requested.query, requested.category, requested.sortDesc)
+                val selected = requested.selectedIds.mapNotNull { bridge.findById(it) }.associateBy { it.id }
+                val subs = bridge.subscriptions()
+                val automation = bridge.automationState()
+                val warning = bridge.storageWarning
+                val shelfItems = if (requested.query.isBlank() &&
+                    (requested.category == "all" || requested.category == "comic")) snap.items
+                    else bridge.snapshot(category = "comic").items
+                val shelf = buildBookshelf(shelfItems, requested.followingWorkIds)
+                val update: (SmartLibraryUiState) -> SmartLibraryUiState = { current ->
+                    if (current.query != requested.query || current.category != requested.category ||
+                        current.sortDesc != requested.sortDesc) current
+                    else {
+                        val next = current.copy(
+                            resources = snap.items,
+                            totalCount = snap.totalCount,
+                            statusBanner = warning.ifBlank { current.statusBanner },
+                            detailResource = if (current.detailResource == requested.detailResource) detail else current.detailResource,
+                            bookshelf = if (current.followingWorkIds == requested.followingWorkIds) shelf
+                                else shelf.map { it.copy(following = it.workId in current.followingWorkIds) },
+                            subscriptions = subs,
+                            automationEnabled = automation.first,
+                            automationPaused = automation.second,
+                        )
+                        if (current.selectedIds == requested.selectedIds) next.withSelection(selected.keys, selected)
+                        else next.withSelection(current.selectedIds)
+                    }
+                }
+                update
             }
-            prev.copy(
-                resources = snap.items,
-                totalCount = if (snap.query.isBlank() && (snap.category == "all" || snap.category == "recent")) snap.totalCount else maxOf(prev.totalCount, snap.totalCount),
-                selectedIds = if (prev.selectionMode) selectedStillThere else emptySet(),
-                selectionMode = prev.selectionMode && selectedStillThere.isNotEmpty(),
-                selectedAllFavorite = selItems.isNotEmpty() && selItems.all { it.favorite },
-                selectedTagSummary = if (selItems.isEmpty()) "" else selItems.flatMap { it.tags }.toSet().joinToString("、"),
-                detailResource = updatedDetail,
-                bookshelf = buildBookshelf(snap.items, prev.followingWorkIds),
-                subscriptions = bridge.subscriptions(),
-                automationEnabled = bridge.automationState().first,
-                automationPaused = bridge.automationState().second,
-            )
+            _uiState.update(apply)
         }
     }
 
@@ -187,8 +204,7 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _uiState.update { it.copy(busy = true) }
             val imported = withContext(Dispatchers.IO) { runCatching { bridge.importLocalReceipts() }.getOrDefault(-1) }
-            val snap = withContext(Dispatchers.IO) { bridge.snapshot(_uiState.value.query, _uiState.value.category, _uiState.value.sortDesc) }
-            applySnapshot(snap)
+            refresh()
             _uiState.update {
                 it.copy(
                     busy = false,
@@ -217,19 +233,6 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
         scheduleSearch(immediate = true)
     }
 
-    private fun scheduleSearch(immediate: Boolean = false) {
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch {
-            if (!immediate) delay(searchDebounceMs)
-            val s = _uiState.value
-            val snap = withContext(Dispatchers.IO) { bridge.snapshot(s.query, s.category, s.sortDesc) }
-            // Stale search results must never overwrite newer query state.
-            val cur = _uiState.value
-            if (cur.query != s.query || cur.category != s.category || cur.sortDesc != s.sortDesc) return@launch
-            applySnapshot(snap)
-        }
-    }
-
     fun setViewMode(mode: SmartLibraryViewMode) {
         _uiState.update { it.copy(viewMode = mode) }
     }
@@ -253,39 +256,40 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------
     // Selection & batch actions (never delete disk files)
     // ------------------------------------------------------------------
+    private fun SmartLibraryUiState.withSelection(
+        ids: Set<String>,
+        existing: Map<String, LibraryResourceUi> = selectedCards,
+    ): SmartLibraryUiState {
+        val cards = existing.filterKeys { it in ids }.toMutableMap()
+        if (ids.isNotEmpty()) for (item in resources) if (item.id in ids) cards[item.id] = item
+        return copy(
+            selectedIds = cards.keys.toSet(),
+            selectedCards = cards,
+            selectionMode = cards.isNotEmpty(),
+            selectedAllFavorite = cards.isNotEmpty() && cards.values.all { it.favorite },
+            selectedTagSummary = cards.values.flatMap { it.tags }.toSet().joinToString("、"),
+        )
+    }
+
     fun toggleSelect(id: String) {
         _uiState.update { prev ->
-            val next = prev.selectedIds.toMutableSet()
-            if (!next.remove(id)) next.add(id)
-            val selItems = prev.resources.filter { next.contains(it.id) }
-            prev.copy(
-                selectedIds = next,
-                selectionMode = next.isNotEmpty(),
-                selectedAllFavorite = selItems.isNotEmpty() && selItems.all { it.favorite },
-                selectedTagSummary = if (selItems.isEmpty()) "" else selItems.flatMap { it.tags }.toSet().joinToString("、"),
-            )
+            prev.withSelection(if (id in prev.selectedIds) prev.selectedIds - id else prev.selectedIds + id)
         }
     }
 
     fun enterSelection(id: String) {
-        _uiState.update { it.copy(selectedIds = it.selectedIds + id, selectionMode = true) }
+        _uiState.update { it.withSelection(it.selectedIds + id) }
     }
 
     fun selectAllVisible() {
         _uiState.update { prev ->
             val ids = prev.resources.map { it.id }.toSet()
-            val next = if (prev.selectedIds.containsAll(ids) && ids.isNotEmpty()) prev.selectedIds - ids else prev.selectedIds + ids
-            val selItems = prev.resources.filter { next.contains(it.id) }
-            prev.copy(
-                selectedIds = next,
-                selectionMode = next.isNotEmpty(),
-                selectedAllFavorite = selItems.isNotEmpty() && selItems.all { it.favorite },
-            )
+            prev.withSelection(if (prev.selectedIds.containsAll(ids)) prev.selectedIds - ids else prev.selectedIds + ids)
         }
     }
 
     fun clearSelection() {
-        _uiState.update { it.copy(selectedIds = emptySet(), selectionMode = false, selectedAllFavorite = false, selectedTagSummary = "") }
+        _uiState.update { it.withSelection(emptySet()) }
     }
 
     fun toggleFavoriteForSelected() {
@@ -336,16 +340,21 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
         val ids = _uiState.value.selectedIds.toList()
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { bridge.removeFromLibrary(ids) }
-            clearSelection()
+            val removed = withContext(Dispatchers.IO) { bridge.removeFromLibrary(ids) }
+            if (removed) _uiState.update { it.withSelection(it.selectedIds - ids.toSet()) }
             refresh()
+            if (!removed) return@launch
             _uiState.update { it.copy(statusBanner = "已从列表移出 ${ids.size} 项；设备上的文件保持不变") }
         }
     }
 
     fun removeSingleFromLibrary(id: String) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { bridge.removeFromLibrary(listOf(id)) }
+            val removed = withContext(Dispatchers.IO) { bridge.removeFromLibrary(listOf(id)) }
+            if (!removed) {
+                refresh()
+                return@launch
+            }
             if (_uiState.value.detailResource?.id == id) closeDetail()
             refresh()
             _uiState.update { it.copy(statusBanner = "已从列表移出；设备上的文件保持不变") }
@@ -363,8 +372,10 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
                 val fresh = bridge.findById(id) ?: found
                 bridge.withLiveState(fresh)
             }
-            if (_uiState.value.detailResource?.id == id) {
-                _uiState.update { it.copy(detailResource = live) }
+            if (live == null || live.stateCode != found.stateCode || live.locator != found.locator) refresh()
+            _uiState.update {
+                if (live != null && it.detailResource?.id == id && it.detailResource.locator == live.locator)
+                    it.copy(detailResource = live) else it
             }
         }
     }
@@ -379,13 +390,18 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
             ?: _uiState.value.resources.firstOrNull { it.id == id }
             ?: return
         viewModelScope.launch {
-            val live = withContext(Dispatchers.IO) {
-                val probed = bridge.checkFileState(card.locator)
-                bridge.withLiveState(card.copy(stateCode = probed)) to probed
+            val checked = withContext(Dispatchers.IO) { bridge.withLiveState(card) }
+            if (checked == null) {
+                refresh()
+                return@launch
             }
-            val (checked, state) = live
-            if (_uiState.value.detailResource?.id == id) _uiState.update { it.copy(detailResource = checked) }
-            if (card.locator.isBlank() || state != "ok") {
+            val state = checked.stateCode
+            _uiState.update {
+                if (it.detailResource?.id == id && it.detailResource.locator == checked.locator)
+                    it.copy(detailResource = checked) else it
+            }
+            if (!checked.openable || state != "ok") {
+                refresh()
                 val msg = when (state) {
                     "uri_revoked" -> "文件读取授权已失效，文件仍在设备上。请点击「重新定位」重新选择文件，不会重新下载。"
                     "permission_denied" -> "当前没有读取该文件的权限，文件仍保留在设备上。"
@@ -476,9 +492,9 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun relocateResource(resourceId: String, uri: Uri) {
         viewModelScope.launch {
             val state = withContext(Dispatchers.IO) { bridge.relocateResource(resourceId, uri) }
-            refresh()
             if (state == "ok") {
                 val updated = withContext(Dispatchers.IO) { bridge.findById(resourceId)?.let { bridge.withLiveState(it) } }
+                refresh()
                 _uiState.update {
                     it.copy(
                         detailResource = if (it.detailResource?.id == resourceId) updated else it.detailResource,
@@ -503,7 +519,7 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
         _uiState.update { prev ->
             prev.copy(
                 followingWorkIds = next,
-                bookshelf = buildBookshelf(prev.resources, next),
+                bookshelf = prev.bookshelf.map { it.copy(following = it.workId in next) },
                 statusBanner = if (added) "已开启追更标记。提示：后台定时检查受系统节电限制，非精确到点执行。" else "已暂停追更标记，已下载内容保留",
             )
         }
@@ -521,11 +537,11 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveSubscription(title: String, sourceId: String = "web", workKey: String = "", url: String = "", mode: String = "future_only", actionMode: String = "notify_only", contentType: String = "video") {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
+            val id = withContext(Dispatchers.IO) {
                 bridge.saveSubscription(title = title, sourceId = sourceId, workKey = workKey, url = url, mode = mode, actionMode = actionMode, contentType = contentType)
             }
             refresh()
-            _uiState.update { it.copy(statusBanner = "已保存订阅「$title」，首次检查将仅记录基线，不批量下载已有内容") }
+            _uiState.update { it.copy(statusBanner = if (id.isEmpty()) "订阅未保存，请检查存储空间后重试。" else "已保存本地订阅，仅保留来源摘要。") }
         }
     }
 
@@ -544,29 +560,16 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun checkSubscription(subId: String, confirmAuto: Boolean = false) {
         viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                val sub = bridge.subscriptions().firstOrNull { it["subId"]?.toString() == subId }
-                val sourceId = sub?.get("sourceId")?.toString().orEmpty()
-                val workKey = sub?.get("workKey")?.toString().orEmpty()
-                // Offline local check uses locally indexed item keys for this work/source as current snapshot.
-                val all = bridge.snapshot("", "all", true).items.filter {
-                    (sourceId.isBlank() || it.sourceId == sourceId) && (workKey.isBlank() || it.workKey == workKey)
-                }
-                val keys = all.map { it.id }
-                bridge.checkSubscriptionLocal(subId, keys, fetchOk = true, pageComplete = true, confirmAuto = confirmAuto)
-            }
+            val outcome = withContext(Dispatchers.IO) { bridge.checkIndexedSubscription(subId) }
             refresh()
             val outcomeCode = outcome["outcome"]?.toString().orEmpty()
             val newCount = (outcome["newCount"] as? Number)?.toInt() ?: 0
-            val queued = (outcome["queuedCount"] as? Number)?.toInt() ?: 0
             val text = when (outcomeCode) {
-                "baseline" -> "已建立首次基线（记录 ${outcome["seenCount"] ?: 0} 项），未自动下载已有内容"
-                "done_auto" -> "检查完成：新增 $newCount 项，已按确认规则排队 $queued 项（自动动作不会删除文件或执行脚本）"
-                "needs_pick" -> "发现 $newCount 项待选择内容；自动下载未开启或未确认，请在下载确认页手动选择"
-                "notified" -> "发现 $newCount 项新内容，已记入待确认列表（未自动下载）"
+                "baseline" -> "已建立本地基线（记录 ${outcome["seenCount"] ?: 0} 项），未联网。"
+                "needs_pick", "notified" -> "本地资源新增 $newCount 项，未自动下载。"
                 "done" -> "本地检查完成，暂无新内容"
-                "deferred" -> "获取不完整，已保留原基线未做改动"
-                else -> "检查结果：$outcomeCode（移动端检查由系统调度或手动触发）"
+                "paused" -> "订阅已暂停，请先恢复。"
+                else -> "本地记录不完整，已保留原基线。"
             }
             _uiState.update { it.copy(statusBanner = text) }
         }
@@ -583,7 +586,12 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAutomationEnabled(enabled: Boolean, paused: Boolean = false) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { bridge.setAutomationEnabled(enabled, paused) }
+            val saved = withContext(Dispatchers.IO) { bridge.setAutomationEnabled(enabled, paused) }
+            refresh()
+            if (!saved) {
+                _uiState.update { it.copy(statusBanner = "自动化设置保存失败，已保留原设置，请检查存储空间后重试。") }
+                return@launch
+            }
             _uiState.update {
                 it.copy(
                     automationEnabled = enabled,
@@ -601,7 +609,6 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        searchJob?.cancel()
         refreshJob?.cancel()
         super.onCleared()
     }

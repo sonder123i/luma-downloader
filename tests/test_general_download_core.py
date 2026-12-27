@@ -67,6 +67,24 @@ class NamingAndInputTests(unittest.TestCase):
 
 
 class ProbeTests(unittest.TestCase):
+    def test_response_close_releases_pinned_socket(self):
+        from unittest.mock import patch
+        from link_downloader.downloads import transport
+        sockets = []
+        connect = transport._connect_pinned
+
+        def capture(*args):
+            sock = connect(*args)
+            sockets.append(sock)
+            return sock
+
+        with SyntheticHTTPServer(SyntheticConfig(size=4096)) as srv, patch.object(transport, "_connect_pinned", capture):
+            for count in (32, 4096):
+                response, _, _ = transport.open_url(srv.url, resolver=loopback_test_resolver)
+                with response:
+                    self.assertEqual(len(response.read(count)), count)
+                self.assertEqual(sockets[-1].fileno(), -1)
+
     def test_probe_range_and_disposition_and_html_guard(self):
         with SyntheticHTTPServer(SyntheticConfig(size=16 * 1024 * 1024, filename="中文安装包.apk")) as srv:
             info = probe_resource(srv.url, resolver=loopback_test_resolver)

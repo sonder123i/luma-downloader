@@ -1,0 +1,187 @@
+{
+  "androidx.annotation:annotation:1.10.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "880f7bf4b35d060746cbef319d4a052b4bd826bb71b40500e55319721ffa4e76",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation/1.10.0/annotation-1.10.0.pom"
+  },
+  "androidx.appcompat:appcompat-resources:1.7.1": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "2faf922e8c3d706f29d862b3fbb3aa1347705c21c6eae18586d2bb1f7366ea01",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.7.1/appcompat-resources-1.7.1.pom"
+  },
+  "androidx.collection:collection:1.6.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "0e12fc515b33ede942f2e0881960a9d36fd4392ad3e5a8b82118e54306713234",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.6.0/collection-1.6.0.pom"
+  },
+  "androidx.customview:customview:1.0.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "ce9e47b87184f5bd5e139e9becd5b26476d42d78c31bf2fdedc37acb41b9ad49",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/customview/customview/1.0.0/customview-1.0.0.pom"
+  },
+  "androidx.exifinterface:exifinterface:1.4.2": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "b11c0763f3094d28664412b7d3316bb5d1a785810fb7b4fe5f356cd5cbcd1725",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/exifinterface/exifinterface/1.4.2/exifinterface-1.4.2.pom"
+  },
+  "androidx.graphics:graphics-shapes:1.1.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "8d0cc5fbf5814b9fabdfdc2fa2adc064bb99378c4cb0cd1254aed7647437ca59",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/graphics/graphics-shapes/1.1.0/graphics-shapes-1.1.0.pom"
+  },
+  "androidx.tracing:tracing-ktx:1.2.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "8958b5a0153c1a82cb133703d3d11155898738280a354e92ca1817d7ca6f4cb7",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing-ktx/1.2.0/tracing-ktx-1.2.0.pom"
+  },
+  "androidx.vectordrawable:vectordrawable-animated:1.1.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "276a20116b705fb75b9003ee9496c56f6fd3b32375fb232472811eba60a040bd",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable-animated/1.1.0/vectordrawable-animated-1.1.0.pom"
+  },
+  "androidx.vectordrawable:vectordrawable:1.1.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "5b0e2d5b2179e54804785cbc21ce5f473b5e1ddd55a57da482e94dcd39492bb2",
+    "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable/1.1.0/vectordrawable-1.1.0.pom"
+  },
+  "com.google.accompanist:accompanist-drawablepainter:0.37.3": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "6a66cfb00a281e84070172254913ef20a37f5b8411d22ebd04bc805a71e4d2df",
+    "url": "https://repo.maven.apache.org/maven2/com/google/accompanist/accompanist-drawablepainter/0.37.3/accompanist-drawablepainter-0.37.3.pom"
+  },
+  "com.google.guava:failureaccess:1.0.2": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "19ebc6f4bdb4edbb3d07b6ee994f846b54ef295582a9b5634719ffa9f31d03b2",
+    "url": "https://repo.maven.apache.org/maven2/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.pom"
+  },
+  "com.google.guava:guava:33.3.1-android": {
+    "license": "Apache License, Version 2.0",
+    "sha256": "c728db6f2705ca3ea6a3cf2cf1260dbeff3a4524249a1b1b900edcfe9d72142f",
+    "url": "https://repo.maven.apache.org/maven2/com/google/guava/guava/33.3.1-android/guava-33.3.1-android.pom"
+  },
+  "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "18d4b1db26153d4e55079ce1f76bb1fe05cdb862ef9954a88cbcc4ff38b8679b",
+    "url": "https://repo.maven.apache.org/maven2/com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.pom"
+  },
+  "org.jetbrains.androidx.savedstate:savedstate-compose:1.3.6": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "b94792346c32d23f4c77551895f8bcd1149bb5b80fba7731bbad2aa11d3bcc87",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/androidx/savedstate/savedstate-compose/1.3.6/savedstate-compose-1.3.6.pom"
+  },
+  "org.jetbrains.androidx.savedstate:savedstate:1.3.6": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "fb4d7f515d053b343d1be8006a8e04870dd215b8b52fcf7f0c9bc8bfeed680c6",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/androidx/savedstate/savedstate/1.3.6/savedstate-1.3.6.pom"
+  },
+  "org.jetbrains.compose.runtime:runtime-saveable:1.12.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "1e0f41a21291ff9c3f98fe16c1207295a99c620e42dad919a1145d3e704d2176",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/compose/runtime/runtime-saveable/1.12.0/runtime-saveable-1.12.0.pom"
+  },
+  "org.jetbrains.compose.runtime:runtime:1.12.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "af0027c5f6343c8cc7ffcd93926600d3166719da5fb05d7f1a0bf3f876d5373c",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/compose/runtime/runtime/1.12.0/runtime-1.12.0.pom"
+  },
+  "org.jetbrains.compose.ui:ui-geometry:1.12.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "b06b8a687192482ee6875583078523ed7ac6a32c84160c233bcb6c5d72d7b088",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/compose/ui/ui-geometry/1.12.0/ui-geometry-1.12.0.pom"
+  },
+  "org.jetbrains.compose.ui:ui-graphics:1.12.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "9818c97606292e22387a726c53cbdf25946c0a53fd6946ebc200d92d056b175a",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/compose/ui/ui-graphics/1.12.0/ui-graphics-1.12.0.pom"
+  },
+  "org.jetbrains.compose.ui:ui-text:1.12.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "d4f907329cfbd420dc7aca1ed89fde967f14a72b826900f64966a205d84d1936",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/compose/ui/ui-text/1.12.0/ui-text-1.12.0.pom"
+  },
+  "org.jetbrains.compose.ui:ui-unit:1.12.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "61aeec97c554ff7dd60a21cdb0001b04f28b1d77b2aed5b559ee2e7c62695f1c",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/compose/ui/ui-unit/1.12.0/ui-unit-1.12.0.pom"
+  },
+  "org.jetbrains.compose.ui:ui-util:1.12.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "ff855372a8d67d0bdbf11b23aaaeadebacdd80d8df0a071e79ad99e62c8296e3",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/compose/ui/ui-util/1.12.0/ui-util-1.12.0.pom"
+  },
+  "org.jetbrains.compose.ui:ui:1.12.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "d389ae507a4a6e5a64aaa2741d4eeea14ec157a628068173e44bd2dcd64b8106",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/compose/ui/ui/1.12.0/ui-1.12.0.pom"
+  },
+  "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.0": {
+    "license": "The Apache License, Version 2.0",
+    "sha256": "c11074f0c898a98b863c614471d438d3df92a1ec3382a6e37f935d7d71954b5a",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.9.0/kotlin-stdlib-jdk7-1.9.0.pom"
+  },
+  "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10": {
+    "license": "The Apache License, Version 2.0",
+    "sha256": "c7fa67c7961320b89d85a3ca59a2e18c2c65850845595dcae4b46af6945edcd5",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.9.10/kotlin-stdlib-jdk7-1.9.10.pom"
+  },
+  "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10": {
+    "license": "The Apache License, Version 2.0",
+    "sha256": "5f4b94dd3065a7764c37fa15de2ad6d81f40d59f8cb33f17d181c6384fb7a72e",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.9.10/kotlin-stdlib-jdk8-1.9.10.pom"
+  },
+  "org.jetbrains.kotlinx:atomicfu-jvm:0.28.0": {
+    "license": "Apache-2.0",
+    "sha256": "dd7fad5d5d4b21ca9db0788750b0997ba1db6882ded86e5212f5c83fc51facec",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/atomicfu-jvm/0.28.0/atomicfu-jvm-0.28.0.pom"
+  },
+  "org.jetbrains.kotlinx:atomicfu:0.28.0": {
+    "license": "Apache-2.0",
+    "sha256": "c9ba01ef3e6899d42cf070d59ba39d572fc5863bf296c729a99722c0647df6ca",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/atomicfu/0.28.0/atomicfu-0.28.0.pom"
+  },
+  "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2": {
+    "license": "Apache-2.0",
+    "sha256": "b92d3672e7f9e8f4c4e2ab187c3e31fecc506496396f4a5f27ee1c957a42b319",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.10.2/kotlinx-coroutines-android-1.10.2.pom"
+  },
+  "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0": {
+    "license": "Apache-2.0",
+    "sha256": "224567420d3e0ed5fef40f789fded45dfd51b162319e28d77d3c9a8dec4821b8",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.11.0/kotlinx-coroutines-android-1.11.0.pom"
+  },
+  "org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2": {
+    "license": "Apache-2.0",
+    "sha256": "faf0c6538e53ddc0499a63664d8e763c216580b2e18e722ccbdf1b431a6afe26",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-bom/1.10.2/kotlinx-coroutines-bom-1.10.2.pom"
+  },
+  "org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0": {
+    "license": "Apache-2.0",
+    "sha256": "f65860bce58a2bfadf05fdc516d38333421f0e387fef87e24449c0394c80d254",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-bom/1.11.0/kotlinx-coroutines-bom-1.11.0.pom"
+  },
+  "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2": {
+    "license": "Apache-2.0",
+    "sha256": "658f576b96c832e7382406adb197d64d8e2e97de10e96dfa3700decfa2a60def",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.pom"
+  },
+  "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0": {
+    "license": "Apache-2.0",
+    "sha256": "dd54b97aa3fab91fc24f5df2916c22be9429a339d2f45b7ff092332f6c19dc39",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.11.0/kotlinx-coroutines-core-jvm-1.11.0.pom"
+  },
+  "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2": {
+    "license": "Apache-2.0",
+    "sha256": "519da5400096f3462a4dae80783ad050413d4bc81ec7ae53fae76aef0ccbed4c",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core/1.10.2/kotlinx-coroutines-core-1.10.2.pom"
+  },
+  "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0": {
+    "license": "Apache-2.0",
+    "sha256": "41b6e78c1b0d11bc99de795390df9e4ece64dc113f482d6e308f1b7a421c1d30",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core/1.11.0/kotlinx-coroutines-core-1.11.0.pom"
+  },
+  "org.jetbrains:annotations:26.1.0": {
+    "license": "The Apache Software License, Version 2.0",
+    "sha256": "f8dc50cf3aac4bcec740a90955f2800e41251e9c403630b75b752d3b6ef5bee2",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/26.1.0/annotations-26.1.0.pom"
+  }
+}

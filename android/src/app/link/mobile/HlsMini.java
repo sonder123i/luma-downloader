@@ -35,7 +35,9 @@ final class HlsMini {
         final List<Variant> variants;
         final List<String> segments;
         final String endTag;
-        Playlist(boolean master, List<Variant> variants, List<String> segments, String endTag) {
+        final long durationMs;
+        Playlist(boolean master, List<Variant> variants, List<String> segments, String endTag, long durationMs) {
+            this.durationMs=durationMs;
             this.master = master;
             this.variants = Collections.unmodifiableList(new ArrayList<>(variants));
             this.segments = Collections.unmodifiableList(new ArrayList<>(segments));
@@ -65,25 +67,27 @@ final class HlsMini {
         boolean master = false, media = false;
         List<Variant> variants = new ArrayList<>();
         List<String> segments = new ArrayList<>();
-        String pendingInf = null;
+        boolean ended = false;
+        double seconds=0;
 
         for (int i = 0; i < lines.size(); i++) {
             String line = lines.get(i);
             String upper = line.toUpperCase(Locale.ROOT);
-            if (upper.startsWith("#EXT-X-KEY:")) {
-                String method = attribute(line, "METHOD");
-                if (method == null || !"NONE".equalsIgnoreCase(method)) {
+            if (ended) throw new UnsupportedException("content_after_end");
+            if (upper.equals("#EXT-X-ENDLIST")) { ended=true; continue; }
+            if (upper.startsWith("#EXT-X-DISCONTINUITY") || upper.startsWith("#EXT-X-GAP")
+                    || upper.startsWith("#EXT-X-I-FRAMES-ONLY") || upper.startsWith("#EXT-X-PART:")
+                    || upper.startsWith("#EXT-X-SKIP:") || upper.startsWith("#EXT-X-MEDIA:")
+                    || upper.startsWith("#EXT-X-STREAM-INF:") && upper.contains("AUDIO="))
+                throw new UnsupportedException("unsupported_rendition");
+            if (!line.startsWith("#")) throw new UnsupportedException("unexpected_uri");
+            if (upper.startsWith("#EXT-X-KEY")) {
+                if (!upper.equals("#EXT-X-KEY:METHOD=NONE")) {
                     throw new UnsupportedException("encrypted_hls_not_supported");
                 }
                 continue;
             }
-            if (upper.startsWith("#EXT-X-SESSION-KEY:")) {
-                String method = attribute(line, "METHOD");
-                if (method != null && !"NONE".equalsIgnoreCase(method)) {
-                    throw new UnsupportedException("drm_session_key");
-                }
-                continue;
-            }
+            if (upper.startsWith("#EXT-X-SESSION-KEY")) throw new UnsupportedException("drm_session_key");
             if (upper.startsWith("#EXT-X-MAP:")) throw new UnsupportedException("fmp4_init_segment_not_supported");
             if (upper.startsWith("#EXT-X-BYTERANGE")) throw new UnsupportedException("byterange_not_supported");
             if (upper.startsWith("#EXT-X-STREAM-INF:")) {
@@ -95,27 +99,35 @@ final class HlsMini {
                 String next = nextUri(lines, i + 1);
                 if (next == null) throw new UnsupportedException("variant_missing_uri");
                 URI resolved = resolveSafe(baseUrl, next, allowLoopbackHttp);
-                variants.add(new Variant(Math.max(0, bw), res == null ? "" : res, resolved.toString()));
+                String codecs=attribute(line,"CODECS");
+                // Audio-only fallback renditions cannot produce the video promised by this panel.
+                if(codecs==null || !codecs.trim().matches("(?i)(?:mp4a[^,]*|ac-3|ec-3|opus|flac)"))
+                    variants.add(new Variant(Math.max(0, bw), res == null ? "" : res, resolved.toString()));
                 if (variants.size() > MAX_VARIANTS) throw new UnsupportedException("too_many_variants");
                 i = skipUriIndex(lines, i + 1);
                 continue;
             }
             if (upper.startsWith("#EXTINF:")) {
                 media = true;
-                pendingInf = line;
+                try {
+                    double duration=Double.parseDouble(line.substring(8).split(",",2)[0]);
+                    if (!(duration>0 && duration<=3600)) throw new NumberFormatException();
+                    seconds+=duration;
+                } catch (NumberFormatException e) { throw new UnsupportedException("segment_duration"); }
                 String next = nextUri(lines, i + 1);
                 if (next == null) throw new UnsupportedException("segment_missing_uri");
                 URI resolved = resolveSafe(baseUrl, next, allowLoopbackHttp);
                 segments.add(resolved.toString());
                 if (segments.size() > MAX_SEGMENTS) throw new UnsupportedException("too_many_segments");
                 i = skipUriIndex(lines, i + 1);
-                pendingInf = null;
             }
         }
         if (master && media) throw new UnsupportedException("mixed_playlist");
+        if (master && variants.isEmpty()) throw new UnsupportedException("audio_only");
         if (!master && !media) throw new UnsupportedException("no_variants_or_segments");
         if (media && segments.isEmpty()) throw new UnsupportedException("empty_segments");
-        return new Playlist(master, variants, segments, null);
+        if (media && !ended) throw new UnsupportedException("live_not_supported");
+        return new Playlist(master, variants, segments, ended ? "#EXT-X-ENDLIST" : null,Math.round(seconds*1000));
     }
 
     /** Bounded fetch of M3U8 over HTTPS (or loopback HTTP only when explicitly allowed for tests). */
@@ -197,6 +209,7 @@ final class HlsMini {
     private static String nextUri(List<String> lines, int from) {
         for (int i = from; i < lines.size(); i++) {
             String l = lines.get(i);
+            if (l.regionMatches(true,0,"#EXT",0,4)) return null;
             if (!l.startsWith("#")) return l;
         }
         return null;
@@ -212,6 +225,7 @@ final class HlsMini {
     private static String attribute(String line, String key) {
         String prefix = key + "=";
         int idx = line.indexOf(prefix);
+        while(idx>0 && ":, ".indexOf(line.charAt(idx-1))<0)idx=line.indexOf(prefix,idx+1);
         if (idx < 0) return null;
         int start = idx + prefix.length();
         if (start < line.length() && line.charAt(start) == '"') {

@@ -9,7 +9,6 @@ _RULES = (
     (("空间不足", "磁盘已满", "no space left", "disk full", "enospc"), "存储空间", "清理空间或更换保存目录后重试。"),
     (("http 429", "429 too many", "频繁", "限流", "too many requests"), "请求受限", "请稍后重试，避免连续提交。"),
     (("登录", "http 401", "unauthorized", "未授权"), "登录或权限", "请检查登录状态和访问权限后重试。"),
-    (("超时", "timeout", "timed out", "网络", "连接失败"), "网络连接", "请检查网络连接后重试。"),
     (("写入失败", "permission denied", "目录不可写"), "写入受限", "请检查保存目录的写入权限。"),
     (("链接过期", "地址已失效", "重新解析"), "资源失效", "请重新解析原链接，确认资源仍可用。"),
 )
@@ -32,8 +31,17 @@ _VIDEO_RULES = (
     (("播放地址已过期", "http 410"), "资源失效", "请重新解析原作品，核对分集与画质。"),
     (("无法写入保存目录", "目录不可写", "写入失败"), "写入受限", "请检查保存目录的写入权限。"),
     (("证书", "安全连接"), "安全连接", "检查系统时间和网络证书后手动重试。"),
+)
+# A nested network failure must not hide a reason requiring manual recovery.
+_NETWORK_RULES = (
+    (("超时", "timeout", "timed out", "网络", "连接失败"), "网络连接", "请检查网络连接后重试。"),
+)
+_VIDEO_NETWORK_RULES = (
     (("http 408", "http 500", "http 502", "http 503", "http 504", "connection reset"), "网络连接", "网络或站点暂时不可用，稍后重试。"),
 )
+_COMMON_RULES = _RULES + _NETWORK_RULES
+_LOCAL_RULES = _VIDEO_RULES + _RULES + _VIDEO_NETWORK_RULES + _NETWORK_RULES
+
 ACCOUNT_ERRORS = {"登录或权限", "未登录", "会话失效", "会员权限"}
 MANUAL_ERRORS = ACCOUNT_ERRORS | {"存储空间", "写入受限", "安全验证", "请求受限", "内容保护", "地区限制", "资源不存在",
                                    "访问受限", "画质不可用", "资源失效", "安全连接", "视频号授权", "网页辅助"}
@@ -47,7 +55,7 @@ def classify(task):
         error = error.get("message")
     text = error[:2048].casefold() if isinstance(error, str) else ""
     category, hint = "未分类", "请确认资源仍可访问，再重试。"
-    rules = _VIDEO_RULES + _RULES if task.get("provider", "video") == "video" else _RULES
+    rules = _LOCAL_RULES if task.get("provider", "video") == "video" else _COMMON_RULES
     for tokens, label, suggestion in rules:
         if any(token in text for token in tokens):
             category, hint = label, suggestion

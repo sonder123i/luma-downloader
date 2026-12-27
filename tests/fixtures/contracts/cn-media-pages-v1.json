@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "description": "Shared synthetic HTML page vectors consumed by both Windows real parsers and Android CnMediaParser. Zero real signatures or user data.",
+  "page_cases": [
+    {
+      "id": "dy-gallery-order",
+      "site": "douyin",
+      "url": "https://www.douyin.com/note/7123456789012345681",
+      "post_id": "7123456789012345681",
+      "html": "<script>window._ROUTER_DATA = {\"loaderData\":{\"note_page\":{\"videoInfoRes\":{\"item_list\":[{\"aweme_id\":\"7123456789012345681\",\"desc\":\"双端抖音图集\",\"author\":{\"nickname\":\"作者A\"},\"images\":[{\"uri\":\"dy_img_1\",\"url_list\":[\"https://p3.douyinpic.com/1.webp\",\"https://p3.douyinpic.com/1.jpg\"]},{\"uri\":\"dy_img_2\",\"url_list\":[\"https://p3.douyinpic.com/2.jpg\"],\"video\":{\"play_addr\":{\"uri\":\"dy_lv_2\",\"url_list\":[\"https://v3.douyinvod.com/l2.mp4\"]}}}],\"music\":{\"uri\":\"dy_m_1\",\"duration\":12,\"play_url\":{\"url_list\":[\"https://v3.douyinvod.com/m1.mp3\"]}}}]}}}}</script>",
+      "expect_type": "gallery",
+      "expect_kinds": ["image", "image", "live", "audio"]
+    },
+    {
+      "id": "dy-id-mismatch",
+      "site": "douyin",
+      "url": "https://www.douyin.com/note/7123456789012345681",
+      "post_id": "7123456789012345681",
+      "html": "<script>window._ROUTER_DATA = {\"loaderData\":{\"note_page\":{\"videoInfoRes\":{\"item_list\":[{\"aweme_id\":\"9999999999999999999\",\"desc\":\"推荐干扰\",\"images\":[{\"uri\":\"x\",\"url_list\":[\"https://p3.douyinpic.com/x.jpg\"]}]}]}}}}</script>",
+      "expect_error": "ID_MISMATCH"
+    },
+    {
+      "id": "xhs-gallery-order",
+      "site": "xiaohongshu",
+      "url": "https://www.xiaohongshu.com/explore/0123456789abcdef01234567",
+      "post_id": "0123456789abcdef01234567",
+      "html": "<script>window.__INITIAL_STATE__ = {\"note\":{\"noteDetailMap\":{\"0123456789abcdef01234567\":{\"note\":{\"noteId\":\"0123456789abcdef01234567\",\"type\":\"normal\",\"title\":\"双端小红书图文\",\"imageList\":[{\"fileId\":\"x1\",\"urlOriginal\":\"http://sns-webpic-qc.xhscdn.com/o1.jpg\",\"livePhoto\":true,\"stream\":{\"h264\":[{\"masterUrl\":\"https://sns-video-bd.xhscdn.com/l1.mp4\"}]}},{\"fileId\":\"x2\",\"infoList\":[{\"imageScene\":\"WB_DFT\",\"url\":\"https://sns-webpic-qc.xhscdn.com/t2.jpg\"},{\"imageScene\":\"ORIGINAL\",\"url\":\"https://sns-webpic-qc.xhscdn.com/o2.jpg\"}]}]}}}}}</script>",
+      "expect_type": "gallery",
+      "expect_kinds": ["image", "live", "image"]
+    },
+    {
+      "id": "xhs-video-backup",
+      "site": "xiaohongshu",
+      "url": "https://www.xiaohongshu.com/explore/0123456789abcdef01234567",
+      "post_id": "0123456789abcdef01234567",
+      "html": "<script>window.__INITIAL_STATE__ = {\"note\":{\"noteDetailMap\":{\"0123456789abcdef01234567\":{\"note\":{\"noteId\":\"0123456789abcdef01234567\",\"type\":\"video\",\"title\":\"双端小红书视频\",\"video\":{\"media\":{\"stream\":{\"h264\":[{\"duration\":7000,\"masterUrl\":\"https://sns-video-bd.xhscdn.com/m.mp4\",\"backupUrls\":[\"https://sns-video-hw.xhscdn.com/b1.mp4\"]}]}}}}}}}}</script>",
+      "expect_type": "video",
+      "expect_kinds": ["video"],
+      "expect_candidates_min": 2
+    },
+    {
+      "id": "xhs-id-mismatch",
+      "site": "xiaohongshu",
+      "url": "https://www.xiaohongshu.com/explore/0123456789abcdef01234567",
+      "post_id": "0123456789abcdef01234567",
+      "html": "<script>window.__INITIAL_STATE__ = {\"note\":{\"noteDetailMap\":{\"0123456789abcdef01234567\":{\"note\":{\"noteId\":\"ffffffffffffffffffffffff\",\"type\":\"normal\",\"imageList\":[{\"fileId\":\"x\",\"urlOriginal\":\"https://sns-webpic-qc.xhscdn.com/x.jpg\"}]}}}}}</script>",
+      "expect_error": "ID_MISMATCH"
+    },
+    {
+      "id": "ks-gallery-order",
+      "site": "kuaishou",
+      "url": "https://www.kuaishou.com/short-video/3xDemoKsPhoto02",
+      "post_id": "3xDemoKsPhoto02",
+      "html": "<script>window.INIT_STATE = {\"entry1\":{\"photo\":{\"photoId\":\"3xDemoKsPhoto02\",\"caption\":\"双端快手图集\",\"ext_params\":{\"atlas\":{\"cdn\":[\"p1.a.yximgs.com\"],\"list\":[\"/upic/1.jpg\",\"/upic/2.jpg\"],\"music\":\"/umusic/bgm.mp3\"}}}}}</script>",
+      "expect_type": "gallery",
+      "expect_kinds": ["image", "image", "audio"]
+    },
+    {
+      "id": "ks-multi-id-conflict",
+      "site": "kuaishou",
+      "url": "https://www.kuaishou.com/short-video/3xDemoKsPhoto02",
+      "post_id": "3xDemoKsPhoto02",
+      "html": "<script>window.INIT_STATE = {\"a\":{\"photo\":{\"photoId\":\"3xDemoKsPhoto02\",\"photoType\":\"VIDEO\",\"photoUrl\":\"https://alimov2.a.yximgs.com/1.mp4\"}},\"b\":{\"photo\":{\"photoId\":\"otherId\",\"photoType\":\"VIDEO\",\"photoUrl\":\"https://alimov2.a.yximgs.com/2.mp4\"}}}</script>",
+      "expect_error": "CONFLICT"
+    },
+    {
+      "id": "ks-missing-state",
+      "site": "kuaishou",
+      "url": "https://www.kuaishou.com/short-video/3xDemoKsPhoto02",
+      "post_id": "3xDemoKsPhoto02",
+      "html": "<html><body>empty error shell</body></html>",
+      "expect_error": "NO_DATA"
+    }
+  ]
+}

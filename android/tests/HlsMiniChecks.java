@@ -30,6 +30,10 @@ public final class HlsMiniChecks {
         ok(mp.master && mp.variants.size() == 2, "master variants count");
         ok("https://media.example.com/live/res/720/index.m3u8".equals(mp.variants.get(0).uri), "relative variant resolved");
         ok(mp.variants.get(1).bandwidth == 2400000, "variant bandwidth parsed");
+        String audioOnly="#EXT-X-STREAM-INF:BANDWIDTH=41457,CODECS=\"mp4a.40.2\"\naudio.m3u8\n";
+        String mixed="#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=232370,CODECS=\"mp4a.40.2, avc1.4d4015\"\nvideo.m3u8\n"+audioOnly;
+        ok(HlsMini.parse(mixed,"https://media.example.com/index.m3u8",false).variants.size()==1,"exclude audio-only fallback");
+        expectReject("#EXTM3U\n"+audioOnly,"audio only");
 
         String media = "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-KEY:METHOD=NONE\n"
                 + "#EXTINF:10.0,\nseg0.ts\n#EXTINF:9.5,\nseg1.ts\n#EXTINF:5.0,\nseg2.ts\n#EXT-X-ENDLIST\n";

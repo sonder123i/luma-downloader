@@ -58,6 +58,7 @@ internal fun LinkDialogsAndSheets(
     batchModal: BatchConfirmModal?,
     docModal: List<DocProposal>?,
     discardTarget: Pair<String, String>?,
+    resetCheckTarget: ResetTarget?,
     forgetTarget: Pair<String, Boolean>?,
     showRemoveIdleConfirm: Boolean,
     biliPickerModal: BiliPickerModal?,
@@ -66,6 +67,7 @@ internal fun LinkDialogsAndSheets(
     onDismissDocModal: () -> Unit,
     onConfirmDocModal: (List<DocProposal>) -> Unit,
     onConfirmDiscard: (Boolean) -> Unit,
+    onConfirmResetCheck: (Boolean) -> Unit,
     onConfirmForget: (Boolean) -> Unit,
     onConfirmRemoveIdle: (Boolean) -> Unit,
     onDismissBiliPicker: () -> Unit,
@@ -105,6 +107,7 @@ internal fun LinkDialogsAndSheets(
                 onDismissRequest = { onDismissBatchModal(false) },
                 title = "没有可新增的文件",
                 text = "${batchModal.summary}\n\n不会改变任务。",
+                scrollableText = true,
                 confirmButton = {
                     LumaDialogAction(text = "关闭", onClick = { onDismissBatchModal(false) }, emphasized = true)
                 },
@@ -115,7 +118,15 @@ internal fun LinkDialogsAndSheets(
             LumaAlertDialog(
                 onDismissRequest = { onDismissBatchModal(true) },
                 title = "加入下载队列？",
-                text = "${batchModal.summary}\n${batchModal.settings}\n\n确认后只新增有效且不重复的项。",
+                text = buildString {
+                    append(batchModal.summary)
+                    append("\n").append(batchModal.settings)
+                    append("\n\n确认后只新增有效且不重复的项。")
+                    if (batchModal.itemNotes.isNotBlank()) {
+                        append("\n\n逐项说明：\n").append(batchModal.itemNotes)
+                    }
+                },
+                scrollableText = true,
                 dismissButton = {
                     LumaDialogAction(text = "取消", onClick = { onDismissBatchModal(true) })
                 },
@@ -141,6 +152,7 @@ internal fun LinkDialogsAndSheets(
             onDismissRequest = onDismissDocModal,
             title = "保存到 Download / Link",
             text = listText,
+            scrollableText = true,
             dismissButton = {
                 LumaDialogAction(text = "取消", onClick = onDismissDocModal)
             },
@@ -160,6 +172,20 @@ internal fun LinkDialogsAndSheets(
             },
             confirmButton = {
                 LumaDialogAction(text = "移除", onClick = { onConfirmDiscard(true) }, destructive = true)
+            },
+        )
+    }
+
+    if (resetCheckTarget != null) {
+        LumaAlertDialog(
+            onDismissRequest = { onConfirmResetCheck(false) },
+            title = if (resetCheckTarget.receipt != null) "保留原回执并隔离冲突？" else "重置本次发布核对？",
+            text = if (resetCheckTarget.receipt != null) "无法核对暂存记录。保留原完成记录，隔离本次暂存数据，不删除任何成品。暂存数据仍占空间，不能直接续传。" else "${resetCheckTarget.name}\n只清理本次未发布的半成品记录（不会删除已保存到 Download/Link 的文件），已下载断点与任务信息将保留，重置后可点击继续。",
+            dismissButton = {
+                LumaDialogAction(text = "取消", onClick = { onConfirmResetCheck(false) })
+            },
+            confirmButton = {
+                LumaDialogAction(text = if (resetCheckTarget.receipt != null) "保留并隔离" else "重置并保留断点", onClick = { onConfirmResetCheck(true) })
             },
         )
     }
@@ -197,7 +223,8 @@ internal fun LinkDialogsAndSheets(
             onDismissRequest = { onConfirmBiliMultiDialog(false) },
             title = "加入 ${dlg.labels.size} 集到下载队列？",
             text = "将下载：${dlg.labels.joinToString("、")}\n" +
-                "目标画质：${dlg.qualityLabel}\n\n" +
+                "目标画质：${dlg.qualityLabel}\n" +
+                (if (dlg.wifiOnly) "仅使用 Wi-Fi\n\n" else "\n") +
                 "每个分集作为独立任务排队下载；已在队列或已完成的会自动跳过。点取消不会发起解析或下载。",
             scrollableText = true,
             dismissButton = {
@@ -290,7 +317,8 @@ internal fun LinkDialogsAndSheets(
                         ) {
                             val tq = curCard?.multiTargetQuality ?: 0
                             Text("批量画质:", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-                            listOf(0 to "自动", 80 to "1080P", 64 to "720P", 32 to "480P").forEach { (q, label) ->
+                            listOf(0, 80, 64, 32).forEach { q ->
+                                val label = BiliMultiSelect.TargetQuality(q).shortLabel()
                                 LumaPickerChip(
                                     selected = tq == q,
                                     label = label,
@@ -553,7 +581,7 @@ private fun LumaPickerChip(
 }
 
 @Composable
-private fun PickerChoiceRow(
+internal fun PickerChoiceRow(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,

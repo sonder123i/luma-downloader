@@ -17,33 +17,48 @@ final class TaskSnapshot {
         final String id,name,sourceLabel,statusText,structureKey;
         final Phase phase;
         final boolean wifiOnly,timedOut,waitingWriterExit,document;
-        final boolean canOpen,canPause,canResume,canRestoreSealed,canReconnectPan,canDiscard,canForget;
+        final boolean canOpen,canPause,canResume,canRestoreSealed,canReconnectPan,canDiscard,canForget,canResetCheck;
         final int progressPercent;
 
         Card(String id,String name,String sourceLabel,String statusText,String structureKey,Phase phase,
              boolean wifiOnly,boolean timedOut,boolean waitingWriterExit,boolean document,
              boolean canOpen,boolean canPause,boolean canResume,boolean canRestoreSealed,
              boolean canReconnectPan,boolean canDiscard,boolean canForget,int progressPercent) {
+            this(id,name,sourceLabel,statusText,structureKey,phase,wifiOnly,timedOut,waitingWriterExit,document,
+                    canOpen,canPause,canResume,canRestoreSealed,canReconnectPan,canDiscard,canForget,false,progressPercent);
+        }
+        Card(String id,String name,String sourceLabel,String statusText,String structureKey,Phase phase,
+             boolean wifiOnly,boolean timedOut,boolean waitingWriterExit,boolean document,
+             boolean canOpen,boolean canPause,boolean canResume,boolean canRestoreSealed,
+             boolean canReconnectPan,boolean canDiscard,boolean canForget,boolean canResetCheck,int progressPercent) {
             this.id=id; this.name=name; this.sourceLabel=sourceLabel; this.statusText=statusText;
             this.structureKey=structureKey; this.phase=phase; this.wifiOnly=wifiOnly;
             this.timedOut=timedOut; this.waitingWriterExit=waitingWriterExit; this.document=document;
             this.canOpen=canOpen; this.canPause=canPause; this.canResume=canResume;
             this.canRestoreSealed=canRestoreSealed; this.canReconnectPan=canReconnectPan;
-            this.canDiscard=canDiscard; this.canForget=canForget; this.progressPercent=progressPercent;
+            this.canDiscard=canDiscard; this.canForget=canForget; this.canResetCheck=canResetCheck;
+            this.progressPercent=progressPercent;
         }
+    }
+
+    static Card indexedCheck(String id,String name) {
+        return new Card(id,name==null?"文件":name,"下载任务",
+            "已有完成回执，暂存记录仍待核对。可重试核对或隔离冲突记录，两份文件均保留。",
+            id+":indexed-check",Phase.INTERRUPTED,false,false,false,false,
+            false,false,false,false,false,false,false,true,-1);
     }
 
     static Card checking(String id,String name) {
         return new Card(id,name==null?"文件":name,"下载任务",
-            "成品待核对，已保留记录。请检查 Download/Link、存储空间与访问权限后刷新；也可移除任务记录（不删除已落盘成品）。",
+            "发布结果待核对，已保留断点。可点「重置发布核对」清理本次未发布的记录后继续下载（不会删除已保存到相册/目录的成品）。",
             id+":checking",Phase.INTERRUPTED,false,false,false,false,
-            false,false,false,false,false,true,false,-1);
+            false,false,false,false,false,true,false,true,-1);
     }
 
     /** Only decorate idle, unfinished cards. Never turn a publication check into a retry. */
     static Card recovery(Card card,String hint,boolean resume,boolean paused) {
         if(card.phase!=Phase.INTERRUPTED || !card.canDiscard || card.canResume
-                || card.statusText.startsWith("成品待核对"))return card;
+                || card.canResetCheck || card.statusText.startsWith("成品待核对"))return card;
         String text=(paused?"已暂停 · ":"")+hint;
         int cached=card.statusText.indexOf("（已缓存断点 ");
         if(card.timedOut)text="系统后台下载时限已到 · "+text;
@@ -58,7 +73,7 @@ final class TaskSnapshot {
         return new Card(card.id,card.name,card.sourceLabel,text,
             card.structureKey+":recovery:"+resume+":"+paused,card.phase,card.wifiOnly,
             card.timedOut,false,card.document,false,false,resume,card.canRestoreSealed,
-            card.canReconnectPan,card.canDiscard,false,-1);
+            card.canReconnectPan,card.canDiscard,card.canResetCheck,-1);
     }
 
     static String humanBytes(long bytes) {
@@ -93,7 +108,7 @@ final class TaskSnapshot {
         String text=safeStored;
         if(queued) text="排队中 · 等待前一个任务结束";
         else if(running) text=safeStored.equals("排队中")?"正在启动":safeStored;
-        else if(held) text=hasWriter?"正在暂停…":"已暂停 · 点击继续可重新排队";
+        else if(held) text=hasWriter?"正在暂停…":safeStored.startsWith("流量保护")?safeStored:"已暂停 · 点击继续可重新排队";
         else if(!done && !hasPending) {
             String base=isGenericProgressOrInterrupt(safeStored)
                 ?(timedOut?"系统后台下载时限已到 · ":"")

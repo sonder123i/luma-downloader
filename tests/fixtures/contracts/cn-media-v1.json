@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "description": "Shared synthetic URL recognition vectors for Android CnMediaParser and Windows domestic_short_links/gallery modules. No real signatures or user URLs.",
+  "recognition_cases": [
+    {
+      "id": "dy-short",
+      "url": "https://v.douyin.com/AbCd123/",
+      "expect_site": "douyin",
+      "expect_short": true,
+      "expect_post_id": ""
+    },
+    {
+      "id": "dy-video",
+      "url": "https://www.douyin.com/video/7123456789012345678",
+      "expect_site": "douyin",
+      "expect_short": false,
+      "expect_post_id": "7123456789012345678"
+    },
+    {
+      "id": "dy-share-video",
+      "url": "https://www.iesdouyin.com/share/video/7123456789012345679/",
+      "expect_site": "douyin",
+      "expect_short": false,
+      "expect_post_id": "7123456789012345679"
+    },
+    {
+      "id": "dy-discover-modal",
+      "url": "https://www.douyin.com/discover?modal_id=7123456789012345680",
+      "expect_site": "douyin",
+      "expect_short": false,
+      "expect_post_id": "7123456789012345680"
+    },
+    {
+      "id": "dy-note",
+      "url": "https://www.douyin.com/note/7123456789012345681",
+      "expect_site": "douyin",
+      "expect_short": false,
+      "expect_post_id": "7123456789012345681"
+    },
+    {
+      "id": "dy-slides",
+      "url": "https://www.iesdouyin.com/share/slides/7123456789012345682",
+      "expect_site": "douyin",
+      "expect_short": false,
+      "expect_post_id": "7123456789012345682"
+    },
+    {
+      "id": "dy-evil-host",
+      "url": "https://www.douyin.com.evil.example/video/7123456789012345678",
+      "expect_site": null,
+      "expect_short": false,
+      "expect_post_id": ""
+    },
+    {
+      "id": "xhs-short",
+      "url": "https://xhslink.com/a/DemoXhs1",
+      "expect_site": "xiaohongshu",
+      "expect_short": true,
+      "expect_post_id": ""
+    },
+    {
+      "id": "xhs-explore",
+      "url": "https://www.xiaohongshu.com/explore/0123456789abcdef01234567",
+      "expect_site": "xiaohongshu",
+      "expect_short": false,
+      "expect_post_id": "0123456789abcdef01234567"
+    },
+    {
+      "id": "xhs-discovery-with-context",
+      "url": "https://www.xiaohongshu.com/discovery/item/abcdef0123456789abcdef01?xsec_token=SYNTH_TOKEN_123&xsec_source=pc_share&ignore_me=1",
+      "expect_site": "xiaohongshu",
+      "expect_short": false,
+      "expect_post_id": "abcdef0123456789abcdef01",
+      "expect_has_context": true
+    },
+    {
+      "id": "xhs-evil-host",
+      "url": "https://evil-xiaohongshu.com/explore/0123456789abcdef01234567",
+      "expect_site": null,
+      "expect_short": false,
+      "expect_post_id": ""
+    },
+    {
+      "id": "ks-short",
+      "url": "https://v.kuaishou.com/DemoKs1",
+      "expect_site": "kuaishou",
+      "expect_short": true,
+      "expect_post_id": ""
+    },
+    {
+      "id": "ks-short-video",
+      "url": "https://www.kuaishou.com/short-video/3xDemoKsVideo01",
+      "expect_site": "kuaishou",
+      "expect_short": false,
+      "expect_post_id": "3xDemoKsVideo01"
+    },
+    {
+      "id": "ks-gifshow-photo",
+      "url": "https://m.gifshow.com/fw/photo/3xDemoKsPhoto02",
+      "expect_site": "kuaishou",
+      "expect_short": false,
+      "expect_post_id": "3xDemoKsPhoto02"
+    },
+    {
+      "id": "ks-evil-host",
+      "url": "https://kuaishou.com.example.org/short-video/3xDemoKsVideo01",
+      "expect_site": null,
+      "expect_short": false,
+      "expect_post_id": ""
+    },
+    {
+      "id": "local-ssrf",
+      "url": "https://127.0.0.1/video/7123456789012345678",
+      "expect_site": null,
+      "expect_short": false,
+      "expect_post_id": ""
+    },
+    {
+      "id": "userinfo-rejected",
+      "url": "https://user@www.douyin.com/video/7123456789012345678",
+      "expect_site": null,
+      "expect_short": false,
+      "expect_post_id": ""
+    }
+  ]
+}

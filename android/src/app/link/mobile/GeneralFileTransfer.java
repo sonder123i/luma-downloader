@@ -11,12 +11,28 @@ import java.util.*;
  * live TokenBucket rate limit and crash-safe sidecar checkpoint metadata.
  */
 final class GeneralFileTransfer {
+    static boolean discardPartial(File part, boolean protectedOutput) throws IOException {
+        if (protectedOutput) return false;
+        Files.deleteIfExists(new File(part + ".gen-meta").toPath());
+        Files.deleteIfExists(part.toPath());
+        return true;
+    }
+
     interface Hooks {
         boolean cancelled();
         boolean paused();
         boolean wifiAllowed() throws IOException;
+        default HttpURLConnection open(URL url) throws IOException {
+            return (HttpURLConnection) url.openConnection();
+        }
+        // A service can release the worker and wait for a network callback instead of polling here.
+        default boolean deferOffline() { return false; }
+        default boolean connected() { return true; }
+        default void waiting(boolean waiting) {}
+        default void checkSpace(long remainingBytes) throws IOException {}
         void progress(long done, long total, long speedBps);
         default void onConnection(HttpURLConnection conn) {}
+        default void onFileName(String suggestedName) {}
     }
 
     static final class Outcome {
@@ -26,6 +42,9 @@ final class GeneralFileTransfer {
         final String sha256;
         final String code;
         final String message;
+        boolean pausePersistenceFailed() {
+            return "failed".equals(status) && ("checkpoint_failed".equals(code) || "disk_full".equals(code));
+        }
         Outcome(String status, File file, long size, String sha256, String code, String message) {
             this.status = status; this.file = file; this.size = size; this.sha256 = sha256; this.code = code; this.message = message;
         }
@@ -33,21 +52,17 @@ final class GeneralFileTransfer {
 
     static Outcome run(String url, File part, long expectedSize, String expectedSha256,
                        RateLimitControl rateControl, Hooks hooks) {
-        try {
-            if (!hooks.wifiAllowed()) {
-                return new Outcome("paused", part, part.length(), "", "offline", "仅 Wi-Fi 下载已开启，等待连接 Wi-Fi。");
-            }
-        } catch (IOException e) {
-            return new Outcome("failed", part, part.length(), "", "network", "网络状态检查失败。");
-        }
         GeneralFilePlan.RateBucket bucket = new GeneralFilePlan.RateBucket(rateControl.rateBps());
         try {
             return downloadThrottled(url, part, expectedSize, expectedSha256, bucket, rateControl, hooks);
-        } catch (Throwable t) {
-            if (t instanceof InterruptedIOException || hooks.cancelled()) {
+        } catch (IOException | RuntimeException t) {
+            if (hooks.cancelled() && !hooks.paused())
                 return new Outcome("cancelled", part, part.length(), "", "cancelled", "已取消。");
-            }
+            if (t instanceof InterruptedIOException && !hooks.paused() && !(t instanceof java.net.SocketTimeoutException))
+                return new Outcome("cancelled", part, part.length(), "", "cancelled", "已取消。");
             if (hooks.paused()) return new Outcome("paused", part, part.length(), "", "paused", "已暂停。");
+            if (t instanceof InterruptedIOException)
+                return new Outcome("paused", part, part.length(), "", "offline", "网络中断，已保留已下载内容。");
             return new Outcome("failed", part, part.length(), "", "network", classifyMessage(t));
         }
     }
@@ -55,19 +70,45 @@ final class GeneralFileTransfer {
     static Outcome downloadThrottled(String url, File part, long expectedSize, String expectedSha256,
                                      GeneralFilePlan.RateBucket bucket, RateLimitControl rc, Hooks hooks) throws IOException {
         long offset = 0;
+        java.security.MessageDigest digest = RangeFile.digest();
         File meta = new File(part.getPath() + ".gen-meta");
         String expectedTag = "";
+        String target = RangeFile.hash(url);
         if (part.isFile() && meta.isFile() && meta.length() < 4096) {
+            String verifiedSha = null;
             try (DataInputStream in = new DataInputStream(new FileInputStream(meta))) {
                 String storedUrl = in.readUTF();
                 expectedTag = in.readUTF();
                 long storedTotal = in.readLong();
                 long storedOff = in.readLong();
-                if (url.equals(storedUrl) && part.length() == storedOff && storedOff > 0) {
-                    offset = storedOff;
-                    if (expectedSize <= 0) expectedSize = storedTotal;
+                String storedTarget = in.available() > 0 ? in.readUTF() : RangeFile.hash(url);
+                String expectedPrefix = in.readUTF();
+                // Only an explicit post-EOF marker permits offline verification. A periodic
+                // checkpoint can reach Content-Length before the response has ended.
+                if (in.available() > 0 && in.readBoolean() && storedOff > 0 && storedTotal == storedOff
+                        && part.length() == storedOff && RangeFile.hash(url).equals(storedUrl)) {
+                    String sha = GeneralFilePlan.sha256Hex(part, () -> hooks.cancelled() || hooks.paused());
+                    if (sha.equals(expectedPrefix)) verifiedSha = sha;
                 }
+                if (RangeFile.hash(url).equals(storedUrl) && part.length() >= storedOff && storedOff > 0
+                        && !GeneralFilePlan.strongTag(expectedTag).isEmpty() && storedTotal > storedOff) {
+                    digest = RangeFile.prefix(part, storedOff, (n, ignored) -> {
+                        if (hooks.cancelled() || hooks.paused()) throw new InterruptedIOException();
+                    });
+                    if (!RangeFile.snapshot(digest, part, storedOff).equals(expectedPrefix))
+                        throw new IOException("invalid local prefix");
+                    target = storedTarget;
+                    offset = storedOff;
+                    expectedSize = storedTotal;
+                }
+            } catch (InterruptedIOException stopped) {
+                return new Outcome(hooks.cancelled() ? "cancelled" : "paused", part, part.length(), "", "paused", "校验已暂停，原断点已保留。");
             } catch (IOException ignored) { offset = 0; expectedTag = ""; }
+            if (verifiedSha != null) {
+                long size = part.length();
+                hooks.progress(size, size, 0);
+                return verified(part, meta, size, verifiedSha, expectedSha256);
+            }
         }
 
         long total = expectedSize;
@@ -76,11 +117,29 @@ final class GeneralFileTransfer {
             try {
                 if (hooks.cancelled()) throw new InterruptedIOException("cancelled");
                 if (hooks.paused()) throw new PauseException();
-                if (!hooks.wifiAllowed()) return new Outcome("paused", part, part.length(), "", "offline", "仅 Wi-Fi 下载已开启，等待 Wi-Fi。");
+                if (!hooks.connected() || !hooks.wifiAllowed()) {
+                    Outcome saved = checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
+                    if (saved.pausePersistenceFailed()) return saved;
+                    if (hooks.deferOffline())
+                        return new Outcome("waiting", part, offset, "", "offline", "等待可用网络，恢复后自动继续。");
+                    hooks.waiting(true);
+                    try {
+                        long deadline = System.nanoTime() + 120_000_000_000L;
+                        while (!hooks.connected() || !hooks.wifiAllowed()) {
+                            if (hooks.cancelled()) return cancelledOutcome(part, offset);
+                            if (hooks.paused()) return saved;
+                            if (System.nanoTime() >= deadline)
+                                return new Outcome("paused", part, offset, "", "offline", "网络未恢复，已暂停，可点击继续。");
+                            if (!sleepQuiet(350L)) return cancelledOutcome(part, offset);
+                        }
+                    } finally { hooks.waiting(false); }
+                }
 
                 String currentUrl = url;
                 for (int hop = 0; hop < 6; hop++) {
-                    c = (HttpURLConnection) new URL(currentUrl).openConnection();
+                    if (hooks.cancelled()) return cancelledOutcome(part, offset);
+                    if (hooks.paused()) throw new PauseException();
+                    c = hooks.open(new URL(currentUrl));
                     c.setInstanceFollowRedirects(false);
                     c.setConnectTimeout(15000);
                     c.setReadTimeout(30000);
@@ -90,8 +149,10 @@ final class GeneralFileTransfer {
                         if (!expectedTag.isEmpty()) c.setRequestProperty("If-Range", expectedTag);
                     }
                     hooks.onConnection(c);
+                    if (hooks.cancelled()) return cancelledOutcome(part, offset);
+                    if (hooks.paused()) throw new PauseException();
                     int status = c.getResponseCode();
-                    if (status >= 300 && status < 400) {
+                    if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
                         String loc = c.getHeaderField("Location");
                         c.disconnect();
                         hooks.onConnection(null);
@@ -115,65 +176,93 @@ final class GeneralFileTransfer {
                     break;
                 }
 
+                if (c == null) throw new RangeFile.Invalid();
                 int status = c.getResponseCode();
-                String etag = c.getHeaderField("ETag");
-                if (offset > 0) {
-                    String cr = c.getHeaderField("Content-Range");
-                    long[] crv = GeneralFilePlan.parseContentRange(cr);
-                    boolean tagOk = !expectedTag.isEmpty() && expectedTag.equals(etag);
-                    if (status != 206 || !tagOk || crv == null || crv[0] != offset) {
-                        c.disconnect();
-                        hooks.onConnection(null);
-                        c = null;
-                        offset = 0;
-                        try (FileOutputStream trunc = new FileOutputStream(part, false)) { trunc.flush(); }
-                        try { saveMeta(meta, url, "", total, 0); }
-                        catch (IOException metaErr) { if (RangeFile.isLowSpace(metaErr)) throw metaErr; }
-                        continue;
-                    }
-                    if (crv[2] > 0) total = crv[2];
-                } else {
-                    if (status == 416) {
-                        offset = 0;
-                        continue;
-                    }
-                    if (status != 200 && status != 206) throw new RangeFile.HttpStatusException(status);
-                    if (status == 206) {
-                        long[] crv = GeneralFilePlan.parseContentRange(c.getHeaderField("Content-Range"));
-                        if (crv == null || crv[0] != 0) {
-                            throw new RangeFile.Invalid();
-                        }
-                        if (crv[2] > 0) total = crv[2];
-                    } else {
-                        long cl = c.getContentLengthLong();
-                        if (cl >= 0) total = cl;
-                    }
-                    String st = GeneralFilePlan.strongTag(etag);
-                    expectedTag = st;
-                    String ct = String.valueOf(c.getContentType()).toLowerCase(Locale.ROOT);
-                    if (ct.contains("text/html") || ct.contains("application/xhtml")) {
-                        return new Outcome("failed", part, 0, "", "not_a_file", "返回的是网页而非文件。");
-                    }
+                // Local prefix is no longer a valid range on this target (shortened/replaced or already complete):
+                // drop stale checkpoint metadata and retry once from byte 0 (same recovery as RangeFile).
+                if (status == 416 && offset > 0) {
+                    attempt--; // realignment to byte 0 is not a failed network attempt
+                    offset = 0;
+                    total = expectedSize > 0 ? expectedSize : -1;
+                    expectedTag = "";
+                    Files.deleteIfExists(meta.toPath());
+                    continue;
                 }
+                if (status != 200 && status != 206) throw new RangeFile.HttpStatusException(status);
+                String encoding = c.getContentEncoding();
+                String ct = String.valueOf(c.getContentType()).toLowerCase(Locale.ROOT);
+                if (encoding != null && !"identity".equalsIgnoreCase(encoding)) throw new RangeFile.Invalid();
+                if (ct.contains("text/html") || ct.contains("application/xhtml"))
+                    return new Outcome("failed", part, offset, "", "not_a_file", "返回的是网页而非文件。");
 
+                String cdHeader = c.getHeaderField("Content-Disposition");
+                if (cdHeader != null && !cdHeader.trim().isEmpty())
+                    hooks.onFileName(GeneralFilePlan.filenameFromDisposition(cdHeader, currentUrl));
+                long length = c.getContentLengthLong();
+                String header = c.getHeaderField("Content-Range");
+                String etag = GeneralFilePlan.strongTag(c.getHeaderField("ETag"));
+                String currentTarget = RangeFile.hash(currentUrl);
+                long start = status == 206 ? offset : 0;
+                long responseTotal = length;
+                // An open-ended request must return the entire suffix of one representation.
+                if (status == 206 || header != null) {
+                    long[] range = GeneralFilePlan.parseContentRange(header);
+                    if (range == null || range[2] <= 0 || range[0] != start || range[1] != range[2] - 1
+                            || (length >= 0 && length != range[2] - start)) throw new RangeFile.Invalid();
+                    responseTotal = range[2];
+                }
+                if (responseTotal == 0) throw new RangeFile.Invalid();
+                if (start > 0 && (etag.isEmpty() || !etag.equals(expectedTag)
+                        || !target.equals(currentTarget) || (total > 0 && total != responseTotal))) {
+                    // Request a full representation before touching the existing prefix.
+                    offset = 0;
+                    continue;
+                }
+                hooks.checkSpace(Math.max(0, responseTotal - start));
                 long bytesWindow = 0;
-                long lastLog = System.currentTimeMillis();
+                long lastLog = System.nanoTime();
                 try (InputStream in = c.getInputStream();
                      RandomAccessFile out = new RandomAccessFile(part, "rw")) {
-                    out.setLength(offset);
+                    // A crash after truncation must never pair new bytes with an old validator.
+                    if (start == 0 && meta.isFile()) Files.delete(meta.toPath());
+                    out.setLength(start);
+                    if (start == 0) digest.reset();
+                    offset = start;
+                    total = responseTotal;
+                    target = currentTarget;
+                    expectedTag = etag;
                     out.seek(offset);
                     byte[] buf = new byte[65536];
                     long nextSave = offset + 2 * 1024 * 1024;
+                long nextSpaceCheck = offset + 16L * 1024 * 1024;
                     for (int n; (n = in.read(buf)) != -1; ) {
-                        if (hooks.cancelled() || Thread.currentThread().isInterrupted()) throw new InterruptedIOException("cancelled");
                         if (hooks.paused()) throw new PauseException();
-                        if (total > 0 && offset + n > total) throw new IOException("overflow beyond content length");
+                        if (hooks.cancelled()) throw new InterruptedIOException("cancelled");
+                        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("interrupted");
+                        if (total > 0 && n > total - offset) throw new RangeFile.Invalid();
+                        long limit = rc.rateBps();
+                        if (limit != bucket.rate()) bucket.setRate(limit);
                         bucket.acquire(n);
+                        if (hooks.paused()) throw new PauseException();
+                        if (hooks.cancelled()) throw new InterruptedIOException("cancelled");
+                        long now = System.nanoTime();
+                        long dt = (now - lastLog) / 1_000_000L;
+                        if (dt >= 300 && (!hooks.connected() || !hooks.wifiAllowed())) {
+                            // A buffered read can succeed long after the default network disappears.
+                            // Never report waiting/paused if the checkpoint could not be persisted.
+                            Outcome saved = checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
+                            if (saved.pausePersistenceFailed()) return saved;
+                            if (!hooks.deferOffline()) return new Outcome("paused", part, offset, "", "offline", "网络策略已限制当前连接，已保留断点。");
+                            return new Outcome("waiting", part, offset, "", "offline", "等待可用网络，恢复后自动继续。");
+                        }
                         out.write(buf, 0, n);
+                        digest.update(buf, 0, n);
                         offset += n;
                         bytesWindow += n;
-                        long now = System.currentTimeMillis();
-                        long dt = now - lastLog;
+                        if (total > 0 && offset >= nextSpaceCheck) {
+                            hooks.checkSpace(total - offset);
+                            nextSpaceCheck = offset + 16L * 1024 * 1024;
+                        }
                         if (dt >= 300) {
                             long bps = bytesWindow * 1000L / Math.max(1L, dt);
                             hooks.progress(offset, total, bps);
@@ -182,60 +271,83 @@ final class GeneralFileTransfer {
                         if (offset >= nextSave) {
                             out.getFD().sync();
                             // Periodic checkpoint best-effort; pause/completion enforce strict save below.
-                            try { saveMeta(meta, url, expectedTag, total, offset); }
+                            try { saveMeta(part, meta, url, expectedTag, total, offset, target, digest); }
                             catch (IOException metaErr) { if (RangeFile.isLowSpace(metaErr)) throw metaErr; }
                             nextSave = offset + 4 * 1024 * 1024;
                         }
                     }
                     out.getFD().sync();
-                    try { saveMeta(meta, url, expectedTag, total, offset); }
+                    try { saveMeta(part, meta, url, expectedTag, total, offset, target, digest); }
                     catch (IOException metaErr) { if (RangeFile.isLowSpace(metaErr)) throw metaErr; }
                     hooks.progress(offset, total, 0);
                 }
+                if (offset == 0) throw new RangeFile.Invalid();
                 if (total > 0 && offset != total) {
                     if (attempt < 3) { if (sleepQuiet(500L * (attempt + 1))) continue; else return cancelledOutcome(part, offset); }
                     return new Outcome("failed", part, offset, "", "incomplete", "文件长度与服务器声明不一致。");
                 }
-                String sha = GeneralFilePlan.sha256Hex(part);
-                if (expectedSha256 != null && !expectedSha256.isEmpty() && !expectedSha256.equalsIgnoreCase(sha)) {
-                    return new Outcome("failed", part, offset, sha, "checksum_mismatch", "SHA-256 校验失败，未发布成品。");
+                try {
+                    String sha = GeneralFilePlan.sha256Hex(part, () -> hooks.cancelled() || hooks.paused());
+                    return verified(part, meta, offset, sha, expectedSha256);
+                } catch (InterruptedIOException stopped) {
+                    Thread.interrupted();
+                    try {
+                        saveMeta(part, meta, url, expectedTag, offset, offset, target, digest, true);
+                    } catch (IOException failure) {
+                        return new Outcome("failed", part, offset, "", RangeFile.isLowSpace(failure)
+                                ? "disk_full" : "checkpoint_failed", "校验断点保存失败，请检查存储空间。");
+                    }
+                    return hooks.cancelled() ? cancelledOutcome(part, offset)
+                            : new Outcome("paused", part, offset, "", "paused", "校验已暂停，继续即可重新校验。");
                 }
-                meta.delete();
-                return new Outcome("completed", part, offset, sha, "", "");
             } catch (PauseException stop) {
-                try { saveMeta(meta, url, expectedTag, total, offset); }
-                catch (IOException metaErr) {
-                    if (RangeFile.isLowSpace(metaErr)) return new Outcome("failed", part, offset, "", "disk_full", "手机存储空间不足，暂停断点未能保存。");
-                    return new Outcome("failed", part, offset, "", "checkpoint_failed", "暂停断点写入失败，请检查存储空间后重试。");
-                }
-                return new Outcome("paused", part, offset, "", "paused", "已暂停，断点已保留。");
+                Thread.interrupted();
+                return checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
             } catch (InterruptedIOException stop) {
-                try { saveMeta(meta, url, expectedTag, total, offset); }
-                catch (IOException metaErr) {
-                    if (hooks.cancelled()) return new Outcome("cancelled", part, part.length(), "", "cancelled", "已取消。");
-                    if (RangeFile.isLowSpace(metaErr)) return new Outcome("failed", part, offset, "", "disk_full", "手机存储空间不足，断点未能保存。");
-                    return new Outcome("failed", part, offset, "", "checkpoint_failed", "断点写入失败，请检查存储空间后重试。");
+                boolean interruptedFlag = Thread.interrupted();
+                if (hooks.paused()) return checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
+                if (hooks.cancelled() || interruptedFlag)
+                    return checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
+                // Bare socket timeout / read interruption without pause flag: checkpoint then retry within budget.
+                Outcome saved = checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
+                if (saved.pausePersistenceFailed()) return saved;
+                if (attempt < 3) {
+                    if (sleepQuiet(400L * (attempt + 1))) continue;
+                    return checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
                 }
-                if (hooks.cancelled()) return new Outcome("cancelled", part, offset, "", "cancelled", "已取消。");
-                if (attempt < 3) { if (sleepQuiet(400L * (attempt + 1))) continue; else return cancelledOutcome(part, offset); }
                 return new Outcome("failed", part, offset, "", "timeout", "网络中断或超时，可从断点重试。");
             } catch (RangeFile.HttpStatusException e) {
+                Thread.interrupted();
                 if (!e.retryable() || attempt >= 3) {
                     return new Outcome("failed", part, part.length(), "", "http_" + e.status, classifyMessage(e));
                 }
-                if (!sleepQuiet(600L * (attempt + 1))) return cancelledOutcome(part, part.length());
+                if (!sleepQuiet(600L * (attempt + 1))) return checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
+            } catch (RangeFile.Invalid invalid) {
+                return new Outcome("failed", part, offset, "", "invalid_response", "响应内容不完整或范围异常，未保存成品。");
             } catch (IOException e) {
-                if (hooks.cancelled()) return cancelledOutcome(part, part.length());
-                if (hooks.paused()) return new Outcome("paused", part, part.length(), "", "paused", "已暂停。");
+                Thread.interrupted();
+                if (hooks.paused() || e instanceof PauseException)
+                    return checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
+                if (hooks.cancelled()) return checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
                 if (RangeFile.isLowSpace(e)) return new Outcome("failed", part, part.length(), "", "disk_full", "手机存储空间不足，请清理后重试。");
+                Outcome saved = checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
+                if (saved.pausePersistenceFailed()) return saved;
                 if (attempt >= 3) return new Outcome("failed", part, part.length(), "", "network", classifyMessage(e));
-                if (!sleepQuiet(500L * (attempt + 1))) return cancelledOutcome(part, part.length());
+                if (!sleepQuiet(500L * (attempt + 1))) return checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
             } finally {
                 hooks.onConnection(null);
                 if (c != null) c.disconnect();
             }
         }
         return new Outcome("failed", part, part.length(), "", "retry", "多次重试失败。");
+    }
+
+    private static Outcome verified(File part, File meta, long size, String sha, String expected) {
+        // A checksum mismatch must retry the network, not the same pending verification.
+        meta.delete();
+        if (expected != null && !expected.isEmpty() && !expected.equalsIgnoreCase(sha))
+            return new Outcome("failed", part, size, sha, "checksum_mismatch", "SHA-256 校验失败，未发布成品。");
+        return new Outcome("completed", part, size, sha, "", "");
     }
 
     static final class RateLimitControl {
@@ -251,11 +363,47 @@ final class GeneralFileTransfer {
         return new Outcome("cancelled", part, size, "", "cancelled", "已取消。");
     }
 
-    private static void saveMeta(File meta, String url, String tag, long total, long offset) throws IOException {
+    // Disconnecting a blocked read can surface as a plain IOException on Android.
+    private static Outcome checkpointPause(File part, File meta, String url, String tag, long total, long offset, String target, java.security.MessageDigest digest) {
+        if (offset == 0) {
+            // Nothing persisted yet; remove any stale metadata so a future resume cannot pair a new offset with old bytes.
+            try { Files.deleteIfExists(meta.toPath()); }
+            catch (IOException fail) {
+                if (RangeFile.isLowSpace(fail))
+                    return new Outcome("failed", part, 0, "", "disk_full", "手机存储空间不足，断点未能保存。");
+                return new Outcome("failed", part, 0, "", "checkpoint_failed", "断点清理失败，请检查存储空间后重试。");
+            }
+            return new Outcome("paused", part, 0, "", "paused", "已暂停。");
+        }
+        try {
+            try (RandomAccessFile data = new RandomAccessFile(part, "rw")) {
+                if (data.length() != offset) throw new IOException("partial length mismatch");
+                data.getFD().sync();
+            }
+            saveMeta(part, meta, url, tag, total, offset, target, digest);
+            boolean resumable = total > offset && !GeneralFilePlan.strongTag(tag).isEmpty();
+            return new Outcome("paused", part, offset, "", "paused", resumable
+                    ? "已暂停，断点已保留。" : "已暂停，服务器未提供完整续传条件，继续时可能重新下载。");
+        } catch (IOException e) {
+            if (RangeFile.isLowSpace(e)) return new Outcome("failed", part, offset, "", "disk_full", "手机存储空间不足，断点未能保存。");
+            return new Outcome("failed", part, offset, "", "checkpoint_failed", "断点写入失败，请检查存储空间后重试。");
+        }
+    }
+
+    private static void saveMeta(File part, File meta, String url, String tag, long total, long offset, String target, java.security.MessageDigest digest) throws IOException {
+        saveMeta(part, meta, url, tag, total, offset, target, digest, false);
+    }
+
+    private static void saveMeta(File part, File meta, String url, String tag, long total, long offset,
+                                 String target, java.security.MessageDigest digest, boolean pendingVerification) throws IOException {
         File tmp = new File(meta.getParentFile(), meta.getName() + "." + System.nanoTime() + ".tmp");
         try (FileOutputStream fos = new FileOutputStream(tmp); DataOutputStream out = new DataOutputStream(fos)) {
-            out.writeUTF(url); out.writeUTF(tag == null ? "" : tag);
-            out.writeLong(total); out.writeLong(offset);
+            out.writeUTF(RangeFile.hash(url)); out.writeUTF(tag == null ? "" : tag);
+            out.writeLong(total); out.writeLong(offset); out.writeUTF(target);
+            if (pendingVerification) {
+                out.writeUTF(GeneralFilePlan.digestHex(digest));
+                out.writeBoolean(true);
+            } else out.writeUTF(RangeFile.snapshot(digest, part, offset));
             out.flush(); fos.getFD().sync();
         } catch (IOException e) {
             try { Files.deleteIfExists(tmp.toPath()); } catch (IOException ignored) {}
@@ -265,6 +413,8 @@ final class GeneralFileTransfer {
             Files.move(tmp.toPath(), meta.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
             Files.move(tmp.toPath(), meta.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(tmp.toPath());
         }
     }
 

@@ -46,6 +46,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
@@ -67,6 +68,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.valentinilk.shimmer.shimmer
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -405,10 +407,14 @@ private object LumaCoverMemCache {
     fun put(url: String, bmp: Bitmap) { mem.put(url, bmp) }
 }
 
-private fun loadCoverBitmap(context: Context, url: String, referer: String?): Bitmap? {
+private val mangaCoverDispatcher = Dispatchers.IO.limitedParallelism(3)
+
+private fun loadCoverBitmap(context: Context, url: String, referer: String?, cacheKey: String, thumbnail: Boolean): Bitmap? {
     var conn: HttpURLConnection? = null
     return try {
         val input: InputStream? = when {
+            url.startsWith("https://uploads.mangadex.org/covers/") ->
+                app.link.mobile.loadMangaCover(url, thumbnail)?.inputStream()
             url.startsWith("content://") -> context.contentResolver.openInputStream(url.toUri())
             url.startsWith("file://") -> {
                 val path = url.toUri().path
@@ -454,7 +460,7 @@ private fun loadCoverBitmap(context: Context, url: String, referer: String?): Bi
             )
         }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also {
-            LumaCoverMemCache.put(url, it)
+            LumaCoverMemCache.put(cacheKey, it)
         }
     } catch (_: Exception) {
         null
@@ -476,28 +482,33 @@ fun LumaCoverImage(
     modifier: Modifier = Modifier,
     referer: String? = null,
     enableTapToRetry: Boolean = false,
+    thumbnail: Boolean = false,
+    animateCachedPoster: Boolean = false,
+    posterPlaceholder: (@Composable (loading: Boolean) -> Unit)? = null,
 ) {
     val p = LumaTheme.palette
     val context = LocalContext.current
-    var bitmap by remember(url) { mutableStateOf(url?.let { LumaCoverMemCache.get(it) }) }
+    val manga = url?.startsWith("https://uploads.mangadex.org/covers/") == true
+    val cacheKey = if (manga && thumbnail) "thumb:$url" else url.orEmpty()
+    var bitmap by remember(cacheKey) { mutableStateOf(LumaCoverMemCache.get(cacheKey)) }
     var failed by remember(url) { mutableStateOf(false) }
     var reloadTick by remember(url) { mutableStateOf(0) }
 
-    LaunchedEffect(url, reloadTick) {
+    LaunchedEffect(cacheKey, reloadTick) {
         if (url.isNullOrBlank()) {
             bitmap = null
             failed = false
             return@LaunchedEffect
         }
-        val cached = LumaCoverMemCache.get(url)
+        val cached = LumaCoverMemCache.get(cacheKey)
         if (cached != null) {
             bitmap = cached
             failed = false
             return@LaunchedEffect
         }
         failed = false
-        val loaded = withContext(Dispatchers.IO) {
-            loadCoverBitmap(context.applicationContext, url, referer)
+        val loaded = withContext(if (manga) mangaCoverDispatcher else Dispatchers.IO) {
+            loadCoverBitmap(context.applicationContext, url, referer, cacheKey, thumbnail)
         }
         if (loaded != null) {
             bitmap = loaded
@@ -516,19 +527,47 @@ fun LumaCoverImage(
         contentAlignment = Alignment.Center,
     ) {
         val bmp = bitmap
+        val reveal = if (posterPlaceholder != null) {
+            val still = rememberLumaReducedMotion()
+            val fade = remember(cacheKey) { androidx.compose.animation.core.Animatable(if (bmp == null || animateCachedPoster) 0f else 1f) }
+            // Do not stall metadata, options or download actions. Only the image crossfades.
+            val waitingSince = remember(cacheKey) { android.os.SystemClock.elapsedRealtime() }
+
+            LaunchedEffect(bmp, still) {
+                if (bmp != null) {
+                    if (still) fade.snapTo(1f) else if (fade.value < 1f) {
+                        val elapsed = android.os.SystemClock.elapsedRealtime() - waitingSince
+                        kotlinx.coroutines.delay((920L - elapsed).coerceAtLeast(0L))
+                        fade.animateTo(1f, tween(330))
+                    }
+                }
+            }
+            if (fade.value < 1f) posterPlaceholder(!url.isNullOrBlank() && !failed)
+            fade
+        } else null
         if (bmp != null) {
             Image(
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = if (reveal == null) Modifier.fillMaxSize() else Modifier.fillMaxSize()
+                    .graphicsLayer { alpha = reveal.value },
             )
+        } else if (posterPlaceholder != null) {
+            if (failed) Text("轻点重试封面", Modifier.align(Alignment.BottomCenter).padding(bottom = 44.dp),
+                color = p.textSecondary, style = MaterialTheme.typography.labelSmall)
         } else {
+            if (failed && manga && thumbnail) {
+                IconButton(onClick = { reloadTick++ }, modifier = Modifier.align(Alignment.TopEnd)) {
+                    Icon(Icons.Rounded.Refresh, "重试加载封面", tint = p.textSecondary)
+                }
+            }
+            val iconMod = if (!failed && !url.isNullOrBlank()) Modifier.size(26.dp).shimmer() else Modifier.size(26.dp)
             Icon(
                 imageVector = placeholderIcon,
                 contentDescription = null,
-                tint = if (failed) p.textMuted else p.textMuted.copy(alpha = 0.45f),
-                modifier = Modifier.size(26.dp),
+                tint = if (failed) p.textMuted else p.textMuted.copy(alpha = 0.55f),
+                modifier = iconMod,
             )
         }
     }

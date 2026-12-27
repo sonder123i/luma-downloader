@@ -145,7 +145,7 @@ def compile_shell(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build Luma modern WPF setup/uninstall shells.")
     parser.add_argument("--out-dir", type=Path, required=True, help="Directory for built UI executables.")
-    parser.add_argument("--version", default="0.1.0", help="Display/assembly version.")
+    parser.add_argument("--version", default="0.2.0", help="Display/assembly version.")
     parser.add_argument("--kernel", type=Path, default=None, help="Inno silent payload to embed in Luma-Setup.exe.")
     parser.add_argument("--final-out", type=Path, default=None, help="Output path for the final installer EXE.")
     parser.add_argument("--uninstaller-only", action="store_true", help="Only build Luma-Uninstall.exe.")

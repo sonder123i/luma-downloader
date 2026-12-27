@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 final class GeneralFilePlan {
     private GeneralFilePlan() {}
 
-    static final int MAX_FILENAME = 180;
+    static final int MAX_FILENAME = 180; // UTF-8 bytes, leaving space for publication suffixes
     private static final Pattern INVALID = Pattern.compile("[\\\\/:*?\"<>|\\p{Cntrl}]");
     private static final Pattern DEVICE = Pattern.compile(
         "^(?:CON|PRN|AUX|NUL|CONIN\\$|CONOUT\\$|(?:COM|LPT)[0-9¹²³])(?:\\..*)?$",
@@ -43,19 +43,36 @@ final class GeneralFilePlan {
         return "other";
     }
 
+    static void saveFilename(Properties record, String filename, boolean fromUrl) {
+        record.setProperty("filename", filename);
+        record.setProperty("filenameFromUrl", Boolean.toString(fromUrl));
+    }
+
+    static boolean filenameFromUrl(Properties record) {
+        // Legacy records cannot distinguish a user choice from a URL placeholder.
+        return Boolean.parseBoolean(record.getProperty("filenameFromUrl", "false"));
+    }
+
     static String sanitizeFilename(String raw) {
         String s = raw == null ? "" : raw.trim();
         s = s.replace("..", "_");
         s = INVALID.matcher(s).replaceAll("_").trim().replaceAll("[. ]+$", "");
         if (s.isEmpty() || s.equals(".") || s.equals("..")) s = "download";
-        if (s.length() > MAX_FILENAME) {
+        if (DEVICE.matcher(s).matches()) s = "_" + s;
+        if (s.getBytes(StandardCharsets.UTF_8).length > MAX_FILENAME) {
             int dot = s.lastIndexOf('.');
             String ext = (dot > 0 && s.length() - dot <= 12) ? s.substring(dot) : "";
-            String extClean = ext.replaceAll("[^a-zA-Z0-9.]", "");
-            int budget = Math.max(8, MAX_FILENAME - extClean.length());
-            String stem = s.substring(0, Math.min(s.length(), budget)).trim().replaceAll("[. ]+$", "");
+            int budget = MAX_FILENAME - ext.getBytes(StandardCharsets.UTF_8).length;
+            int end = 0;
+            while (end < s.length() - ext.length()) {
+                int cp = s.codePointAt(end);
+                budget -= cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
+                if (budget < 0) break;
+                end += Character.charCount(cp);
+            }
+            String stem = s.substring(0, end).trim().replaceAll("[. ]+$", "");
             if (stem.isEmpty()) stem = "download";
-            s = stem + extClean;
+            s = stem + ext;
         }
         if (DEVICE.matcher(s).matches()) s = "_" + s;
         return s;
@@ -126,8 +143,7 @@ final class GeneralFilePlan {
     }
 
     static String strongTag(String tag) {
-        if (tag == null || tag.length() < 2 || !tag.startsWith("\"") || !tag.endsWith("\"") || tag.equals("\"\"")) return "";
-        return tag;
+        return RangeFile.strongTag(tag) ? tag : "";
     }
 
     /** Exact Content-Range parser returning [start, end, total] or null on invalid. */
@@ -135,12 +151,16 @@ final class GeneralFilePlan {
         if (cr == null) return null;
         Matcher m = Pattern.compile("^bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)$", Pattern.CASE_INSENSITIVE).matcher(cr.trim());
         if (!m.matches()) return null;
-        long s = Long.parseLong(m.group(1)), e = Long.parseLong(m.group(2));
-        if (e < s) return null;
-        if (m.group(3).equals("*")) return new long[]{s, e, -1};
-        long total = Long.parseLong(m.group(3));
-        if (total <= e) return null;
-        return new long[]{s, e, total};
+        try {
+            long s = Long.parseLong(m.group(1)), e = Long.parseLong(m.group(2));
+            if (e < s) return null;
+            if (m.group(3).equals("*")) return new long[]{s, e, -1};
+            long total = Long.parseLong(m.group(3));
+            if (total <= e) return null;
+            return new long[]{s, e, total};
+        } catch (NumberFormatException overflow) {
+            return null;
+        }
     }
 
     /** Normalize only scheme/host case and default port; query order is preserved verbatim. */
@@ -176,7 +196,6 @@ final class GeneralFilePlan {
                 if (m.find()) url = m.group();
                 else { out.add(new String[]{"invalid", s.length() > 60 ? s.substring(0, 60) : s, "不是有效的 http/https 链接"}); continue; }
             }
-            while (url.endsWith(".") || url.endsWith(",") || url.endsWith(")") || url.endsWith("]")) url = url.substring(0, url.length() - 1);
             try {
                 URI u = URI.create(url);
                 String scheme = u.getScheme();
@@ -218,18 +237,32 @@ final class GeneralFilePlan {
     }
 
     static String sha256Hex(File file) throws IOException {
+        return sha256Hex(file, null);
+    }
+
+    static String sha256Hex(File file, java.util.function.BooleanSupplier stop) throws IOException {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             try (InputStream in = new FileInputStream(file)) {
                 byte[] buf = new byte[65536];
-                for (int n; (n = in.read(buf)) != -1; ) md.update(buf, 0, n);
+                while (true) {
+                    if (stop != null && (Thread.currentThread().isInterrupted() || stop.getAsBoolean()))
+                        throw new InterruptedIOException("verification interrupted");
+                    int n = in.read(buf);
+                    if (n == -1) break;
+                    md.update(buf, 0, n);
+                }
             }
-            StringBuilder sb = new StringBuilder();
-            for (byte b : md.digest()) sb.append(String.format(Locale.ROOT, "%02x", b));
-            return sb.toString();
+            return digestHex(md);
         } catch (NoSuchAlgorithmException e) {
             throw new IOException("SHA-256 unavailable");
         }
+    }
+
+    static String digestHex(MessageDigest md) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : md.digest()) sb.append(String.format(Locale.ROOT, "%02x", b));
+        return sb.toString();
     }
 
     /** Live-adjustable token bucket (0 = unlimited). */

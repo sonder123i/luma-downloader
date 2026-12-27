@@ -15,7 +15,24 @@ public final class RecoveryChecks {
     }
 
     public static void main(String[] args) {
+        for(var kind:java.util.List.of(RecoveryPlan.Kind.BILI_SRT,RecoveryPlan.Kind.BILI_ASS,RecoveryPlan.Kind.BILI_XML)){
+            var side=RecoveryPlan.attachment(kind,BV,73L);
+            var read=RecoveryPlan.read(side.encode(),false,false);
+            String id=DirectBatch.Item.id(side.identity());
+            check(read.retryableAttachment(id,"a","a","a"));
+            check(!read.retryableAttachment(id,"a","b","b"));
+            check(!read.retryableAttachment(id,"a","a",null));
+            check(!read.retryableAttachment(id,"a","a","old"));
+            check(!read.retryableAttachment(id,null,null,null));
+            check(!read.retryableAttachment(DirectBatch.Item.id(RecoveryPlan.attachment(kind,BV,74L).identity()),"a","a","a"));
+            check(read.kind==kind && read.locate(BV,java.util.List.of(73L))==0);
+            check(read.matchesRequest(DirectBatch.Item.id(side.identity()),false,false,false));
+            check(!read.matchesRequest(DirectBatch.Item.id(RecoveryPlan.biliAudio(BV,73L).identity()),false,false,false));
+        }
         RecoveryPlan original=RecoveryPlan.bili(BV,73,80,true);
+        check(!original.retryableAttachment(DirectBatch.Item.id(original.identity()),"a","a","a"));
+        var audio=RecoveryPlan.biliAudio(BV,73);
+        check(!audio.retryableAttachment(DirectBatch.Item.id(audio.identity()),"a","a","a"));
         String stored=original.encode();
         check(stored.equals("1:BILI:BV1234567890:73:80:D"));
         RecoveryPlan plan=RecoveryPlan.read(stored,false,false);

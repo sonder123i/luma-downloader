@@ -3,6 +3,8 @@ package app.link.mobile;
 import java.io.*;
 import java.net.*;
 import java.nio.file.*;
+import java.time.*;
+import java.time.format.*;
 import java.util.*;
 import com.sun.net.httpserver.HttpServer;
 
@@ -15,6 +17,9 @@ public class RangeChecks {
     static void check(boolean pass) {
         if(!pass)throw new AssertionError(requests.toString());
     }
+    static void check(boolean pass, String label) {
+        if(!pass)throw new AssertionError(label + " :: " + requests);
+    }
     /** Ignore the bytes=0-0 segmented-download capability probe when asserting single-connection requests. */
     static List<String> transferRequests() {
         List<String> out=new ArrayList<>();
@@ -25,6 +30,19 @@ public class RangeChecks {
     }
     public static void main(String[] args)throws Exception {
         new Random(3).nextBytes(data);
+        long fixedNow=Instant.parse("2026-12-27T00:59:56Z").toEpochMilli();
+        check(RangeFile.retryAfterSeconds(null,fixedNow)==0);
+        check(RangeFile.retryAfterSeconds("",fixedNow)==0);
+        check(RangeFile.retryAfterSeconds("soon",fixedNow)==0);
+        check(RangeFile.retryAfterSeconds("-5",fixedNow)==0);
+        check(RangeFile.retryAfterSeconds("0",fixedNow)==0);
+        check(RangeFile.retryAfterSeconds(" 120 ",fixedNow)==120);
+        check(RangeFile.retryAfterSeconds("999",fixedNow)==300);
+        check(RangeFile.retryAfterSeconds("Sun, 27 Dec 2026 01:00:00 GMT",fixedNow)==4);
+        check(RangeFile.retryAfterSeconds("Sun, 27 Dec 2026 00:59:00 GMT",fixedNow)==0);
+        check(RangeFile.retryAfterSeconds("Mon, 28 Dec 2026 01:00:00 GMT",fixedNow)==300);
+        check(RangeFile.retryAfterSeconds("Sun, 27 Dec 2026 01:00:00 GMT",fixedNow+500L)==4);
+        System.out.println("PASS Retry-After integer/HTTP-date/invalid parsing");
         File root=Files.createTempDirectory("link-a03").toFile();
         HttpServer server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         server.createContext("/file",e->{
@@ -72,7 +90,7 @@ public class RangeChecks {
         });
         final int[] transientLeft={0};
         server.createContext("/transient",e->{
-            requests.add("transient:"+transientLeft[0]);
+            requests.add("transient:"+transientLeft[0]+":"+e.getRequestHeaders().getFirst("Range"));
             if(transientLeft[0]-->0) {
                 e.sendResponseHeaders(503,-1);
                 e.close();
@@ -96,6 +114,72 @@ public class RangeChecks {
             requests.add("404");
             e.sendResponseHeaders(404,-1);
             e.close();
+        });
+        final int r416Total=500_000;
+        final byte[] r416Changed=Arrays.copyOf(data,r416Total);
+        r416Changed[0]^=1;
+        server.createContext("/httpdate429",e->{
+            requests.add("httpdate429:"+e.getRequestHeaders().getFirst("Range"));
+            e.getResponseHeaders().add("Retry-After",
+                DateTimeFormatter.RFC_1123_DATE_TIME.format(ZonedDateTime.now(ZoneOffset.UTC).plusSeconds(30)));
+            e.sendResponseHeaders(429,-1);
+            e.close();
+        });
+        final int[] bad429={0};
+        server.createContext("/bad429",e->{
+            requests.add("bad429:"+e.getRequestHeaders().getFirst("Range"));
+            if(bad429[0]++==0) {
+                e.getResponseHeaders().add("Retry-After","not-a-date");
+                e.sendResponseHeaders(429,-1);
+                e.close();
+                return;
+            }
+            e.getResponseHeaders().add("ETag",tag);
+            e.getResponseHeaders().add("Content-Type","video/mp4");
+            e.sendResponseHeaders(200,data.length);
+            try(OutputStream out=e.getResponseBody()){out.write(data);}finally{e.close();}
+        });
+        server.createContext("/r416stale",e->{
+            String r=e.getRequestHeaders().getFirst("Range");
+            requests.add(r==null?"full":r+" "+e.getRequestHeaders().getFirst("If-Range"));
+            e.getResponseHeaders().add("ETag",tag);
+            e.getResponseHeaders().add("Content-Type","video/mp4");
+            if(r!=null) {
+                e.getResponseHeaders().add("Content-Range","bytes */"+r416Total);
+                e.sendResponseHeaders(416,-1);
+                e.close();
+                return;
+            }
+            e.sendResponseHeaders(200,r416Total);
+            try(OutputStream out=e.getResponseBody()){out.write(data,0,r416Total);}finally{e.close();}
+        });
+        server.createContext("/r416complete",e->{
+            String r=e.getRequestHeaders().getFirst("Range");
+            requests.add(r==null?"full":r+" "+e.getRequestHeaders().getFirst("If-Range"));
+            e.getResponseHeaders().add("ETag",tag);
+            e.getResponseHeaders().add("Content-Type","video/mp4");
+            if(r!=null) {
+                e.getResponseHeaders().add("Content-Range","bytes */"+r416Total);
+                e.sendResponseHeaders(416,-1);
+                e.close();
+                return;
+            }
+            e.sendResponseHeaders(200,r416Total);
+            try(OutputStream out=e.getResponseBody()){out.write(data,0,r416Total);}finally{e.close();}
+        });
+        server.createContext("/r416changed",e->{
+            String r=e.getRequestHeaders().getFirst("Range");
+            requests.add(r==null?"full":r+" "+e.getRequestHeaders().getFirst("If-Range"));
+            e.getResponseHeaders().add("ETag","\"changed\"");
+            e.getResponseHeaders().add("Content-Type","video/mp4");
+            if(r!=null) {
+                e.getResponseHeaders().add("Content-Range","bytes */"+r416Total);
+                e.sendResponseHeaders(416,-1);
+                e.close();
+                return;
+            }
+            e.sendResponseHeaders(200,r416Total);
+            try(OutputStream out=e.getResponseBody()){out.write(r416Changed);}finally{e.close();}
         });
         server.start();
         try {
@@ -124,6 +208,79 @@ public class RangeChecks {
                 if(mode>=1 && mode<=3)check(requests.size()==3 && requests.get(2).equals("full"));
                 System.out.println("PASS mode "+mode+" "+requests);
             }
+            // HTTP-date Retry-After is parsed and surfaced (30s > inline 15s cap -> no sleep).
+            String baseUrl="http://127.0.0.1:"+server.getAddress().getPort();
+            requests.clear();
+            String rateUrl=baseUrl+"/httpdate429";
+            try {
+                RangeFile.transfer(new File(root,"httpdate429"),RangeFile.hash(rateUrl),
+                    ()->(HttpURLConnection)new URL(rateUrl).openConnection(),(n,t)->{});
+                throw new AssertionError("expected HTTP 429 with HTTP-date");
+            }catch(RangeFile.HttpStatusException rate) {
+                check(rate.status==429 && rate.retryAfterSec>=25 && rate.retryAfterSec<=30);
+                check(requests.size()==1,"HTTP-date Retry-After parsed once "+requests);
+            }
+            // Invalid Retry-After falls back to exponential 600ms and still completes.
+            requests.clear();
+            bad429[0]=0;
+            String bad429Url=baseUrl+"/bad429";
+            File bad429File=new File(root,"bad429");
+            long badStart=System.nanoTime();
+            RangeFile.download(bad429File,bad429Url,()->(HttpURLConnection)new URL(bad429Url).openConnection(),(n,t)->{});
+            long badElapsedMs=(System.nanoTime()-badStart)/1_000_000L;
+            check(badElapsedMs>=500 && Arrays.equals(data,Files.readAllBytes(bad429File.toPath())),
+                "invalid Retry-After exponential fallback elapsed="+badElapsedMs+" "+requests);
+            System.out.println("PASS 429 HTTP-date and invalid Retry-After parsing/fallback");
+            // 416 with local length > server total: discard stale bytes/checkpoint and download new representation.
+            requests.clear();
+            String staleUrl=baseUrl+"/r416stale";
+            File stale416=new File(root,"r416stale");
+            Files.write(stale416.toPath(),new byte[900_000]);
+            String staleKey=RangeFile.hash(staleUrl);
+            RangeFile.save(stale416,new File(stale416+".checkpoint"),staleKey,staleKey,tag,
+                1_000_000L,900_000L,RangeFile.prefix(stale416,900_000L,null));
+            RangeFile.transfer(stale416,staleKey,()->(HttpURLConnection)new URL(staleUrl).openConnection(),(n,t)->{});
+            byte[] expectedStale=Arrays.copyOf(data,r416Total);
+            check(Arrays.equals(expectedStale,Files.readAllBytes(stale416.toPath())),"416 oversize local rewrites clean full file");
+            check(requests.size()==2 && requests.get(0).startsWith("bytes=900000- ")
+                && requests.get(1).equals("full"),"416 oversize local resets to zero "+requests);
+            // 416 with local length == server total, metadata total match and strong ETag match: verify complete locally.
+            requests.clear();
+            String completeUrl=baseUrl+"/r416complete";
+            File complete416=new File(root,"r416complete");
+            Files.write(complete416.toPath(),expectedStale);
+            String completeKey=RangeFile.hash(completeUrl);
+            RangeFile.save(complete416,new File(complete416+".checkpoint"),completeKey,completeKey,tag,
+                r416Total,r416Total,RangeFile.prefix(complete416,r416Total,null));
+            RangeFile.transfer(complete416,completeKey,()->(HttpURLConnection)new URL(completeUrl).openConnection(),(n,t)->{});
+            check(requests.size()<=1,"416 complete trusts verified full checkpoint without extra refetch "+requests);
+            check(Arrays.equals(expectedStale,Files.readAllBytes(complete416.toPath())),"416 complete keeps local bytes");
+            RangeFile.transfer(complete416,completeKey,()->{throw new AssertionError("completed 416 file fetched again");},(n,t)->{});
+            // R1-01 regression: partial checkpoint must never bless unverified tail bytes.
+            requests.clear();
+            File partialTail=new File(root,"r416partialtail");
+            byte[] badTail=Arrays.copyOf(expectedStale,r416Total);
+            badTail[r416Total-10]=(byte)(badTail[r416Total-10]^0x5A);
+            Files.write(partialTail.toPath(),badTail);
+            RangeFile.save(partialTail,new File(partialTail+".checkpoint"),completeKey,completeKey,tag,
+                r416Total,300_000L,RangeFile.prefix(partialTail,300_000L,null));
+            RangeFile.transfer(partialTail,completeUrl,()->(HttpURLConnection)new URL(completeUrl).openConnection(),(n,t)->{});
+            check(Arrays.equals(expectedStale,Files.readAllBytes(partialTail.toPath())),
+                "416 partial checkpoint redownloads instead of trusting unverified tail");
+            check(requests.contains("full"),"416 partial checkpoint resets to full fetch "+requests);
+            // 416 with equal length but changed strong ETag: discard stale checkpoint and fetch new bytes.
+            requests.clear();
+            String changedUrl=baseUrl+"/r416changed";
+            File changed416=new File(root,"r416changed");
+            Files.write(changed416.toPath(),expectedStale);
+            String changedKey=RangeFile.hash(changedUrl);
+            RangeFile.save(changed416,new File(changed416+".checkpoint"),changedKey,changedKey,tag,
+                r416Total,300_000L,RangeFile.prefix(changed416,300_000L,null));
+            RangeFile.transfer(changed416,changedKey,()->(HttpURLConnection)new URL(changedUrl).openConnection(),(n,t)->{});
+            check(Arrays.equals(r416Changed,Files.readAllBytes(changed416.toPath())),"416 changed ETag downloads new bytes");
+            check(requests.size()==2 && requests.get(0).startsWith("bytes=300000- ")
+                && requests.get(1).equals("full"),"416 changed ETag restarts from zero "+requests);
+            System.out.println("PASS 416 complete verification, oversize stale reset and ETag-change redownload");
             // Snapshot while the first request is still running, before finally can flush.
             requests.clear();
             File live=new File(root,"live"),crash=new File(root,"crash");
@@ -226,7 +383,10 @@ public class RangeChecks {
             RangeFile.download(trFile,trUrl,()->(HttpURLConnection)new URL(trUrl).openConnection(),(n,t)->{
                 if(t==-3)sawRetrySignal[0]=true;
             });
-            check(sawRetrySignal[0] && requests.size()==3 && Arrays.equals(data,Files.readAllBytes(trFile.toPath())));
+            // Both 503s must retry the probe. Only the successful 200 permits full fallback.
+            check(sawRetrySignal[0] && requests.equals(Arrays.asList("transient:2:bytes=0-0",
+                "transient:1:bytes=0-0","transient:0:bytes=0-0","transient:-1:null"))
+                && Arrays.equals(data,Files.readAllBytes(trFile.toPath())));
 
             for(String ep:new String[]{"/denied","/missing"}) {
                 requests.clear();
@@ -251,6 +411,111 @@ public class RangeChecks {
             }catch(RangeFile.LowSpaceException low){
                 check(transferRequests().size()==1 && RangeFile.isLowSpace(low));
             }
+            // Stable representation identity: refreshed signed query on same track resumes, ETag change still resets.
+            final String baseOnly="http://127.0.0.1:"+server.getAddress().getPort();
+            server.createContext("/signed",e->{
+                String r=e.getRequestHeaders().getFirst("Range");
+                requests.add("signed:"+r+" "+e.getRequestHeaders().getFirst("If-Range"));
+                if("bytes=0-0".equals(r)) {
+                    e.getResponseHeaders().add("Content-Type","video/mp4");
+                    e.getResponseHeaders().add("ETag",tag);
+                    e.getResponseHeaders().add("Content-Range","bytes 0-0/"+data.length);
+                    e.sendResponseHeaders(206,1);
+                    try(OutputStream out=e.getResponseBody()){out.write(data,0,1);}
+                    finally{e.close();}
+                    return;
+                }
+                int offset=r==null?0:Integer.parseInt(r.substring(6,r.length()-1));
+                boolean partial=offset>0;
+                e.getResponseHeaders().add("Content-Type","video/mp4");
+                e.getResponseHeaders().add("ETag",tag);
+                if(partial)e.getResponseHeaders().add("Content-Range","bytes "+offset+"-"+(data.length-1)+"/"+data.length);
+                e.sendResponseHeaders(partial?206:200,data.length-offset);
+                try(OutputStream out=e.getResponseBody()){out.write(data,offset,data.length-offset);}
+                catch(IOException ignored){}finally{e.close();}
+            });
+            File signed=new File(root,"signed.part");
+            RangeFile.Open oldUrl=()->(HttpURLConnection)new URL(baseOnly+"/signed?sig=OLD").openConnection();
+            RangeFile.Open newUrl=()->(HttpURLConnection)new URL(baseOnly+"/signed?sig=NEW").openConnection();
+            try {
+                RangeFile.download(signed,baseOnly+"/signed?sig=OLD",oldUrl,(n,t)->{
+                    if(n>=400000)throw new InterruptedIOException();
+                },new RangeFile.Hook(){public String representationIdentity(){return "bili:BV1:test";}});
+                throw new AssertionError("pause expected");
+            } catch(InterruptedIOException expected){}
+            requests.clear();
+            final String etagRef=tag;
+            RangeFile.download(signed,baseOnly+"/signed?sig=NEW",newUrl,(n,t)->{},
+                new RangeFile.Hook(){public String representationIdentity(){return "bili:BV1:test";}});
+            check(Arrays.equals(data,Files.readAllBytes(signed.toPath())));
+            check(requests.stream().anyMatch(r->r.startsWith("signed:bytes=") && r.endsWith(etagRef)));
+            System.out.println("PASS stable representation identity resumes across signed URL change "+requests);
+
+            // A SocketTimeoutException in the outer download loop is transient (not user cancel) and must retry.
+            final int[] outerTimeout={0}, pauseCalls={0};
+            RangeFile.Open flakyOpen=()->{
+                if(outerTimeout[0]++==0)throw new SocketTimeoutException("connect timeout");
+                return (HttpURLConnection)new URL(address).openConnection();
+            };
+            File outerTimeoutFile=new File(root,"outer-timeout");
+            RangeFile.download(outerTimeoutFile,address,flakyOpen,(n,t)->{});
+            check(outerTimeout[0]>=2 && Arrays.equals(data,Files.readAllBytes(outerTimeoutFile.toPath())));
+            try {
+                RangeFile.download(new File(root,"must-stop-on-pause"),address,()->{
+                    pauseCalls[0]++;
+                    throw new InterruptedIOException("deliberate pause");
+                },(n,t)->{});
+                throw new AssertionError("deliberate pause must propagate");
+            } catch(InterruptedIOException expected) {
+                check(pauseCalls[0]==1 && !(expected instanceof SocketTimeoutException));
+            }
+            int[] calls={0};
+            File timeoutPartial=new File(root,"always-timeout");
+            Files.write(timeoutPartial.toPath(),new byte[]{1});
+            // A valid partial bypasses the separate range-capability probe.
+            RangeFile.save(timeoutPartial,new File(timeoutPartial+".checkpoint"),RangeFile.hash(address),
+                    RangeFile.hash(address),"\"fixture\"",2,1,RangeFile.prefix(timeoutPartial,1,null));
+            try {
+                RangeFile.download(timeoutPartial,address,()->{
+                    if(++calls[0]>4)throw new AssertionError("unbounded retries");
+                    throw new SocketTimeoutException();
+                },(n,t)->{},new RangeFile.Hook(){public boolean beforeRetry(){return true;}});
+                throw new AssertionError("persistent timeout accepted");
+            } catch(SocketTimeoutException expected){check(calls[0]==4);}
+            // Probe SocketTimeoutException degrades to single-connection transfer and completes byte-identically.
+            final int[] probeCalls={0};
+            RangeFile.Open probeTimeoutOpen=()->{
+                probeCalls[0]++;
+                if(probeCalls[0]==1)return new HttpURLConnection(new URL(address)) {
+                    public void connect(){}
+                    public void disconnect(){}
+                    public boolean usingProxy(){return false;}
+                    public int getResponseCode()throws IOException{throw new SocketTimeoutException("probe timeout");}
+                };
+                return (HttpURLConnection)new URL(address).openConnection();
+            };
+            File probeTimeoutFile=new File(root,"probe-timeout");
+            RangeFile.download(probeTimeoutFile,address,probeTimeoutOpen,(n,t)->{});
+            check(probeCalls[0]>=2 && Arrays.equals(data,Files.readAllBytes(probeTimeoutFile.toPath())));
+            System.out.println("PASS SocketTimeout retries and probe timeout single-stream fallback");
+            // strongTag unified: quoted visible tags pass; inner quotes, spaces, control chars fail.
+            check(RangeFile.strongTag("\"abc-123\""));
+            check(!RangeFile.strongTag("\"a b\""));
+            check(!RangeFile.strongTag("\"a\"b\""));
+            check(!RangeFile.strongTag("unquoted"));
+            // Per-connection untrack must never remove other concurrently tracked sockets.
+            final Set<HttpURLConnection> tracked = java.util.concurrent.ConcurrentHashMap.newKeySet();
+            RangeFile.Hook trackHook = new RangeFile.Hook() {
+                public void track(HttpURLConnection c) { if (c != null) tracked.add(c); }
+                public void untrack(HttpURLConnection c) { if (c != null) tracked.remove(c); }
+            };
+            HttpURLConnection c1 = (HttpURLConnection) new URL(address).openConnection();
+            HttpURLConnection c2 = (HttpURLConnection) new URL(address).openConnection();
+            trackHook.track(c1); trackHook.track(c2);
+            trackHook.untrack(c1);
+            check(tracked.equals(Set.of(c2)));
+
+
             System.out.println("PASS transient 503 retry vs non-retry 403/404/LowSpace");
         } finally {
             server.stop(0);

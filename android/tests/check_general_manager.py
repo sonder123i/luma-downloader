@@ -1,0 +1,185 @@
+"""Offline integration: real scheduler, transfer and journal with small Android service fakes."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "android/src/app/link/mobile"
+TEST = ROOT / "android/tests"
+
+# No Android SDK is required by this JVM suite. Files live only in the isolated javac dir.
+STUBS = {
+    "app.link.mobile.ResumeLink": """
+        static final java.util.Map<String,String> values = new java.util.HashMap<>();
+        static String seal(String id, String u) { values.put(id,u); return "opaque"; }
+        static String open(String id, String v) { return values.get(id); }
+    """,
+    "android.os.SystemClock": "public static long now=500; public static long elapsedRealtime() { return now; }",
+    "android.os.PowerManager": """
+        public static final int PARTIAL_WAKE_LOCK = 1;
+        public static WakeLock last;
+        public WakeLock newWakeLock(int level, String tag) {
+            if (level != PARTIAL_WAKE_LOCK) throw new AssertionError("screen lock");
+            return last = new WakeLock();
+        }
+        public static class WakeLock {
+            public boolean held, counted = true;
+            public int acquisitions, releases;
+            public long timeout;
+            public void setReferenceCounted(boolean enabled) { counted = enabled; }
+            public boolean isHeld() { return held; }
+            public void acquire(long millis) {
+                held = true;
+                timeout = millis;
+                acquisitions++;
+            }
+            public void release() {
+                if (!held) throw new AssertionError("unbalanced release");
+                held = false;
+                releases++;
+            }
+        }
+    """,
+    "app.link.mobile.NetGuard": """
+        static final NetGuard INSTANCE = new NetGuard();
+        private final java.util.Set<String> exempt = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        private volatile String currentMode = NetPolicy.CONTINUE;
+        private volatile boolean sessionAllowed;
+        public static NetGuard get() { return INSTANCE; }
+        public void attach(android.content.Context c) {}
+        public boolean isOnline() { return android.net.NetworkCapabilities.online; }
+        public boolean blocksOnline(boolean wifiOnly, String id) { return isOnline() && blocks(wifiOnly, id); }
+        public boolean blocks(boolean wifiOnly) { return blocks(wifiOnly, null); }
+        public boolean blocks(boolean wifiOnly, String id) {
+            boolean metered = android.net.NetworkCapabilities.metered;
+            if (wifiOnly) return android.net.NetworkCapabilities.online && metered;
+            if (exempt.contains(id)) return false;
+            return NetPolicy.blocks(metered, currentMode, sessionAllowed, false);
+        }
+        public void exemptIfBlocked(boolean taskWifiOnly, String id) {
+            if (!taskWifiOnly && !NetPolicy.WIFI.equals(currentMode) && NetPolicy.blocks(android.net.NetworkCapabilities.metered, currentMode, sessionAllowed, false)) exempt.add(id);
+        }
+        public void setModeForTest(String m) { currentMode = m; }
+        public void setSessionAllowedForTest(boolean v) { sessionAllowed = v; }
+        public void resetForTest() { exempt.clear(); currentMode = NetPolicy.CONTINUE; sessionAllowed = false; }
+        public boolean isMetered() { return android.net.NetworkCapabilities.metered; }
+        public String mode() { return currentMode; }
+    """,
+    "app.link.mobile.GeneralTransferService": """
+        static boolean deny;
+        static GeneralDownloadManager.Session current;
+        static void request(android.content.Context context, long token) {
+            if (deny) throw new IllegalStateException();
+            current = GeneralDownloadManager.lookup(token);
+            current.tick(500);
+        }
+    """,
+    "android.os.StatFs": "public StatFs(String path) {} public long getAvailableBlocksLong() { return Long.MAX_VALUE / 4096; } public long getBlockSizeLong() { return 4096; }",
+    "android.os.Environment": 'public static final String DIRECTORY_DOWNLOADS = "Download"; public static java.io.File getExternalStoragePublicDirectory(String type) { return new java.io.File("pub-check"); }',
+    "android.net.Uri": """
+        private java.net.URI u;
+        public static Uri parse(String s) { Uri v = new Uri(); v.u = java.net.URI.create(s); return v; }
+        public String getHost() { return u.getHost(); }
+        public String getScheme() { return u.getScheme(); }
+        public String getUserInfo() { return u.getUserInfo(); }
+        public String getLastPathSegment() { return "sample.mp4"; }
+    """,
+    "android.net.Network": """
+        public static final java.util.concurrent.atomic.AtomicInteger bound = new java.util.concurrent.atomic.AtomicInteger();
+        public java.net.URLConnection openConnection(java.net.URL url) throws java.io.IOException {
+            bound.incrementAndGet();
+            return url.openConnection();
+        }
+    """,
+    "android.os.Build": "public static class VERSION { public static final int SDK_INT = 31; }",
+    "android.net.NetworkCapabilities": """
+        public static final int TRANSPORT_WIFI = 1, TRANSPORT_CELLULAR = 0, NET_CAPABILITY_INTERNET = 12,
+            NET_CAPABILITY_NOT_METERED = 11, NET_CAPABILITY_TEMPORARILY_NOT_METERED = 25,
+            TRANSPORT_VPN = 4, TRANSPORT_ETHERNET = 3;
+        public static volatile boolean online = true, metered = false;
+        public boolean hasTransport(int type) {
+            if (type == TRANSPORT_WIFI) return !metered;
+            if (type == TRANSPORT_CELLULAR) return metered;
+            return false;
+        }
+        public boolean hasCapability(int type) {
+            if (type == NET_CAPABILITY_NOT_METERED) return !metered;
+            return online;
+        }
+    """,
+    "android.net.ConnectivityManager": """
+        public Network getActiveNetwork() { return new Network(); }
+        public NetworkCapabilities getNetworkCapabilities(Network n) { return new NetworkCapabilities(); }
+        public boolean isActiveNetworkMetered() { return android.net.NetworkCapabilities.metered; }
+    """,
+    "android.content.Context": """
+        public static final int MODE_PRIVATE = 0;
+        public static final String CONNECTIVITY_SERVICE = "connectivity";
+        public final SharedPreferences prefs = new SharedPreferences();
+        private final java.io.File dir;
+        public Context(java.io.File dir) { this.dir = dir; }
+        public java.io.File getFilesDir() { return dir; }
+        public Context getApplicationContext() { return this; }
+        public android.content.ContentResolver getContentResolver() { return cr; }
+        public final android.content.ContentResolver cr = new android.content.ContentResolver();
+        public int delete(android.net.Uri uri, String where, String[] args) { return 0; }
+        public SharedPreferences getSharedPreferences(String name, int mode) { return prefs; }
+        public Object getSystemService(String key) { return new android.net.ConnectivityManager(); }
+        public <T> T getSystemService(Class<T> cls) {
+            if (cls == android.os.PowerManager.class) return cls.cast(new android.os.PowerManager());
+            return cls.cast(getSystemService(""));
+        }
+    """,
+    "android.content.ContentResolver": """
+        public android.database.Cursor query(android.net.Uri uri, String[] p, String w, String[] a, String s) { return new android.database.Cursor(); }
+        public int delete(android.net.Uri uri, String w, String[] a) { return 0; }
+    """,
+    "android.database.Cursor": """
+        // implements marker handled via inner check below
+        public boolean moveToFirst() { return true; }
+        public boolean isNull(int i) { return false; }
+        public int getColumnCount() { return 1; }
+        public int getInt(int i) { return 0; }
+        public void close() {}
+    """,
+    "android.content.SharedPreferences": """
+        final java.util.Properties props = new java.util.Properties();
+        public SharedPreferences edit() { return this; }
+        public void apply() {}
+        public SharedPreferences remove(String k) { props.remove(k); return this; }
+        public String getString(String k, String d) { return props.getProperty(k, d); }
+        public int getInt(String k, int d) { return Integer.parseInt(getString(k, ""+d)); }
+        public boolean getBoolean(String k, boolean d) { return Boolean.parseBoolean(getString(k, ""+d)); }
+        public long getLong(String k, long d) { return Long.parseLong(getString(k, ""+d)); }
+        public SharedPreferences putString(String k, String v) { props.setProperty(k,v); return this; }
+        public SharedPreferences putBoolean(String k, boolean v) { return putString(k,""+v); }
+        public SharedPreferences putLong(String k, long v) { return putString(k,""+v); }
+        public SharedPreferences putInt(String k, int v) { return putString(k,""+v); }
+    """,
+}
+
+
+def main():
+    (ROOT / ".tmp").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / ".tmp", prefix="manager-") as work:
+        sources = [SRC / (name + ".java") for name in (
+            "GeneralDownloadManager", "TransferWakeLock", "NetPolicy", "NetHold", "GeneralFileTransfer", "GeneralFilePlan", "RangeFile", "DiskSpace",
+            "SegmentedRangeDownloader", "Publication", "TaskSnapshot", "TransferQueue", "TaskIndex",
+        )]
+        for qualified, body in STUBS.items():
+            package, name = qualified.rsplit(".", 1)
+            file = Path(work, name + ".java")
+            if qualified == "android.database.Cursor":
+                file.write_text(f"package {package}; public class {name} implements java.io.Closeable {{ {body} }}", encoding="utf-8")
+            else:
+                file.write_text(f"package {package}; public class {name} {{ {body} }}", encoding="utf-8")
+            sources.append(file)
+        subprocess.run(["javac", "-encoding", "UTF-8", "-d", work, *sources,
+                        TEST / "PublicationChecks.java", TEST / "GeneralManagerChecks.java"],
+                       check=True, timeout=60)
+        subprocess.run(["java", "-Xmx256m", "-cp", work, "app.link.mobile.GeneralManagerChecks", work],
+                       check=True, timeout=40)
+
+
+if __name__ == "__main__":
+    main()

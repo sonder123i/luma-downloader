@@ -1,5 +1,8 @@
 package app.link.mobile
 
+import androidx.core.net.toUri
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -71,6 +74,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,6 +103,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.link.mobile.ui.components.LumaToastController
 import app.link.mobile.ui.components.LumaToastHost
 import app.link.mobile.ui.components.LumaToastTone
+import app.link.mobile.ui.components.AndroidUpdateDialog
 import app.link.mobile.ui.components.lumaPressScale
 import app.link.mobile.ui.components.rememberLumaToastController
 import app.link.mobile.ui.theme.LinkExpressiveTheme
@@ -109,15 +114,48 @@ import app.link.mobile.ui.theme.LumaTheme
 class MainActivity : ComponentActivity() {
     private val viewModel: LinkViewModel by viewModels()
 
+    override fun onResume() {
+        super.onResume()
+        AndroidUpdateManager.onActivityResume(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        AndroidUpdateManager.ensureRestored(this)
         if (savedInstanceState == null) {
             handleIncomingIntent(intent)
         }
+        val preview = packageName == "app.link.mobile.prism"
+        if (!preview) {
+            enableEdgeToEdge()
+            setContent {
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_RESUME -> {
+                                viewModel.startTicker()
+                                viewModel.refreshTasks()
+                            }
+                            Lifecycle.Event.ON_PAUSE -> viewModel.stopTicker()
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+                GlasmioPreviewApp(viewModel = viewModel)
+            }
+            return
+        }
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.BLACK),
+            navigationBarStyle = androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.BLACK),
+        )
 
         setContent {
-            LinkExpressiveTheme {
+            LinkExpressiveTheme(darkTheme = !preview && androidx.compose.foundation.isSystemInDarkTheme()) {
                 val toastController = rememberLumaToastController()
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val lifecycleOwner = LocalLifecycleOwner.current
@@ -150,6 +188,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     viewModel.events.collect { ev ->
                         when (ev) {
+                            is UiEvent.NavigateTo -> Unit
                             is UiEvent.Toast -> toastController.show(ev.message, tone = lumaToastTone(ev.message))
                             UiEvent.PickDocument -> try {
                                 openDocsLauncher.launch(arrayOf("*/*"))
@@ -176,7 +215,7 @@ class MainActivity : ComponentActivity() {
                             }
                             is UiEvent.OpenExternalUrl -> {
                                 try {
-                                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(ev.url)))
+                                    startActivity(Intent(Intent.ACTION_VIEW, ev.url.toUri()))
                                 } catch (_: ActivityNotFoundException) {
                                     toastController.show("请安装浏览器或对应网盘应用。", LumaToastTone.Info)
                                 }
@@ -209,8 +248,16 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.action == "app.link.FILES") {
+            viewModel.navigate(MainTab.FILES)
+            return
+        }
         if (intent.action == "app.link.TASKS") {
             viewModel.navigate(MainTab.TASKS)
+            return
+        }
+        if (intent.action == AndroidUpdateService.ACTION_OPEN_UPDATE) {
+            AndroidUpdateManager.requestOpenDialog()
             return
         }
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
@@ -230,29 +277,43 @@ private fun LinkAppShell(
     onPickDocuments: () -> Unit,
 ) {
     var showAbout by remember { mutableStateOf(false) }
+    var updateReminder by remember { mutableStateOf<AndroidUpdateManifest?>(null) }
+    val openUpdateRequest by AndroidUpdateManager.openRequests.collectAsStateWithLifecycle()
+    var handledOpenRequest by remember { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val comicController = remember {
-        ComicController(context, context.getSharedPreferences("linkComicPrefs", Context.MODE_PRIVATE))
-    }
-    DisposableEffect(Unit) {
-        onDispose { comicController.dispose() }
-    }
+    val comicController = androidx.lifecycle.viewmodel.compose.viewModel<ComicSession>().controller
     val comicUiState by comicController.state.collectAsStateWithLifecycle()
-    val generalController = remember {
-        GeneralDownloadController(context)
-    }
-    DisposableEffect(generalController) {
-        onDispose { generalController.dispose() }
-    }
+    val generalController: GeneralDownloadController = androidx.lifecycle.viewmodel.compose.viewModel()
     val p = LumaTheme.palette
     val imeVisible = WindowInsets.isImeVisible
+
+    suspend fun bestUpdateCandidate(): AndroidUpdateManifest? {
+        val currentCode = AndroidUpdater.currentVersionCode(context)
+        val restored = AndroidUpdateManager.restorableManifest(context)
+        val checked = runCatching { AndroidUpdater.check(context) }.getOrNull()
+        return listOfNotNull(restored, checked)
+            .filter { it.versionCode > currentCode }
+            .maxByOrNull { it.versionCode }
+    }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1_000)
+        updateReminder = bestUpdateCandidate()
+    }
+
+    LaunchedEffect(openUpdateRequest) {
+        if (openUpdateRequest > handledOpenRequest) {
+            handledOpenRequest = openUpdateRequest
+            updateReminder = bestUpdateCandidate()
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 840.dp
 
         BackHandler(enabled = showAbout) { showAbout = false }
         BackHandler(
-            enabled = !isExpanded && (
+            enabled = (
                 uiState.tab == MainTab.TASKS ||
                     uiState.tab == MainTab.COMICS ||
                     uiState.tab == MainTab.FILES ||
@@ -263,21 +324,20 @@ private fun LinkAppShell(
             viewModel.navigate(MainTab.CREATE)
         }
 
+        val illustrated = uiState.tab == MainTab.CREATE && uiState.plannedItems.isEmpty() && !isExpanded && !imeVisible && maxHeight > 540.dp
+        if (illustrated) MorningBackdrop()
+        val backdrop = if (illustrated) Color.Transparent else p.bg
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .imePadding(),
-            containerColor = p.bg,
+            containerColor = backdrop,
             topBar = {
                 TopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_luma_mark),
-                                contentDescription = null,
-                                tint = Color.Unspecified,
-                                modifier = Modifier.size(26.dp),
-                            )
+                            Icon(painterResource(R.drawable.ic_luma_mark), null,
+                                modifier = Modifier.size(25.dp), tint = p.textPrimary)
                             Spacer(Modifier.width(LumaSpace.Sm))
                             Text(
                                 text = "Luma",
@@ -297,6 +357,9 @@ private fun LinkAppShell(
                     },
                     actions = {
                         if (isExpanded) {
+                            TextButton(onClick = { viewModel.navigate(MainTab.CREATE) }) {
+                                Text("下载与任务", color = if (uiState.tab == MainTab.CREATE || uiState.tab == MainTab.TASKS) p.textPrimary else p.textSecondary)
+                            }
                             TextButton(onClick = { viewModel.navigate(MainTab.SMART_LIBRARY) }) {
                                 Text(
                                     "资源库",
@@ -315,13 +378,8 @@ private fun LinkAppShell(
                                     color = if (uiState.tab == MainTab.FILES) p.textPrimary else p.textSecondary,
                                 )
                             }
-                            if (comicUiState.enabled) {
-                                TextButton(onClick = { viewModel.navigate(MainTab.COMICS) }) {
-                                    Text(
-                                        "漫画",
-                                        color = if (uiState.tab == MainTab.COMICS) p.textPrimary else p.textSecondary,
-                                    )
-                                }
+                            TextButton(onClick = { viewModel.navigate(MainTab.COMICS) }) {
+                                Text("漫画", color = if (uiState.tab == MainTab.COMICS) p.textPrimary else p.textSecondary)
                             }
                         } else {
                             // Clean icon-only actions on phones (48dp touch targets, zero title clash)
@@ -361,7 +419,7 @@ private fun LinkAppShell(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = p.bg,
+                        containerColor = backdrop,
                         scrolledContainerColor = p.chromeSurface,
                     ),
                 )
@@ -376,7 +434,7 @@ private fun LinkAppShell(
                 }
             },
         ) { innerPadding ->
-            if (isExpanded && uiState.tab == MainTab.COMICS && comicUiState.enabled) {
+            if (isExpanded && uiState.tab == MainTab.COMICS) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -425,7 +483,12 @@ private fun LinkAppShell(
             } else if (isExpanded && uiState.tab == MainTab.LAN_SYNC) {
                 val lanSyncVm: LanSyncViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
                 Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                    LanSyncScreen(vm = lanSyncVm, onBack = { viewModel.navigate(MainTab.CREATE) }, onAddLocalDownload = { url -> viewModel.handoffExternalUrlToPlanner(url) })
+                    LanSyncScreen(vm = lanSyncVm, onBack = { viewModel.navigate(MainTab.CREATE) }, onAddLocalDownload = { url ->
+                                generalController.submitDirectLink(url) { ok ->
+                                    if (ok) viewModel.navigate(MainTab.FILES)
+                                    else viewModel.handoffExternalUrlToPlanner(url)
+                                }
+                            })
                 }
             } else if (isExpanded) {
                 Row(
@@ -461,11 +524,51 @@ private fun LinkAppShell(
                             onLoadBiliStream = viewModel::loadBiliStream,
                             onCancelBiliStream = viewModel::cancelBiliStream,
                             onEnqueueBili = viewModel::enqueueBili,
+                                onBiliAttachment = viewModel::enqueueBiliAttachment,
+                                onEnqueueBiliAudio = viewModel::enqueueBiliAudio,
+                            onBiliWifi = viewModel::setBiliWifiOnly,
+                            onBiliPart = viewModel::selectBiliPart,
+                            onEnqueueWeb = viewModel::enqueueWeb,
+                            onInspectCnMedia = viewModel::inspectCnMedia,
+                            onCancelCnMedia = viewModel::cancelCnMedia,
+                            onToggleCnItem = viewModel::toggleCnItem,
+                            onCnMissing = viewModel::selectCnMissing,
+                            onCnGroup = viewModel::selectCnGroup,
+                            onSelectAllCnItems = viewModel::selectAllCnItems,
+                            onClearAllCnItems = viewModel::clearAllCnItems,
+                            onPreviewCnItem = viewModel::previewCnItem,
+                            onToggleCnWifiOnly = viewModel::toggleCnWifiOnly,
+                            onEnqueueCnMedia = viewModel::enqueueCnMedia,
                             onCopyCode = viewModel::copyExtractionCode,
                             onOpenShareUrl = viewModel::openExternalShare,
                             onOpenPanSheet = viewModel::openPanSheet,
                             onPickDocuments = onPickDocuments,
                             onCancelDocuments = viewModel::cancelDocuments,
+                            onInspectBiliList = viewModel::inspectBiliList,
+                            onCancelBiliList = viewModel::cancelBiliList,
+                            onToggleBiliListItem = viewModel::toggleBiliListItem,
+                            onSelectBiliListVisible = viewModel::setBiliListVisible,
+                            onExpandArchive = viewModel::expandArchive,
+                            onSetBiliListOutput = viewModel::setBiliListOutput,
+                            onSetBiliListQuality = viewModel::setBiliListQuality,
+                            onSetBiliListWifi = viewModel::setBiliListWifi,
+                            onEnqueueBiliList = viewModel::enqueueBiliList,
+                            onInspectBiliOpus = viewModel::inspectBiliOpus,
+                            onCancelBiliOpus = viewModel::cancelBiliOpus,
+                            onToggleBiliOpusItem = viewModel::toggleBiliOpusItem,
+                            onSelectBiliOpusAll = viewModel::setBiliOpusAll,
+                            onBiliOpusIncludeLive = viewModel::setBiliOpusIncludeLive,
+                            onBiliOpusWifi = viewModel::setBiliOpusWifi,
+                            onEnqueueBiliOpus = viewModel::enqueueBiliOpus,
+                            onToggleCnSeriesEpisode = viewModel::toggleCnSeriesEpisode,
+                            onCancelCnSeries = viewModel::cancelCnSeries,
+                            onSelectAllCnSeries = viewModel::selectAllCnSeries,
+                            onResolveCnSeries = viewModel::resolveCnSeriesSelection,
+                            onMissingCnSeries = viewModel::selectMissingCnSeries,
+                            onClearCnSeriesResolved = viewModel::clearCnSeriesResolved,
+                            onToggleCnSeriesResolvedItem = viewModel::toggleCnSeriesResolvedItem,
+                            onCnSeriesWifi = viewModel::toggleCnSeriesWifi,
+                            onEnqueueCnSeries = viewModel::enqueueCnSeries,
                         )
                     }
                     VerticalDivider(
@@ -485,6 +588,8 @@ private fun LinkAppShell(
                             onLoadMore = viewModel::loadMoreTasks,
                             onPauseAll = viewModel::pauseAllTasks,
                             onResumeAll = viewModel::resumeAllTasks,
+                            onRetryAttachments = viewModel::retryFailedAttachments,
+                            onRetryFailed = viewModel::retryFailedTasks,
                             onRemoveIdle = viewModel::requestRemoveIdle,
                             onRestoreAllSealed = viewModel::restoreAllSealed,
                             onPauseTask = viewModel::pauseTask,
@@ -492,6 +597,7 @@ private fun LinkAppShell(
                             onRestoreSealedTask = viewModel::restoreSealedTask,
                             onReconnectPan = viewModel::openPanSheet,
                             onDiscardTask = viewModel::requestDiscard,
+                            onResetCheckTask = viewModel::requestResetCheck,
                             onOpenTask = viewModel::openCompletedTask,
                             onForgetTask = viewModel::requestForget,
                             onOpenLegacyTask = viewModel::openLegacyTask,
@@ -536,11 +642,51 @@ private fun LinkAppShell(
                                 onLoadBiliStream = viewModel::loadBiliStream,
                                 onCancelBiliStream = viewModel::cancelBiliStream,
                                 onEnqueueBili = viewModel::enqueueBili,
+                                onBiliAttachment = viewModel::enqueueBiliAttachment,
+                                onEnqueueBiliAudio = viewModel::enqueueBiliAudio,
+                            onBiliWifi = viewModel::setBiliWifiOnly,
+                            onBiliPart = viewModel::selectBiliPart,
+                                onEnqueueWeb = viewModel::enqueueWeb,
+                                onInspectCnMedia = viewModel::inspectCnMedia,
+                                onCancelCnMedia = viewModel::cancelCnMedia,
+                                onToggleCnItem = viewModel::toggleCnItem,
+                                onCnMissing = viewModel::selectCnMissing,
+                                onCnGroup = viewModel::selectCnGroup,
+                                onSelectAllCnItems = viewModel::selectAllCnItems,
+                                onClearAllCnItems = viewModel::clearAllCnItems,
+                                onPreviewCnItem = viewModel::previewCnItem,
+                                onToggleCnWifiOnly = viewModel::toggleCnWifiOnly,
+                                onEnqueueCnMedia = viewModel::enqueueCnMedia,
                                 onCopyCode = viewModel::copyExtractionCode,
                                 onOpenShareUrl = viewModel::openExternalShare,
                                 onOpenPanSheet = viewModel::openPanSheet,
                                 onPickDocuments = onPickDocuments,
                                 onCancelDocuments = viewModel::cancelDocuments,
+                            onInspectBiliList = viewModel::inspectBiliList,
+                            onCancelBiliList = viewModel::cancelBiliList,
+                            onToggleBiliListItem = viewModel::toggleBiliListItem,
+                            onSelectBiliListVisible = viewModel::setBiliListVisible,
+                            onExpandArchive = viewModel::expandArchive,
+                            onSetBiliListOutput = viewModel::setBiliListOutput,
+                            onSetBiliListQuality = viewModel::setBiliListQuality,
+                            onSetBiliListWifi = viewModel::setBiliListWifi,
+                            onEnqueueBiliList = viewModel::enqueueBiliList,
+                            onInspectBiliOpus = viewModel::inspectBiliOpus,
+                            onCancelBiliOpus = viewModel::cancelBiliOpus,
+                            onToggleBiliOpusItem = viewModel::toggleBiliOpusItem,
+                            onSelectBiliOpusAll = viewModel::setBiliOpusAll,
+                            onBiliOpusIncludeLive = viewModel::setBiliOpusIncludeLive,
+                            onBiliOpusWifi = viewModel::setBiliOpusWifi,
+                            onEnqueueBiliOpus = viewModel::enqueueBiliOpus,
+                            onToggleCnSeriesEpisode = viewModel::toggleCnSeriesEpisode,
+                            onCancelCnSeries = viewModel::cancelCnSeries,
+                            onSelectAllCnSeries = viewModel::selectAllCnSeries,
+                            onResolveCnSeries = viewModel::resolveCnSeriesSelection,
+                            onMissingCnSeries = viewModel::selectMissingCnSeries,
+                            onClearCnSeriesResolved = viewModel::clearCnSeriesResolved,
+                            onToggleCnSeriesResolvedItem = viewModel::toggleCnSeriesResolvedItem,
+                            onCnSeriesWifi = viewModel::toggleCnSeriesWifi,
+                            onEnqueueCnSeries = viewModel::enqueueCnSeries,
                             )
                         }
 
@@ -559,7 +705,12 @@ private fun LinkAppShell(
 
                         MainTab.LAN_SYNC -> {
                             val lanSyncVm: LanSyncViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-                            LanSyncScreen(vm = lanSyncVm, onBack = { viewModel.navigate(MainTab.CREATE) }, onAddLocalDownload = { url -> viewModel.handoffExternalUrlToPlanner(url) })
+                            LanSyncScreen(vm = lanSyncVm, onBack = { viewModel.navigate(MainTab.CREATE) }, onAddLocalDownload = { url ->
+                                generalController.submitDirectLink(url) { ok ->
+                                    if (ok) viewModel.navigate(MainTab.FILES)
+                                    else viewModel.handoffExternalUrlToPlanner(url)
+                                }
+                            })
                         }
 
                         MainTab.TASKS -> {
@@ -570,6 +721,8 @@ private fun LinkAppShell(
                                 onLoadMore = viewModel::loadMoreTasks,
                                 onPauseAll = viewModel::pauseAllTasks,
                                 onResumeAll = viewModel::resumeAllTasks,
+                                onRetryAttachments = viewModel::retryFailedAttachments,
+                                onRetryFailed = viewModel::retryFailedTasks,
                                 onRemoveIdle = viewModel::requestRemoveIdle,
                                 onRestoreAllSealed = viewModel::restoreAllSealed,
                                 onPauseTask = viewModel::pauseTask,
@@ -577,6 +730,7 @@ private fun LinkAppShell(
                                 onRestoreSealedTask = viewModel::restoreSealedTask,
                                 onReconnectPan = viewModel::openPanSheet,
                                 onDiscardTask = viewModel::requestDiscard,
+                                onResetCheckTask = viewModel::requestResetCheck,
                                 onOpenTask = viewModel::openCompletedTask,
                                 onForgetTask = viewModel::requestForget,
                                 onOpenLegacyTask = viewModel::openLegacyTask,
@@ -606,6 +760,7 @@ private fun LinkAppShell(
             batchModal = uiState.batchModal,
             docModal = uiState.docModal,
             discardTarget = uiState.discardTarget,
+            resetCheckTarget = uiState.resetCheckTarget,
             forgetTarget = uiState.forgetTarget,
             showRemoveIdleConfirm = uiState.showRemoveIdleConfirm,
             biliPickerModal = uiState.biliPickerModal,
@@ -614,6 +769,7 @@ private fun LinkAppShell(
             onDismissDocModal = viewModel::cancelDocuments,
             onConfirmDocModal = viewModel::confirmDocuments,
             onConfirmDiscard = viewModel::confirmDiscard,
+            onConfirmResetCheck = viewModel::confirmResetCheck,
             onConfirmForget = viewModel::confirmForget,
             onConfirmRemoveIdle = viewModel::confirmRemoveIdle,
             onDismissBiliPicker = viewModel::dismissBiliPicker,
@@ -633,6 +789,14 @@ private fun LinkAppShell(
 
         if (showAbout) {
             AboutSheet(onDismiss = { showAbout = false })
+        }
+
+        updateReminder?.let { manifest ->
+            AndroidUpdateDialog(
+                manifest = manifest,
+                currentVersion = AndroidUpdater.currentVersionName(context),
+                onDismiss = { updateReminder = null },
+            )
         }
 
         LumaToastHost(
@@ -744,7 +908,7 @@ private fun LumaDockItem(
         label = "dockPill",
     )
     val tint by animateColorAsState(
-        targetValue = if (selected) p.textPrimary else p.textMuted,
+        targetValue = if (selected) p.accent else p.textMuted,
         animationSpec = tween(LumaMotion.StateMs, easing = LumaMotion.EaseOut),
         label = "dockTint",
     )

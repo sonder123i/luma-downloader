@@ -40,13 +40,22 @@ final class MediaPublication implements Publication.Store {
         return uri;
     }
 
+    private static final String MARKER_WHERE=MediaColumns.DISPLAY_NAME+" LIKE ? AND "+
+        MediaColumns.RELATIVE_PATH+"=? AND "+MediaColumns.IS_PENDING+"=1 AND ("+
+        MediaColumns.OWNER_PACKAGE_NAME+"=? OR "+MediaColumns.OWNER_PACKAGE_NAME+" IS NULL)";
+
+    private String[] markerArgs(Publication p){return new String[]{"link-"+p.token+"%",DIR,owner};}
+
     @Override public boolean markerExists(Publication p)throws IOException {
         try(Cursor c=resolver.query(MediaStore.setIncludePending(DOWNLOADS),
-                new String[]{MediaColumns._ID},MediaColumns.DISPLAY_NAME+" LIKE ?",
-                new String[]{"link-"+p.token+"%"},null)) {
+                new String[]{MediaColumns._ID},MARKER_WHERE,markerArgs(p),null)) {
             require(c!=null);
             return c.moveToFirst();
         }
+    }
+
+    @Override public void discardMarkers(Publication p)throws IOException {
+        resolver.delete(DOWNLOADS,MARKER_WHERE,markerArgs(p));
     }
 
     private static void setMime(ContentValues values,Publication p) {
@@ -74,12 +83,39 @@ final class MediaPublication implements Publication.Store {
         return resolver.openInputStream(target(uri));
     }
 
+    void validateMux(Publication p,File video,File audio,long[] expected)throws IOException {
+        require(p.size==expected[2] && p.size>=64);
+        try(ParcelFileDescriptor file=resolver.openFileDescriptor(target(p.uri),"r")) {
+            require(file!=null && file.getStatSize()==p.size);
+            byte[] head=new byte[64];
+            try {
+                require(android.system.Os.pread(file.getFileDescriptor(),head,0,head.length,0)==head.length);
+                require(".mp4".equals(CnMediaGuard.verifyHeader(head,head.length,p.size,"video/")));
+            } catch(android.system.ErrnoException | CnMediaModels.CnMediaError invalid) {
+                throw new IOException("Invalid pending MP4",invalid);
+            }
+            TrackMerger.validate(video,audio,file.getFileDescriptor(),expected);
+        }
+    }
+
+    private boolean matchesRow(String rowOwner,int pendingFlag,String display,Publication p) {
+        return Publication.matchesRow(rowOwner,owner,DIR,DIR,display,pendingFlag,p);
+    }
     private static boolean isFinalName(Publication p,String display) {
         for(int i=0;i<32;i++)if(p.candidate(i).equals(display))return true;
         return false;
     }
 
     @Override public Publication.Row inspect(Publication p)throws IOException {
+        Publication.Row row=identity(p);
+        if(row!=null && p.size>=0) {
+            try(ParcelFileDescriptor fd=resolver.openFileDescriptor(target(p.uri),"r")) {
+                require(fd!=null && fd.getStatSize()==p.size);
+            }
+        }
+        return row;
+    }
+    @Override public Publication.Row identity(Publication p)throws IOException {
         String[] keys={MediaColumns.OWNER_PACKAGE_NAME,MediaColumns.RELATIVE_PATH,
             MediaColumns.DISPLAY_NAME,MediaColumns.IS_PENDING};
         try(Cursor c=resolver.query(MediaStore.setIncludePending(target(p.uri)),keys,null,null,null)) {
@@ -88,16 +124,10 @@ final class MediaPublication implements Publication.Store {
             require(DIR.equals(c.getString(1)) && !c.isNull(2)
                 && !c.isNull(3) && c.getCount()==1);
             String display=c.getString(2);
-            boolean pending=c.getInt(3)==1;
+            int pendingFlag=c.isNull(3)?-1:c.getInt(3);
             String rowOwner=c.getString(0);
-            require(pending
-                ?owner.equals(rowOwner) && p.marker().equals(display)
-                :owner.equals(rowOwner) && isFinalName(p,display));
-            if(p.size>=0) {
-                try(ParcelFileDescriptor fd=resolver.openFileDescriptor(target(p.uri),"r")) {
-                    require(fd!=null && fd.getStatSize()==p.size);
-                }
-            }
+            require(matchesRow(rowOwner,pendingFlag,display,p));
+            boolean pending=pendingFlag==1;
             return new Publication.Row(pending,display);
         }
     }
@@ -113,7 +143,7 @@ final class MediaPublication implements Publication.Store {
         resolver.delete(target(p.uri),ONLY_PENDING,expected(p));
         try(Cursor c=resolver.query(MediaStore.setIncludePending(target(p.uri)),
                 new String[]{MediaColumns.IS_PENDING},null,null,null)) {
-            require(c==null || !c.moveToFirst() || c.getInt(0)!=1);
+            require(c!=null && !c.moveToFirst());
         }
     }
 
@@ -122,7 +152,8 @@ final class MediaPublication implements Publication.Store {
         File dir=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         if(new File(new File(dir,"Link"),candidate).exists())return true;
         try(Cursor c=resolver.query(MediaStore.setIncludePending(DOWNLOADS),
-                new String[]{MediaColumns._ID},MediaColumns.DISPLAY_NAME+"=?",new String[]{candidate},null)) {
+                new String[]{MediaColumns._ID},MediaColumns.DISPLAY_NAME+"=? AND "+MediaColumns.RELATIVE_PATH+"=?",
+                new String[]{candidate,DIR},null)) {
             require(c!=null);
             return c.getCount()>0;
         }
@@ -147,6 +178,8 @@ final class MediaPublication implements Publication.Store {
         throw new IOException("publish rename exhausted");
     }
 
+    @Override public String indexedUri(){return prefs.getString(id+".file",null);}
+    @Override public String indexedName(){return prefs.getString(id+".name",null);}
     @Override public boolean index(String uri,String displayName) {
         String previous=prefs.getString(id+".file",null);
         if(previous!=null && !uri.equals(previous))return false;
@@ -159,7 +192,7 @@ final class MediaPublication implements Publication.Store {
         return editor.commit();
     }
 
-    /** Best effort cleanup of an own pending row during user discard; never touches non-pending rows. */
+    /** Keep the journal for retry if pending cleanup cannot be verified. */
     boolean cancelForDiscard() {
         if(!Publication.journal(folder).exists())return true;
         Publication p;
@@ -169,14 +202,19 @@ final class MediaPublication implements Publication.Store {
             return false;
         }
         if(!p.folder.getName().equals(id))return false;
-        try {cancelPending(p);} catch(IOException | RuntimeException ignored) {}
-        return true;
+        return p.cancelForDiscard(this);
     }
 
     @Override public void clean()throws IOException {
+        Files.deleteIfExists(new File(folder,"primary.hls.log").toPath());
+        Files.deleteIfExists(new File(folder,"primary.hls.part").toPath());
         for(String part:new String[]{"primary","audio","joined.mp4"}) {
+            File base=new File(folder,part);
             Files.deleteIfExists(new File(folder,part+".checkpoint").toPath());
-            Files.deleteIfExists(new File(folder,part).toPath());
+            Files.deleteIfExists(new File(folder,part+".checkpoint.tmp").toPath());
+            Files.deleteIfExists(new File(folder,part+".gen-meta").toPath());
+            Files.deleteIfExists(base.toPath());
+            SegmentedRangeDownloader.clearSegmentMeta(base);
         }
     }
 

@@ -44,6 +44,19 @@ public final class ServiceExitChecks {
         // After the pause is cleared, the service must not have called it an abort.
         check(!ServiceExit.aborted(false,ServiceExit.idle(false,0)));
 
+        // Process-kill orphans are normalized, but user pauses, journals and completed files are not.
+        check(ServiceExit.orphanStatus("排队中",false,false,false,false,false));
+        check(ServiceExit.orphanStatus("正在合并音画",false,false,false,false,false));
+        check(!ServiceExit.orphanStatus("排队中",true,false,false,false,false));
+        check(!ServiceExit.orphanStatus("排队中",false,true,false,false,false));
+        check(!ServiceExit.orphanStatus("排队中",false,false,true,false,false));
+        check(!ServiceExit.orphanStatus("排队中",false,false,false,true,false));
+        check(!ServiceExit.orphanStatus("排队中",false,false,false,false,true));
+        check(!ServiceExit.orphanStatus("已暂停",false,false,false,false,false));
+        check(!ServiceExit.orphanStatus("下载或合并未完成，请检查网络、存储空间后重试。",false,false,false,false,false));
+        check(ServiceExit.orphanStatus("下载视频 · 1.2 MB / 10.0 MB",false,false,false,false,false));
+        check(!ServiceExit.orphanStatus("访问被拒绝（HTTP 403），链接可能已过期。",false,false,false,false,false));
+
         System.out.println("PASS "+count+" service exit checks");
     }
 }

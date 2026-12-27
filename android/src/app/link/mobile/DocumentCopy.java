@@ -63,6 +63,19 @@ final class DocumentCopy {
         return "media.bin";
     }
 
+    static String biliCoverUrl(String raw) {
+        if(raw==null)return "";
+        String url=raw.startsWith("http://")?"https://"+raw.substring(7):raw;
+        try {
+            java.net.URI u=java.net.URI.create(url);
+            String host=u.getHost();
+            if(!"https".equals(u.getScheme()) || host==null || !host.endsWith(".hdslb.com")
+                || u.getUserInfo()!=null || u.getPort()!=-1 || u.getFragment()!=null
+                || !u.getPath().toLowerCase(java.util.Locale.ROOT).matches(".+[.](jpe?g|png|webp)"))return "";
+            return url;
+        } catch(IllegalArgumentException bad){return "";}
+    }
+
     static String biliPartFileName(String title,String bv,int partNumber,int quality) {
         String suffix=bv+"-P"+partNumber+"-"+quality+".mp4";
         if(title==null || title.trim().isEmpty())return safeName(suffix,"video.mp4");

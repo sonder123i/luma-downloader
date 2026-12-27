@@ -8,7 +8,6 @@ import java.net.URI;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -35,6 +34,9 @@ final class ComicMangaDex implements ComicSource {
     /** Pluggable HTTP transport for offline tests. */
     interface Transport {
         Resp get(String url, boolean binary, String... allowedHostSuffixes) throws IOException;
+        default Resp get(CancelToken token, long generation, String url, boolean binary, String... hosts) throws IOException {
+            return get(url, binary, hosts);
+        }
     }
 
     static final class Resp {
@@ -106,21 +108,38 @@ final class ComicMangaDex implements ComicSource {
 
     private void pace() {
         synchronized (this) {
-            long now = System.currentTimeMillis();
+            // Monotonic clock: wall-clock rollback never causes hours-long sleep inside the lock.
+            long now = System.nanoTime() / 1000000L;
             long wait = minIntervalMs - (now - lastRequestAt);
             if (lastRequestAt > 0 && wait > 0) {
                 try { Thread.sleep(wait); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             }
-            lastRequestAt = System.currentTimeMillis();
+            lastRequestAt = System.nanoTime() / 1000000L;
+        }
+    }
+
+    // Policy pauses do not spend the retry budget. Retry only a request interrupted by that pause.
+    private Resp request(CancelToken cancel, String url, boolean binary, String... hosts)
+            throws IOException, ComicSourceException {
+        CancelToken token = cancel == null ? new CancelToken() : cancel;
+        for (;;) {
+            long generation = token.awaitRequest();
+            pace();
+            if (token.interrupted(generation)) continue;
+            try {
+                Resp response = transport.get(token, generation, url, binary, hosts);
+                if (!token.interrupted(generation)) return response;
+            } catch (IOException | RuntimeException failure) {
+                if (!token.interrupted(generation)) throw failure;
+            }
         }
     }
 
     private String getJson(String pathQuery, String stage, CancelToken cancel) throws ComicSourceException {
         if (cancel != null) cancel.check();
-        pace();
         Resp r;
         try {
-            r = transport.get(API_BASE + pathQuery, false, "api.mangadex.org");
+            r = request(cancel, API_BASE + pathQuery, false, "api.mangadex.org");
         } catch (IOException | RuntimeException e) {
             if (isTimeout(e)) {
                 throw new ComicSourceException("search".equals(stage) ? "search_timeout" : "network_failed",
@@ -372,12 +391,13 @@ final class ComicMangaDex implements ComicSource {
         ComicPlan.Work info = getInfo(wid, cancel);
         Map<String, List<ComicPlan.Chapter>> byGroup = new TreeMap<>();
         Map<String, String> rawChapterNumbers = new HashMap<>();
+        Map<String, BigDecimal> volumes = new HashMap<>();
         Set<String> seenIds = new HashSet<>();
         int offset = 0, limit = 500, total = -1;
         while (offset <= 9500) {
             if (cancel != null) cancel.check();
             String qs = "/manga/" + wid + "/feed?limit=" + limit + "&offset=" + offset
-                    + "&contentRating[]=safe&order[chapter]=asc";
+                    + "&contentRating[]=safe&order[chapter]=asc&includes[]=scanlation_group";
             Map<String, Object> payload = obj(parseJsonSafe(getJson(qs, "catalog", cancel)));
             ensureOk(payload);
             List<Object> items = arr(payload.get("data"));
@@ -402,6 +422,22 @@ final class ComicMangaDex implements ComicSource {
                 ComicPlan.Chapter ch = new ComicPlan.Chapter(cid, "lang:" + lang, title, 0, new ArrayList<>(), issues, pages > 0 ? pages : null);
                 byGroup.computeIfAbsent(ch.groupId, k -> new ArrayList<>()).add(ch);
                 if (chNum != null) rawChapterNumbers.put(cid, chNum.trim());
+                String volume = str(attrs.get("volume"));
+                BigDecimal volumeNumber = parseDec(volume == null ? null : volume.trim());
+                if (volumeNumber != null) volumes.put(cid, volumeNumber);
+                info.editionKeys.put(ch.key(), editionKey(ch.groupId, volume, chNum, cid));
+                List<String> credits = new ArrayList<>();
+                for (Object rel : arr(item.get("relationships"))) {
+                    Map<String,Object> entry = obj(rel);
+                    if (!"scanlation_group".equals(str(entry.get("type")))) continue;
+                    String name = str(obj(entry.get("attributes")).get("name"));
+                    if (name != null && !name.isEmpty()) credits.add(name);
+                }
+                String publisher = credits.isEmpty() ? "版本 " + cid.substring(0, 6) : String.join(" / ", credits);
+                String availability = issues == 0 ? pages + " 页" :
+                        extUrl != null && !extUrl.isEmpty() ? "外部托管" : "暂无页面";
+                info.editionLabels.put(ch.key(), (volume == null || volume.isEmpty() ? "" : "卷 " + volume + " · ")
+                        + publisher + " · " + availability);
             }
             offset += items.size();
             if (items.size() < limit || offset >= total) break;
@@ -422,12 +458,43 @@ final class ComicMangaDex implements ComicSource {
                 if (c != 0) return c;
                 return ComicPlan.naturalCompare(a.title, b.title);
             });
+            // Stable volume sort preserves chapter order within each volume. Keep unknown
+            // volumes in their original slots to avoid a non-transitive mixed comparator.
+            List<ComicPlan.Chapter> numbered = new ArrayList<>();
+            for (ComicPlan.Chapter ch : list) if (volumes.containsKey(ch.chapterId)) numbered.add(ch);
+            numbered.sort(Comparator.comparing(ch -> volumes.get(ch.chapterId)));
+            int next = 0;
+            for (int i = 0; i < list.size(); i++) {
+                if (volumes.containsKey(list.get(i).chapterId)) list.set(i, numbered.get(next++));
+            }
             int order = 1;
             for (ComicPlan.Chapter ch : list) {
                 info.chapters.add(new ComicPlan.Chapter(ch.chapterId, ch.groupId, ch.title, order++, ch.pages, ch.issueCount, ch.declaredTotal));
             }
         }
         return info;
+    }
+
+    static String editionKey(String group, String volume, String number, String id) {
+        BigDecimal n = parseDec(number == null ? null : number.trim());
+        if (n == null) return group + "/extra/" + id;
+        String vol = volume == null ? "" : volume.trim();
+        BigDecimal v = parseDec(vol);
+        return group + "/" + (v == null ? vol : v.stripTrailingZeros().toPlainString())
+                + "/" + n.stripTrailingZeros().toPlainString();
+    }
+
+    // Data remains intact for version switching, retries and existing receipts.
+    static List<List<ComicPlan.Chapter>> editionRows(ComicPlan.Work book) {
+        Map<String,List<ComicPlan.Chapter>> rows = new LinkedHashMap<>();
+        for (ComicPlan.Chapter ch : ComicPlan.defaultChapterOrder(book.chapters, book.groups)) {
+            String key = book.editionKeys.getOrDefault(ch.key(), ch.key());
+            rows.computeIfAbsent(key, ignored -> new ArrayList<>()).add(ch);
+        }
+        for (List<ComicPlan.Chapter> row : rows.values()) {
+            if (row.size() > 1) row.sort(Comparator.comparingInt(c -> c.issueCount));
+        }
+        return new ArrayList<>(rows.values());
     }
 
     private static int langRank(String lang) {
@@ -478,7 +545,7 @@ final class ComicMangaDex implements ComicSource {
         while (offset <= 9500 && !found) {
             if (cancel != null) cancel.check();
             String qs = "/manga/" + wid + "/feed?limit=" + limit + "&offset=" + offset
-                    + "&contentRating[]=safe&order[chapter]=asc";
+                    + "&contentRating[]=safe&order[chapter]=asc&includes[]=scanlation_group";
             Map<String, Object> payload = obj(parseJsonSafe(getJson(qs, "catalog", cancel)));
             ensureOk(payload);
             List<Object> items = arr(payload.get("data"));
@@ -512,7 +579,7 @@ final class ComicMangaDex implements ComicSource {
         Map<String, Object> chapterBlock = obj(ah.get("chapter"));
         String hash = str(chapterBlock.get("hash"));
         List<Object> files = arr(chapterBlock.get("data"));
-        if (baseUrl == null || !baseUrl.startsWith("https://") || hash == null || files.isEmpty()) {
+        if (baseUrl == null || !baseUrl.startsWith("https://") || hash == null || !hash.matches("[a-zA-Z0-9_-]{1,128}") || files.isEmpty()) {
             throw new ComicSourceException("missing_pages", "来源未返回有效页面清单");
         }
         if (expectedPages > 0 && files.size() != expectedPages) {
@@ -529,14 +596,31 @@ final class ComicMangaDex implements ComicSource {
         List<PageSpec> out = new ArrayList<>();
         for (int i = 0; i < files.size(); i++) {
             String fname = str(files.get(i));
-            if (fname == null || fname.contains("/") || fname.contains("\\")) {
+            if (fname == null || fname.isEmpty() || fname.contains("?") || fname.contains("#") || fname.contains("/") || fname.contains("\\")) {
                 throw new ComicSourceException("page_invalid", "页面文件名不合法");
             }
             String url = baseUrl.replaceAll("/+$", "") + "/data/" + hash + "/" + fname;
-            out.add(new PageSpec(i + 1, String.format(Locale.ROOT, "%s-%04d", cid.substring(0, 8), i + 1),
+            out.add(new PageSpec(i + 1, cid + "/" + hash + "/" + fname,
                     url, id(), wid, groupId, cid, declared));
         }
         return out;
+    }
+
+    // Old favorites may still store the 512px URL. Prefer a thumbnail in grids.
+    byte[] fetchCover(String url, boolean thumbnail, CancelToken cancel)
+            throws IOException, ComicSourceException {
+        if (url == null || !url.matches("https://uploads[.]mangadex[.]org/covers/[a-fA-F0-9-]+/[a-zA-Z0-9_-]+[.](jpg|png|jpeg|webp)([.](256|512)[.]jpg)?")) {
+            return null;
+        }
+        String base = url.replaceFirst("[.](256|512)[.]jpg$", "");
+        String preferred = base + (thumbnail ? ".256.jpg" : ".512.jpg");
+        for (String candidate : new String[] { preferred, base }) {
+            Resp r = request(cancel, candidate, true, UPLOADS_HOST, "*.mangadex.network");
+            if (r.status == 404 || r.status == 200 && r.ctype.equalsIgnoreCase("text/html")) continue;
+            if (r.status != 200 || !r.ctype.startsWith("image/") || r.body.length == 0) return null;
+            return r.body;
+        }
+        return null;
     }
 
     private static boolean isImageHost(String host) {
@@ -563,10 +647,9 @@ final class ComicMangaDex implements ComicSource {
         if (!isImageHost(host)) throw new ComicSourceException("page_invalid", "图片域名不在来源白名单内");
 
         if (cancel != null) cancel.check();
-        pace();
         Resp r;
         try {
-            r = transport.get(spec.url, true, "uploads.mangadex.org", "*.mangadex.network");
+            r = request(cancel, spec.url, true, "uploads.mangadex.org", "*.mangadex.network");
         } catch (IOException | RuntimeException e) {
             throw new ComicSourceException("network_failed", "下载图片网络失败", true, e);
         }
@@ -578,17 +661,12 @@ final class ComicMangaDex implements ComicSource {
         if (body.length == 0 || body.length > MAX_IMAGE_BYTES) {
             throw new ComicSourceException("page_invalid", "图片内容为空或超出大小限制", false);
         }
-        File tmp = null;
         try {
-            tmp = File.createTempFile("md-page-", ".img");
-            Files.write(tmp.toPath(), body);
-            ComicImage.inspect(tmp, MAX_IMAGE_PIXELS);
+            ComicImage.inspectBytes(body, MAX_IMAGE_PIXELS);
         } catch (ComicImage.BadImage e) {
             throw new ComicSourceException("page_invalid", "图片校验未通过（" + e.reason + "）", false);
         } catch (IOException e) {
             throw new ComicSourceException("page_invalid", "图片读取失败", false);
-        } finally {
-            if (tmp != null) { try { tmp.delete(); } catch (RuntimeException ignored) {} }
         }
         return body;
     }
@@ -597,6 +675,11 @@ final class ComicMangaDex implements ComicSource {
     private static final class UrlConnectionTransport implements Transport {
         @Override
         public Resp get(String url, boolean binary, String... allowedHostSuffixes) throws IOException {
+            return get(new CancelToken(), 0, url, binary, allowedHostSuffixes);
+        }
+
+        @Override public Resp get(CancelToken token, long generation, String url, boolean binary,
+                                  String... allowedHostSuffixes) throws IOException {
             String current = url;
             for (int hop = 0; hop <= 4; hop++) {
                 URI u = URI.create(current);
@@ -606,12 +689,15 @@ final class ComicMangaDex implements ComicSource {
                 }
                 HttpURLConnection conn = (HttpURLConnection) u.toURL().openConnection();
                 conn.setInstanceFollowRedirects(false);
-                conn.setConnectTimeout(20000);
-                conn.setReadTimeout(binary ? 30000 : 25000);
+                boolean cover = binary && u.getPath().startsWith("/covers/");
+                conn.setConnectTimeout(cover ? 8000 : 20000);
+                conn.setReadTimeout(cover ? 10000 : binary ? 30000 : 25000);
                 conn.setRequestMethod("GET");
                 conn.setRequestProperty("User-Agent", USER_AGENT);
+                if (binary) conn.setRequestProperty("Referer", "https://mangadex.org/");
                 conn.setRequestProperty("Accept", binary ? "image/*" : "application/json");
                 try {
+                    token.track(conn, generation);
                     int status = conn.getResponseCode();
                     if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
                         String loc = conn.getHeaderField("Location");
@@ -619,24 +705,26 @@ final class ComicMangaDex implements ComicSource {
                         current = u.resolve(loc).toString();
                         continue;
                     }
-                    long cap = binary ? MAX_IMAGE_BYTES : MAX_JSON_BYTES;
+                    long cap = cover ? MAX_JSON_BYTES : binary ? MAX_IMAGE_BYTES : MAX_JSON_BYTES;
                     InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-                    byte[] data = in == null ? new byte[0] : readCapped(in, cap);
+                    byte[] data = in == null ? new byte[0] : readCapped(in, cap, token, generation);
                     String ctype = conn.getContentType();
                     int semi = ctype != null ? ctype.indexOf(';') : -1;
                     return new Resp(status, data, semi >= 0 ? ctype.substring(0, semi).trim() : (ctype == null ? "" : ctype));
                 } finally {
+                    token.untrack(conn);
                     conn.disconnect();
                 }
             }
             throw new IOException("too many redirects");
         }
 
-        private static byte[] readCapped(InputStream in, long cap) throws IOException {
+        private static byte[] readCapped(InputStream in, long cap, CancelToken token, long generation) throws IOException {
             try (InputStream s = in; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buf = new byte[65536];
                 long total = 0;
                 for (int n; (n = s.read(buf)) != -1; ) {
+                    if (token.interrupted(generation)) throw new IOException("comic request suspended");
                     total += n;
                     if (total > cap) throw new IOException("response exceeds size cap");
                     out.write(buf, 0, n);

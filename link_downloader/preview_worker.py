@@ -110,17 +110,78 @@ def size_estimates(info):
     return sizes
 
 
+def _lan_default_headers_only(headers):
+    if headers is None:
+        return True
+    if not isinstance(headers, dict):
+        return False
+    if not headers:
+        return True
+    # yt-dlp chooses its default User-Agent in this worker process at import time.
+    from yt_dlp.utils.networking import std_headers
+
+    allowed = {"user-agent", "accept", "accept-language", "sec-fetch-mode"}
+    return all(isinstance(name, str) and name.lower() in allowed
+               and isinstance(value, str) and value == std_headers.get(name)
+               for name, value in headers.items())
+
+
+def _lan_direct_files(info, result):
+    """Expose only public progressive MP4s without site-specific headers or cookies."""
+    from .lan_sync.protocol import sanitize_handoff_url
+    from .public_network import check_syntax, BlockedAddress
+
+    if (result.get("permission") != "public" or info.get("is_live") or info.get("is_private")
+            or info.get("availability") not in (None, "public") or info.get("has_drm")
+            or info.get("cookies") or info.get("cookiejar")
+            or not _lan_default_headers_only(info.get("http_headers"))):
+        return {}
+    files = {}
+    heights = result.get("heights") or []
+    for fmt in info.get("formats") or [info]:
+        if not isinstance(fmt, dict):
+            continue
+        height = fmt.get("height")
+        if (type(height) is not int or height not in heights
+                or fmt.get("ext") != "mp4" or fmt.get("protocol") not in (None, "https")
+                or fmt.get("has_drm") or fmt.get("fragments") or fmt.get("manifest_url")
+                or any(fmt.get(k) in (None, "", "none", "unknown") for k in ("acodec", "vcodec"))
+                or fmt.get("cookies") or fmt.get("cookiejar")
+                or not _lan_default_headers_only(fmt.get("http_headers"))):
+            continue
+        raw_url = fmt.get("url")
+        url = sanitize_handoff_url(raw_url)
+        # Query strings and fragments may carry short-lived grants or provider-specific signatures.
+        if not url or not url.startswith("https://") or "?" in url or "#" in url:
+            continue
+        try:
+            check_syntax(url)
+        except BlockedAddress:
+            continue
+        size = fmt.get("filesize")
+        entry = {"url": url, "size": size if type(size) is int and size > 0 else -1}
+        # Prefer the highest bitrate / most complete progressive candidate at the same height.
+        if str(height) not in files or (fmt.get("tbr") or 0) > (files[str(height)].get("_tbr") or 0):
+            entry["_tbr"] = fmt.get("tbr") or 0
+            files[str(height)] = entry
+    for v in files.values():
+        v.pop("_tbr", None)
+    return files
+
+
 def deliver(info, result, request, send):
     from .quality_details import build
     from .video_details import build as build_video_details
 
+    if request.get("lan_direct_files") is True:
+        result = dict(result, lan_files=_lan_direct_files(info, result))
     url = pick_thumbnail(info)
     key = hashlib.sha256(url.encode("utf8")).hexdigest() if url else ""
     send("metadata", **result, **details(info), **extra_details(info),
          cover_key=key, sizes=size_estimates(info),
          quality_details=build(info), video_details=build_video_details(info))
     pixels = {}
-    if url and key not in request.get("cached", []):
+    if request.get("lan_direct_files") is not True and url and key not in request.get("cached", []):
         try:
             pixels = thumbnail(*fetch_image(url))
         except Exception:

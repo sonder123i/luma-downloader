@@ -41,9 +41,9 @@ RANGE_OK = range_ok_output()
 A09_SUITES = (
     ("core", 51, "PASS 51 A09 core checks"),
     ("batch", 33, "PASS 33 batch selection checks"),
-    ("queue", 104, "PASS 104 queue state checks"),
+    ("queue", 113, "PASS 113 queue state checks"),
     ("index", 14, "PASS 14 task index clearing checks"),
-    ("exit", 16, "PASS 16 service exit checks"),
+    ("exit", 27, "PASS 27 service exit checks"),
     ("document", 19, "PASS 19 document checks"),
 )
 
@@ -291,7 +291,7 @@ class RunJvmTest(unittest.TestCase):
             code, out, _ = self.run_cli(["--doctor"], env={"PATH": ""}, root=repo)
         self.assertEqual(code, 0)
         for text in ("== JVM 可用性 ==", "== Android 构建配置声明", "== 本机已发现条件",
-                     "AGP 9.1.0", "compileSdk 37", "Gradle 9.4.1", "Build Tools 36.0.0",
+                     "AGP 9.4.1", "compileSdk 37", "Gradle 9.6.0", "Build Tools 36.0.0",
                      "abortOnError=true（阻断）", "Gradle Wrapper: 缺失 3/4",
                      "Android SDK   : 未配置", "后续前置工作", "distributionSha256Sum",
                      "contents: read", "Lint", "仅只读探测", "不能据此声称构建通过"):

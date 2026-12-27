@@ -64,10 +64,10 @@ class TestInstallerStrings(unittest.TestCase):
         self.assertIn("521 MB", self.en["install_space_format"])
         self.assertIn("{0}", self.zh["install_space_format"])
         self.assertIn("{0}", self.en["install_space_format"])
-        self.assertEqual(self.zh["version"], "v0.1.0")
-        self.assertEqual(self.en["version"], "v0.1.0")
-        self.assertIn("v0.1.0", self.zh["install_done_upgrade"])
-        self.assertIn("v0.1.0", self.en["install_done_upgrade"])
+        self.assertEqual(self.zh["version"], "v0.2.0")
+        self.assertEqual(self.en["version"], "v0.2.0")
+        self.assertIn("v0.2.0", self.zh["install_done_upgrade"])
+        self.assertIn("v0.2.0", self.en["install_done_upgrade"])
         self.assertNotEqual(self.zh["install_done_body"], self.zh["install_done_upgrade_body"])
         self.assertNotEqual(self.en["install_done_body"], self.en["install_done_upgrade_body"])
         self.assertNotIn("原有设置", self.zh["install_done_body"])
@@ -142,11 +142,11 @@ class TestModernShellContracts(unittest.TestCase):
         self.assertNotIn("LinkDownloadDesktop", self.iss.split("[UninstallDelete]")[1])
 
     def test_version_consistency_and_original_icon(self):
-        expected = "0.1.0"
+        expected = "0.2.0"
         self.assertIn(f'VERSION = "{expected}"', (ROOT / "link_downloader" / "brand.py").read_text(encoding="utf-8"))
         self.assertIn(f'const string AppVersion = "{expected}";', (SCRIPTS / "WindowsSetup.cs").read_text(encoding="utf-8"))
         self.assertIn(f'#define AppVersion "{expected}"', self.iss)
-        self.assertIn('[assembly: AssemblyVersion("0.1.0.0")]', self.cs)
+        self.assertIn('[assembly: AssemblyVersion("0.2.0.0")]', self.cs)
         self.assertIn('LumaBuildInfo.Version', self.cs)
         self.assertIn(f'--version", default="{expected}"', BUILDER.read_text(encoding="utf-8"))
         self.assertTrue(ICON.is_file())
@@ -161,7 +161,7 @@ class TestPackagingAndAcceptanceScripts(unittest.TestCase):
         builder = _load_module("build_modern_ui", BUILDER)
         with tempfile.TemporaryDirectory(prefix="luma-ui-gen-") as tmp:
             out = Path(tmp) / "Luma-Setup.exe"
-            cmd = builder.compile_shell(out, version="0.1.0", uninstaller=False, gen_dir=Path(tmp))
+            cmd = builder.compile_shell(out, version="0.2.0", uninstaller=False, gen_dir=Path(tmp))
             self.assertIn("/target:winexe", cmd)
             self.assertIn("/platform:x64", cmd)
             self.assertIn("/langversion:5", cmd)
@@ -173,7 +173,7 @@ class TestPackagingAndAcceptanceScripts(unittest.TestCase):
         inno = _load_module("build_inno_setup", SCRIPTS / "build_inno_setup.py")
         cmd = inno.build_inno_command(
             Path("ISCC.exe"), Path("src"), Path("out"),
-            version="0.1.0", compression="lzma2/max", output_name="Luma-Setup-kernel",
+            version="0.2.0", compression="lzma2/max", output_name="Luma-Setup-kernel",
             use_chinese_isl=False, ui_build_dir=Path("ui"),
         )
         self.assertIn("/DUiBuildDir=" + str(Path("ui").resolve()), cmd)

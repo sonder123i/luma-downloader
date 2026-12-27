@@ -200,10 +200,44 @@ final class BiliMultiSelect {
         return v;
     }
 
+    /** Only a successful service acceptance consumes a selected part. */
+    static final class Submission {
+        private final Set<Long> remaining;
+        private final int total, preferred;
+        private int fallbackCount;
+
+        Submission(Set<Long> chosen, int preferred) {
+            this.remaining = new LinkedHashSet<>(chosen);
+            this.total = remaining.size();
+            this.preferred = preferred;
+        }
+
+        void accepted(long cid, int quality) {
+            if (remaining.remove(cid) && preferred > 0 && preferred != quality) fallbackCount++;
+        }
+        int added() { return total - remaining.size(); }
+        Set<Long> remaining() { return new LinkedHashSet<>(remaining); }
+        String summary() {
+            String text = "已加入 " + added() + " 集";
+            if (fallbackCount > 0) text += "，其中 " + fallbackCount + " 集按实际可用画质下载";
+            if (!remaining.isEmpty()) text += "，其余 " + remaining.size() + " 集未加入，已保留勾选";
+            return text;
+        }
+    }
+
     static final class TargetQuality {
         final int quality; // 0 = automatic (each part's default)
         TargetQuality(int quality) { this.quality = Math.max(0, quality); }
-        String label() { return quality == 0 ? "自动（各集默认画质）" : "指定画质 " + quality + "P"; }
+        String shortLabel() {
+            switch (quality) {
+                case 0: return "自动";
+                case 80: return "1080P";
+                case 64: return "720P";
+                case 32: return "480P";
+                default: return "画质编号 " + quality;
+            }
+        }
+        String label() { return quality == 0 ? "自动（各集默认画质）" : "指定画质 " + shortLabel() + "（不可用集按实际可用画质）"; }
     }
 
     static List<String> previewLabels(Set<Long> selected, List<Long> allCids, List<Integer> numbers) {
@@ -286,6 +320,7 @@ final class BiliMultiSelect {
         boolean fetchedOne = false;
         for (Long cid : allCids) {
             if (gate != null && !gate.stillValid()) { plan.cancelled = true; break; }
+            if (Thread.currentThread().isInterrupted()) { plan.cancelled = true; break; }
             if (cid == null || !chosen.contains(cid) || seen.contains(cid)) continue;
             seen.add(cid);
             if (plan.toEnqueue.size() >= MAX_BATCH) break;
@@ -295,11 +330,15 @@ final class BiliMultiSelect {
                 Thread.currentThread().interrupt();
                 plan.cancelled = true;
                 break;
+            } catch (java.util.concurrent.CancellationException cancelledByCaller) {
+                // Never swallow coroutine cancellation: outer handler restores unsubmitted checks.
+                throw cancelledByCaller;
             } catch (Exception interrupted) {
                 plan.cancelled = true;
                 break;
             }
             if (gate != null && !gate.stillValid()) { plan.cancelled = true; break; }
+            if (Thread.currentThread().isInterrupted()) { plan.cancelled = true; break; }
             try {
                 Resolved r = resolver.resolve(cid, preferredQuality);
                 fetchedOne = true;
@@ -309,9 +348,21 @@ final class BiliMultiSelect {
                 if (alreadyBlocked != null && alreadyBlocked.test(key)) { plan.skippedAlreadyBlocked++; continue; }
                 plan.toEnqueue.add(r);
             } catch (java.io.InterruptedIOException interrupted) {
-                plan.cancelled = true;
-                break;
+                // A SocketTimeoutException on one episode must not discard the remaining selection.
+                // Only a real thread interrupt (user cancelled the coroutine/job) stops the batch.
+                if (Thread.currentThread().isInterrupted()
+                        || !(interrupted instanceof java.net.SocketTimeoutException)) {
+                    Thread.currentThread().interrupt();
+                    plan.cancelled = true;
+                    break;
+                }
+                plan.skippedInvalid++;
             } catch (Exception ignored) {
+                if (ignored instanceof java.util.concurrent.CancellationException) throw (java.util.concurrent.CancellationException) ignored;
+                if (Thread.currentThread().isInterrupted()) {
+                    plan.cancelled = true;
+                    break;
+                }
                 plan.skippedInvalid++;
             }
         }

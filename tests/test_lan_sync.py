@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from yt_dlp import YoutubeDL
+
 from link_downloader.lan_sync.client import LanSyncClient
 from link_downloader.lan_sync.pairing import PairingManager, ReplayGuard
 from link_downloader.lan_sync.protocol import (
@@ -161,6 +163,179 @@ class LanSyncProtocolTests(unittest.TestCase):
         self.assertFalse(ok)
         ok2, _ = validate_handoff_payload({"links": ["https://example.com/a.zip"], "mode": "shell"})
         self.assertFalse(ok2)
+
+    def test_default_resolver_public_file_from_preview(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from link_downloader.next_ui.lan_bridge import _default_resolve_url
+        from link_downloader.preview_worker import deliver
+
+        public = "https://media.example.org/sample.mp4"
+        fmt = dict(url=public, height=720, ext="mp4", protocol="https",
+                   vcodec="avc1", acodec="mp4a", filesize=5632)
+        info = dict(title="sample", availability="public", formats=[fmt])
+        result = dict(title="sample", permission="public", heights=[720])
+        def frames(request):
+            rows = []
+            deliver(info, result, request, lambda kind, **data: rows.append(dict(kind=kind, **data)))
+            return rows
+
+        self.assertNotIn("lan_files", frames({"preview": True})[0])
+        class FakeProc:
+            pid = 43210
+            returncode = 0
+            def communicate(self, input=None, timeout=None):
+                request = json.loads(input)
+                assert request["operation"] == "inspect" and request["preview"]
+                return b"".join(json.dumps(row).encode() + b"\n" for row in frames(request)), b""
+            def poll(self):
+                return self.returncode
+            def kill(self):
+                self.returncode = -9
+
+        with patch("link_downloader.next_ui.lan_bridge.subprocess.Popen", side_effect=lambda *a, **k: FakeProc()):
+            def resolve():
+                return sanitize_resolve_result(_default_resolve_url("https://example.org/watch"))["formats"][0]
+            self.assertEqual(resolve()["url"], public)
+            self.assertEqual(resolve()["size_bytes"], 5632)
+            for change in (dict(acodec="none"), dict(vcodec="none"), dict(has_drm=True),
+                           dict(protocol="m3u8_native"), dict(url=public + "?sig=private"),
+                           dict(url="https://127.0.0.1/video.mp4"),
+                           dict(http_headers={"Cookie": "placeholder-token"}),
+                           dict(http_headers={"Referer": "https://example.org/watch"}),
+                           dict(http_headers={"Origin": "https://example.org"}),
+                           dict(http_headers={"User-Agent": "Custom/1.0"})):
+                info["formats"] = [dict(fmt, **change)]
+                self.assertNotIn("url", resolve(), change)
+            info["formats"] = [fmt]
+            result["permission"] = "session"
+            self.assertNotIn("url", resolve())
+
+    def test_lan_files_allow_only_engine_default_headers(self):
+        from unittest.mock import patch
+        from link_downloader.preview_worker import _lan_direct_files
+
+        public = "https://media.example.org/sample.mp4"
+        fmt = dict(url=public, height=720, ext="mp4", protocol="https",
+                   vcodec="avc1", acodec="mp4a", filesize=5632)
+        info = dict(id="sample", title="sample", availability="public", formats=[fmt])
+        result = dict(permission="public", heights=[720])
+        with YoutubeDL({"quiet": True, "format": "best"}, auto_init=False) as engine:
+            with patch.object(engine, "urlopen", side_effect=AssertionError("unexpected network")):
+                info = engine.process_video_result(info, download=False)
+        fmt = info["formats"][0]
+        defaults = {k.lower(): v for k, v in fmt["http_headers"].items()}
+        self.assertIn("user-agent", defaults)
+        info["http_headers"] = defaults
+        self.assertEqual(_lan_direct_files(info, result), {"720": {"url": public, "size": 5632}})
+        for layer, record in (("info", info), ("format", fmt)):
+            for name in ("cOoKiE", "Authorization", "Referer", "Origin", "X-Token",
+                         "user-agent", "accept", "accept-language", "sec-fetch-mode"):
+                with self.subTest(layer=layer, header=name), patch.dict(
+                        record, http_headers={**defaults, name: "custom"}):
+                    self.assertEqual(_lan_direct_files(info, result), {})
+            for field in ("cookies", "cookiejar"):
+                with self.subTest(layer=layer, field=field), patch.dict(record, {field: "present"}):
+                    self.assertEqual(_lan_direct_files(info, result), {})
+        with patch.dict(result, permission="session"):
+            self.assertEqual(_lan_direct_files(info, result), {})
+        for url in (public + "?grant=value", "https://127.0.0.1/sample.mp4",
+                    "https://user@media.example.org/sample.mp4", "http://media.example.org/sample.mp4"):
+            with self.subTest(url=url), patch.dict(fmt, url=url):
+                self.assertEqual(_lan_direct_files(info, result), {})
+
+    def test_resolver_timeout_kills_subprocess_tree_without_leaking(self):
+        import subprocess, tempfile
+        from unittest.mock import patch
+        from link_downloader.lan_sync.protocol import ResolveError
+        from link_downloader.next_ui import lan_bridge
+
+        timer_fns = []
+        class FakeTimer:
+            def __init__(self, delay, fn, *a, **k):
+                timer_fns.append(fn)
+            def start(self): pass
+            def cancel(self): pass
+
+        class SlowProc:
+            pid = 99999
+            returncode = None
+            killed = False
+            def communicate(self, input=None, timeout=None):
+                if not self.killed:
+                    # First call (with real 10s grace budget): timeout fires -> tree killed
+                    for fn in list(timer_fns):
+                        fn()
+                    raise subprocess.TimeoutExpired(["python"], timeout)
+                return b"", b""
+            def poll(self):
+                return -9 if self.killed else self.returncode
+            def kill(self):
+                self.killed = True
+                self.returncode = -9
+
+        created = []
+        def make_proc(*a, **k):
+            p = SlowProc()
+            created.append(p)
+            return p
+
+        with patch.object(lan_bridge, "_RESOLVE_TIMEOUT_SEC", 0.02),              patch.object(lan_bridge.subprocess, "Popen", side_effect=make_proc),              patch.object(lan_bridge.threading, "Timer", FakeTimer):
+            with self.assertRaises(ResolveError):
+                lan_bridge._default_resolve_url("https://example.org/watch")
+            self.assertTrue(created[0].killed, "timed-out resolver process must be killed")
+
+    def test_resolver_stop_before_launch_and_during_job_attachment(self):
+        import threading
+        from unittest.mock import patch
+        from link_downloader.lan_sync.protocol import ResolveError
+        from link_downloader.next_ui import lan_bridge
+
+        stop = threading.Event()
+        stop.set()
+        url = "https://example.org/watch"
+        with patch.object(lan_bridge.subprocess, "Popen") as launch:
+            with self.assertRaises(ResolveError):
+                lan_bridge._default_resolve_url(url, stop)
+            launch.assert_not_called()
+
+        stop.clear()
+        handle = object()
+        def attach(pid):
+            stop.set()
+            return handle
+
+        with (patch.object(lan_bridge.sys, "platform", "win32"),
+              patch.object(lan_bridge.subprocess, "Popen") as launch,
+              patch.object(lan_bridge.subprocess, "run") as kill_tree,
+              patch("link_downloader.windows_job.attach_process", side_effect=attach),
+              patch("link_downloader.windows_job.close_job") as close,
+              patch.object(lan_bridge.threading, "Timer"),
+              patch.object(lan_bridge.threading, "Thread") as watcher):
+            proc = launch.return_value
+            proc.poll.return_value = None
+            proc.returncode = 0
+            proc.communicate.return_value = (b'{"kind":"metadata","heights":[720]}', b"")
+            # Run the watcher before communicate, without depending on OS scheduling.
+            watcher.return_value.start.side_effect = lambda: watcher.call_args.kwargs["target"]()
+            with self.assertRaises(ResolveError):
+                lan_bridge._default_resolve_url(url, stop)
+            kill_tree.assert_called_once()
+            proc.kill.assert_called_once()
+            close.assert_called_once_with(handle)
+
+    def test_resolver_server_stop_cancels_running_resolve(self):
+        from link_downloader.lan_sync.server import LanSyncServer
+        with tempfile.TemporaryDirectory() as tmp:
+            from pathlib import Path as _P
+            srv = LanSyncServer(bind_host="127.0.0.1", port=0, receive_dir=_P(tmp))
+            srv.start()
+            try:
+                self.assertFalse(srv._stop_event.is_set())
+                srv.stop()
+                self.assertTrue(srv._stop_event.is_set(), "server stop must set its cancellation event")
+            finally:
+                srv.stop()
 
     def test_resolve_payload_validation_and_result_sanitization(self):
         ok, clean = validate_resolve_payload({"url": "https://www.bilibili.com/video/BV1xx411c7mD"})
@@ -571,13 +746,14 @@ class LanSyncLoopbackTests(unittest.TestCase):
     def test_lan_panel_qml_loads_offscreen_and_bridge_works(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PySide6.QtCore import QUrl, qInstallMessageHandler
-        from PySide6.QtGui import QGuiApplication
+        # The same test process may create QWidget previews after this QML panel.
+        from PySide6.QtWidgets import QApplication
         from PySide6.QtQml import QQmlComponent, QQmlEngine
         from link_downloader.next_ui.lan_bridge import LanSyncBridge
 
         warnings = []
         prev = qInstallMessageHandler(lambda mode, ctx, msg: warnings.append(msg) if "warning" in str(mode).lower() or "Error" in msg else None)
-        app = QGuiApplication.instance() or QGuiApplication([])
+        app = QApplication.instance() or QApplication([])
         try:
             with tempfile.TemporaryDirectory() as td:
                 bridge = LanSyncBridge(td)

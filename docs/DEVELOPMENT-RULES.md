@@ -40,6 +40,12 @@
 4. **开工与收工检查进程和配额**：每次准备运行构建、Lint 或较大测试前先查一次系统 `FreeVirtualMemory`（低于 6 GB 不跑重型任务，先提醒用户或清理自己的残留进程）和残留 `java.exe/python.exe` 进程；结束每批任务、失败中断或上下文交接前，**必须清理自己启动的所有后台 daemon、孤儿 Python/Java 子进程**，绝不留给下一次会话或用户桌面承担。不得 kill 用户自己启动的进程，只结束本轮明确启动且已核实命令行归属的 PID。
 5. **发现卡死征兆立即降级**：若机器响应变慢、出现 `daemon disappeared`、`Unable to start the daemon` 或内存/分页不足报错，立刻停止所有重型任务与重试，不再「换个参数再试一次」消耗剩余资源；先释放自身进程、向用户如实说明，再继续轻量串行工作。
 
+### 3.2 Android 原生运行库长期复用原则
+
+- Android 原生运行库（CPython、OpenSSL、QuickJS 等）作为独立、版本化的预编译组件维护，清单见 `android/native-runtime/manifest.json`，细则见 [ANDROID-NATIVE-MAINTENANCE.md](ANDROID-NATIVE-MAINTENANCE.md)。
+- 日常小版本更新（UI、下载、账号中心、平台解析、纯 Python 引擎更新、普通 Bug 修复）**必须在 Windows 下直接复用已验收的原生库**；Gradle 默认不得自动触发原生库重新编译，也不得静默远程下载运行库。
+- 后续 AI 接手时，禁止在无明确底层依赖升级/安全修复/ABI 变化需求的情况下重复搭建 WSL 环境、重复下载源码或重编原生库。原生库缺失或 SHA-256 不匹配时直接报错。
+
 ## 4 存储与交付
 
 1. **里程碑快照**：按里程碑保留源码快照、锁文件摘要、工具版本、ZIP 哈希与验证日志；无 Git 时在项目外或独立临时目录保存待改源码/测试/配置与 SHA-256 清单，记录恢复路径。不把账号、缓存、构建物或下载文件纳入快照（[ORCA-PLAN.md](plans/ORCA-PLAN.md) 第 2 节）。

@@ -1,4 +1,4 @@
-"""Full 0.1.0 installer acceptance on a temporary GitHub Windows runner.
+"""Full installer acceptance on a temporary GitHub Windows runner.
 
 Scope: real silent install, launch, registered uninstall entry check, registered
 uninstaller invocation, and verification that user data survives while installed
@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import winreg
+import tomllib
 from pathlib import Path
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -156,6 +157,8 @@ def main(argv: list[str]) -> int:
     if len(argv) < 4:
         raise SystemExit("usage: acceptance_install_check.py <setup.exe> <portable.zip> <work-dir>")
     setup_exe = Path(argv[1]).resolve()
+    project = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    expected = tomllib.loads(project.read_text(encoding="utf-8"))["project"]["version"]
     portable_zip = Path(argv[2]).resolve()
     work = Path(argv[3]).resolve()
     install_dir = work / "installed"
@@ -174,7 +177,7 @@ def main(argv: list[str]) -> int:
         "data_hashes": {},
     }
     try:
-        # 1) Real silent install of the complete 0.1.0 package.
+        # 1) Real silent install of the complete package.
         install_cmd = [
             setup_exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
             f"/DIR={install_dir}", "/MERGETASKS=!desktopicon,!startmenuicon",
@@ -225,9 +228,9 @@ def main(argv: list[str]) -> int:
         }
         report["checks"]["silent_install_ok"] = (
             inst.returncode == 0 and not missing
-            and "version=0.1.0" in ini
-            and version_info.get("version") == "0.1.0"
-            and version_info.get("qt_version") == "0.1.0"
+            and f"version={expected}" in ini.splitlines()
+            and version_info.get("version") == expected
+            and version_info.get("qt_version") == expected
         )
 
         # 2) Registered uninstall entry (Inno Setup uses HKCU for per-user installs).
@@ -265,7 +268,7 @@ def main(argv: list[str]) -> int:
         queue_file = data_dir / "video-tasks.json"
         history_file = data_dir / "history.sqlite3"
         sentinel = user_downloads / "user_kept_sample.bin"
-        sentinel.write_bytes(b"LUMA-ACCEPTANCE-KEEP-0.1.0" * 64)
+        sentinel.write_bytes(b"LUMA-ACCEPTANCE-KEEP-DATA" * 64)
         settings_file.write_text(json.dumps({
             "theme": "dark", "video_default_output": "audio",
             "default_download_dir": str(user_downloads), "first_run_done": True,

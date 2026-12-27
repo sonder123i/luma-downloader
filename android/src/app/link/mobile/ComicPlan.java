@@ -16,6 +16,25 @@ final class ComicPlan {
     static final String[] VALID_FORMATS = {"cbz", "epub"};
     static final String[] VALID_UNITS = {"chapter", "selection", "groups", "volume"};
 
+    /** SAF names determine order. Private cache names are opaque and providers may ignore sortOrder. */
+    static final class Document implements Comparable<Document> {
+        final String name, id;
+        final File file;
+        Document(String name, String id, File file) {
+            this.name = name; this.id = id; this.file = file;
+        }
+        @Override public int compareTo(Document other) {
+            int c = naturalCompare(name, other.name);
+            return c == 0 ? id.compareTo(other.id) : c;
+        }
+    }
+
+    static String publicationStatus(int expected, int saved, boolean failed, boolean cancelled) {
+        if (cancelled) return "cancelled";
+        if (saved == 0) return "failed";
+        return !failed && saved == expected ? "completed" : "partial_failed";
+    }
+
     static final class Page {
         final String pageId;
         final int ordinal;
@@ -62,6 +81,9 @@ final class ComicPlan {
 
         String key() { return groupId + "/" + chapterId; }
 
+        // Online catalogs describe chapters before pages have been fetched.
+        boolean selectable(boolean online) { return online ? issueCount == 0 : complete(); }
+
         boolean complete() {
             if (issueCount > 0 || pages.isEmpty()) return false;
             for (int i = 0; i < pages.size(); i++) {
@@ -84,6 +106,9 @@ final class ComicPlan {
         final List<String> tags = new ArrayList<>();
         final List<Group> groups = new ArrayList<>();
         final List<Chapter> chapters = new ArrayList<>();
+        // Display metadata only. Downloads and receipts always use Chapter.key().
+        final java.util.Map<String,String> editionKeys = new java.util.HashMap<>();
+        final java.util.Map<String,String> editionLabels = new java.util.HashMap<>();
     }
 
     static final class Unit {
@@ -274,11 +299,10 @@ final class ComicPlan {
         long bytes = 0;
         boolean ready = !chs.isEmpty();
         for (Chapter c : chs) {
+            if (!c.selectable(bookIsOnline)) ready = false;
             if (bookIsOnline) {
-                if (c.issueCount > 0) ready = false;
                 pages += c.pages.size() > 0 ? c.pages.size() : (c.declaredTotal != null ? c.declaredTotal : 0);
             } else {
-                if (!c.complete()) ready = false;
                 pages += c.pages.size();
             }
             for (Page p : c.pages) bytes += p.size;
@@ -289,12 +313,17 @@ final class ComicPlan {
     }
 
     static String sha256File(File file) throws IOException {
+        try (InputStream in = new FileInputStream(file)) {
+            return sha256Stream(in);
+        }
+    }
+
+    static String sha256Stream(InputStream in) throws IOException {
+        if (in == null) throw new IOException("archive unavailable");
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            try (InputStream in = new FileInputStream(file)) {
-                byte[] buf = new byte[65536];
-                for (int n; (n = in.read(buf)) != -1; ) md.update(buf, 0, n);
-            }
+            byte[] buf = new byte[65536];
+            for (int n; (n = in.read(buf)) != -1; ) md.update(buf, 0, n);
             StringBuilder sb = new StringBuilder();
             for (byte b : md.digest()) sb.append(String.format(Locale.ROOT, "%02x", b & 255));
             return sb.toString();

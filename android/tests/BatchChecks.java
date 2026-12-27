@@ -87,6 +87,24 @@ public final class BatchChecks {
         String text=opts.plan(new Sink()).settings();
         check(text.contains("仅 Wi-Fi 1 项") && text.contains("加密保存直链 1 项"));
 
+        // A slow query cannot revive an old selection or change an already-visible confirmation.
+        DirectBatch.Confirmation gate=new DirectBatch.Confirmation();
+        long old=gate.invalidate(), current=gate.invalidate();
+        DirectBatch.Plan protectedPlan=opts.plan(new Sink());
+        if(!gate.present(current,protectedPlan) || gate.present(old,quiet) || gate.consume(quiet.added))
+            throw new AssertionError("stale confirmation");
+        try { protectedPlan.added.clear(); throw new AssertionError("mutable plan"); }
+        catch(UnsupportedOperationException expected) {}
+        if(!gate.consume(protectedPlan.added) || gate.consume(protectedPlan.added))
+            throw new AssertionError("confirmation must be consumed exactly once");
+        gate.present(gate.invalidate(),quiet);
+        gate.invalidate();
+        if(gate.consume(quiet.added))throw new AssertionError("input changed");
+        DirectBatch detached=batch.newSelection();
+        detached.add(item(one,true));
+        if(detached.plan(new Sink()).duplicates!=1 || detached.size()!=1)
+            throw new AssertionError("committed IDs lost or old options retained");
+
         // Every recognised direct link has a stable identity, distinct per link.
         check(DirectBatch.Item.id(one).matches("[0-9a-f]{64}"));
         check(!DirectBatch.Item.id(one).equals(DirectBatch.Item.id(two)));

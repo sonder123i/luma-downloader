@@ -82,6 +82,33 @@ public final class GeneralDownloadChecks {
         String json = new String(Files.readAllBytes(Paths.get(fixturePath)), StandardCharsets.UTF_8);
         Map<String, Object> fx = castMap(parseJson(json));
 
+        for (boolean automatic : new boolean[]{true, false}) {
+            Properties record = new Properties();
+            GeneralFilePlan.saveFilename(record, "download", automatic);
+            ByteArrayOutputStream raw = new ByteArrayOutputStream();
+            record.store(raw, null);
+            Properties restored = new Properties();
+            restored.load(new ByteArrayInputStream(raw.toByteArray()));
+            check("download".equals(restored.getProperty("filename"))
+                    && GeneralFilePlan.filenameFromUrl(restored) == automatic, "name origin round trip");
+            restored.remove("filenameFromUrl");
+            check(!GeneralFilePlan.filenameFromUrl(restored), "legacy name must stay explicit");
+        }
+        String chinese = String.join("", Collections.nCopies(90, "文"));
+        String emoji = String.join("", Collections.nCopies(60, "😀"));
+        for (String title : new String[]{chinese, "a" + emoji, emoji, "CON." + chinese}) {
+            String name = GeneralFilePlan.sanitizeFilename(title + ".mp4");
+            check(name.endsWith(".mp4") && name.getBytes(StandardCharsets.UTF_8).length <= 180,
+                    "UTF-8 budget includes extension");
+            check(StandardCharsets.UTF_8.newEncoder().canEncode(name), "intact surrogate pairs");
+            check((name.substring(0, name.length() - 4) + " (31).mp4").getBytes(StandardCharsets.UTF_8).length <= 240,
+                    "collision suffix fits");
+        }
+        check(GeneralFilePlan.sanitizeFilename(chinese + ".mp4").equals(chinese.substring(0, 58) + ".mp4"),
+                "long Chinese stem");
+        check(GeneralFilePlan.sanitizeFilename("a" + emoji + ".mp4").equals("a" + emoji.substring(0, 86) + ".mp4"),
+                "emoji straddling byte boundary");
+
         List<Object> sList = (List<Object>) fx.get("sanitizes");
         for (Object o : sList) {
             Map<String, Object> row = castMap(o);
@@ -107,6 +134,8 @@ public final class GeneralDownloadChecks {
             if (r != null && row.get("total") != null) check(r[2] == ((Long) row.get("total")).longValue(), "contentRange total");
         }
         Map<String, Object> batchFx = castMap(fx.get("batch"));
+        String exact="https://example.org/a.zip?sig=abc).";
+        check(exact.equals(GeneralFilePlan.parseBatch(exact,null).get(0)[1]), "preserve signed suffix");
         List<String[]> bRes = GeneralFilePlan.parseBatch((String) batchFx.get("text"), null);
         List<Object> expectedStatuses = (List<Object>) batchFx.get("statuses");
         check(bRes.size() == expectedStatuses.size(), "batch size " + bRes.size());
@@ -143,6 +172,14 @@ public final class GeneralDownloadChecks {
             }
         }
         check(GeneralFilePlan.sha256Hex(f).equals(shaFx.get("expected")), "cross-platform SHA-256 consistency");
+        Thread.currentThread().interrupt();
+        try {
+            check(GeneralFilePlan.sha256Hex(f).equals(shaFx.get("expected")), "legacy hash ignores interrupt");
+            GeneralFilePlan.sha256Hex(f, () -> false);
+            throw new AssertionError("interrupt ignored by cancellable hash");
+        } catch (InterruptedIOException expected) {
+            check(Thread.currentThread().isInterrupted(), "preserve interrupt for caller");
+        } finally { Thread.interrupted(); }
 
         // Rate limit bucket: 1 MiB at 4 MiB/s takes roughly >= 0.15s (accounting burst).
         GeneralFilePlan.RateBucket bucket = new GeneralFilePlan.RateBucket(4 * 1024 * 1024);

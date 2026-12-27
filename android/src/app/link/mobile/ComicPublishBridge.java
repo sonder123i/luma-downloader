@@ -24,7 +24,7 @@ final class ComicPublishBridge {
     }
 
     /** Reconcile interrupted publication journals on process start. Never touches foreign rows. */
-    static void reconcilePending(Context context) {
+    static synchronized void reconcilePending(Context context) {
         File root = new File(context.getFilesDir(), "comic-transfers");
         File[] dirs = root.listFiles(File::isDirectory);
         if (dirs == null) return;
@@ -45,9 +45,9 @@ final class ComicPublishBridge {
      */
     static ImportedBook importTree(Context context, Uri treeUri, String titleOverride) throws Exception {
         File base = new File(context.getCacheDir(), "comic-local/" + UUID.randomUUID().toString());
+        try {
         base.mkdirs();
-        Map<String, List<File>> groups = new TreeMap<>();
-        List<File> rootImages = new ArrayList<>();
+        Map<ComicPlan.Document, List<ComicPlan.Document>> groups = new TreeMap<>();
         int[] ignored = {0};
         String docId = DocumentsContract.getTreeDocumentId(treeUri);
         String rootName = treeUri.getLastPathSegment();
@@ -55,7 +55,7 @@ final class ComicPublishBridge {
         if (titleOverride != null && !titleOverride.trim().isEmpty()) rootDisplay = titleOverride.trim();
 
         walkTree(context, treeUri, docId, "", base, 0, groups, ignored);
-        List<String> groupKeys = new ArrayList<>(groups.keySet());
+        List<ComicPlan.Document> groupKeys = new ArrayList<>(groups.keySet());
         if (groupKeys.isEmpty()) throw new IOException("所选目录中没有找到 JPEG/PNG 图片");
 
         ComicPlan.Work w = new ComicPlan.Work();
@@ -65,12 +65,14 @@ final class ComicPublishBridge {
         w.direction = "ltr";
         w.groups.add(new ComicPlan.Group("main", "本地目录"));
         for (int i = 0; i < groupKeys.size(); i++) {
-            String g = groupKeys.get(i);
-            List<File> files = groups.get(g);
-            files.sort((a, b) -> ComicPlan.naturalCompare(a.getName(), b.getName()));
+            ComicPlan.Document group = groupKeys.get(i);
+            String g = group.name;
+            List<ComicPlan.Document> files = groups.get(group);
+            Collections.sort(files);
             List<ComicPlan.Page> pages = new ArrayList<>();
             int issues = 0;
-            for (File f : files) {
+            for (ComicPlan.Document image : files) {
+                File f = image.file;
                 try {
                     ComicImage.Info inf = ComicImage.inspect(f, 50_000_000L);
                     int pno = pages.size() + 1;
@@ -88,11 +90,31 @@ final class ComicPublishBridge {
             if (!ch.pages.isEmpty()) { w.coverUrl = ch.pages.get(0).filePath; break; }
         }
         return new ImportedBook(w, ignored[0]);
+        } catch (Exception failure) {
+            deleteOwnCacheDir(base);
+            throw failure;
+        } catch (Error failure) {
+            deleteOwnCacheDir(base);
+            throw failure;
+        }
+    }
+
+    private static void deleteOwnCacheDir(File dir) {
+        if (dir == null || !dir.exists()) return;
+        File[] children = dir.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                if (child.isDirectory()) deleteOwnCacheDir(child);
+                else if (child.exists()) child.delete();
+            }
+        }
+        dir.delete();
     }
 
     private static void walkTree(Context context, Uri treeUri, String parentDocId, String relPath, File destDir,
-                                 int depth, Map<String, List<File>> groups, int[] ignored) throws Exception {
+                                 int depth, Map<ComicPlan.Document, List<ComicPlan.Document>> groups, int[] ignored) throws Exception {
         if (depth > 4) return;
+        ComicPlan.Document chapter = new ComicPlan.Document(relPath, parentDocId, destDir);
         Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId);
         try (Cursor c = context.getContentResolver().query(childrenUri,
                 new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -100,7 +122,7 @@ final class ComicPublishBridge {
                         DocumentsContract.Document.COLUMN_MIME_TYPE,
                         DocumentsContract.Document.COLUMN_SIZE},
                 null, null, DocumentsContract.Document.COLUMN_DISPLAY_NAME)) {
-            if (c == null) return;
+            if (c == null) throw new IOException("无法读取所选目录");
             while (c.moveToNext()) {
                 String id = c.getString(0);
                 String name = c.getString(1) == null ? "file" : c.getString(1);
@@ -116,14 +138,14 @@ final class ComicPublishBridge {
                 } else {
                     String lower = name.toLowerCase(Locale.ROOT);
                     if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png")) {
-                        File out = new File(destDir, String.format(Locale.ROOT, "p%05d_", System.nanoTime() & 0xffffffffL) + UUID.randomUUID().toString().substring(0, 6) + (lower.endsWith(".png") ? ".png" : ".jpg"));
+                        File out = File.createTempFile("page-", lower.endsWith(".png") ? ".png" : ".jpg", destDir);
                         try (InputStream in = context.getContentResolver().openInputStream(docUri);
                              FileOutputStream fos = new FileOutputStream(out)) {
                             if (in == null) throw new IOException("cannot open " + name);
                             byte[] buf = new byte[65536];
                             for (int n; (n = in.read(buf)) != -1; ) fos.write(buf, 0, n);
                         }
-                        groups.computeIfAbsent(relPath, k -> new ArrayList<>()).add(out);
+                        groups.computeIfAbsent(chapter, k -> new ArrayList<>()).add(new ComicPlan.Document(name, id, out));
                     } else if (!name.startsWith(".")) {
                         ignored[0]++;
                     }
@@ -162,43 +184,35 @@ final class ComicPublishBridge {
      * writes into a MediaStore IS_PENDING row, verifies SHA-256 after re-read, renames
      * exclusively (candidate (1)..(31) avoidance), indexes under comic prefs only.
      */
-    static String[] publishArchive(Context context, File archive, String displayName) throws Exception {
-        String id = UUID.randomUUID().toString().replace("-", "");
+    static synchronized String[] publishArchive(Context context, String taskId, File archive,
+                                                String displayName, String digest) throws IOException {
+        // Stable per-output identity lets a retry find the same journal or index even after process death.
+        String key = taskId + "|" + archive.getName() + "|" + digest;
+        String id = UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                .toString().replace("-", "");
         ComicStore store = new ComicStore(context, id);
         File folder = store.folder;
-        folder.mkdirs();
-        File primary = new File(folder, "primary");
-        try (InputStream in = new FileInputStream(archive);
-             FileOutputStream out = new FileOutputStream(primary)) {
-            byte[] buf = new byte[65536];
-            for (int n; (n = in.read(buf)) != -1; ) out.write(buf, 0, n);
-            out.getFD().sync();
+        if (Publication.recover(folder, store) == Publication.State.CHECK)
+            throw new IOException("上次发布尚待核对");
+        if (store.publishedUri() == null) {
+            Publication.require(archive.isFile());
+            if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("无法创建发布目录");
+            File primary = new File(folder, "primary");
+            try (FileOutputStream out = new FileOutputStream(primary)) {
+                Files.copy(archive.toPath(), out);
+                out.getFD().sync();
+            }
+            Publication.require(digest.equals(ComicPlan.sha256File(primary)));
+            Publication p = new Publication(folder, displayName);
+            p.create(store, out -> Files.copy(primary.toPath(), out));
         }
-        Publication p = new Publication(folder, displayName);
-        try {
-            String uri = p.create(store, out -> {
-                try (InputStream in = new FileInputStream(primary)) {
-                    byte[] buf = new byte[65536];
-                    for (int n; (n = in.read(buf)) != -1; ) out.write(buf, 0, n);
-                }
-            });
-            primary.delete();
-            return new String[]{uri, store.publishedName() != null ? store.publishedName() : displayName};
-        } catch (Exception e) {
-            primary.delete();
-            throw e;
+        // Publication.create returns a display name. Only the committed index supplies the URI.
+        String uri = store.publishedUri();
+        String name = store.publishedName();
+        Publication.require(uri != null && name != null);
+        try (InputStream in = store.input(uri)) {
+            Publication.require(digest.equals(ComicPlan.sha256Stream(in)));
         }
-    }
-
-    /** For online jobs whose products are already on disk, publish each verified archive once. */
-    static List<String> publishJobProducts(Context context, List<File> verifiedFiles) throws Exception {
-        List<String> uris = new ArrayList<>();
-        for (File f : verifiedFiles) {
-            String name = f.getName();
-            // Strip leading work prefix collisions handled by Publication candidate rename.
-            String[] res = publishArchive(context, f, name);
-            uris.add(res[0]);
-        }
-        return uris;
+        return new String[]{uri, name};
     }
 }

@@ -81,16 +81,17 @@ class LanSyncClient:
         self.tls_pin_sha256 = pin
         self.timeout = float(timeout)
 
-    def _open_conn(self) -> http.client.HTTPConnection:
+    def _open_conn(self, timeout: float | None = None) -> http.client.HTTPConnection:
+        effective = self.timeout if timeout is None else timeout
         if self.tls_pin_sha256:
             return _PinnedHTTPSConnection(
-                self.host, self.port, pin_sha256=self.tls_pin_sha256, timeout=self.timeout,
+                self.host, self.port, pin_sha256=self.tls_pin_sha256, timeout=effective,
             )
-        return http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
+        return http.client.HTTPConnection(self.host, self.port, timeout=effective)
 
     def _request(self, method: str, path: str, *, body: bytes = b"",
                  headers: dict[str, str] | None = None, signed: bool = True,
-                 meta_digest: str = "") -> tuple[int, dict]:
+                 meta_digest: str = "", timeout: float | None = None) -> tuple[int, dict]:
         req_headers = dict(headers or {})
         if signed:
             if not self.session_key_hex:
@@ -109,7 +110,7 @@ class LanSyncClient:
                 "X-Luma-Sign": sig,
             })
         req_headers["Content-Length"] = str(len(body))
-        conn = self._open_conn()
+        conn = self._open_conn(timeout=timeout)
         try:
             conn.request(method, path, body=body, headers=req_headers)
             resp = conn.getresponse()
@@ -203,6 +204,7 @@ class LanSyncClient:
         return self._request(
             "POST", "/v1/resolve", body=body,
             headers={"Content-Type": "application/json; charset=utf-8"},
+            timeout=70.0,  # server allows up to 60s for resolution + transport margin
         )
 
     def send_config_bundle(self, bundle: dict) -> tuple[int, dict]:

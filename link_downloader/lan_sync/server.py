@@ -57,6 +57,7 @@ class LanSyncServer:
         self._on_event = on_event
         self._resolver_fn = resolver_fn
         self._resolve_sem = threading.BoundedSemaphore(2)
+        self._stop_event = threading.Event()
         self._allow_legacy_pair = bool(allow_legacy_pair)
         self.use_tls = bool(use_tls)
         self.tls_fingerprint: str = ""
@@ -350,7 +351,20 @@ class LanSyncServer:
                     result: object = None
                     error_code = ""
                     try:
-                        result = resolver(clean["url"])
+                        if owner._stop_event.is_set():
+                            raise ResolveError("resolver_unavailable")
+                        # Prefer passing the server stop event so resolvers with tree-kill cleanup can
+                        # abort immediately when the server shuts down; fall back to 1-arg callables.
+                        try:
+                            import inspect as _inspect
+                            accepts_cancel = any(p.kind in (_inspect.Parameter.POSITIONAL_OR_KEYWORD, _inspect.Parameter.VAR_POSITIONAL)
+                                                 for p in list(_inspect.signature(resolver).parameters.values())[1:])
+                        except (TypeError, ValueError):
+                            accepts_cancel = False
+                        if accepts_cancel:
+                            result = resolver(clean["url"], owner._stop_event)
+                        else:
+                            result = resolver(clean["url"])
                     except ResolveError as exc:
                         error_code = exc.code
                     except Exception:
@@ -491,6 +505,7 @@ class LanSyncServer:
                 self._tls_temp_dir = None
                 self.tls_fingerprint = ""
                 raise
+        self._stop_event.clear()
         self._httpd = httpd
         self.actual_port = int(httpd.server_address[1])
         t = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True, name="luma-lan-sync")
@@ -499,6 +514,7 @@ class LanSyncServer:
         return self.actual_port
 
     def stop(self) -> None:
+        self._stop_event.set()
         httpd, thread = self._httpd, self._thread
         tls_dir = self._tls_temp_dir
         self._httpd = None

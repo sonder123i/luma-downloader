@@ -341,12 +341,65 @@ public final class LanSync {
         }
     }
 
+    public static int readTimeoutMs(String path) {
+        return "/v1/resolve".equals(path) ? 65_000 : 15_000;
+    }
+
+    /** In-memory identity for an already validated direct link. Preserve signed paths and queries. */
+    public static URI directKey(String clean) {
+        URI uri = URI.create(clean.trim());
+        String path = uri.getRawPath();
+        String query = uri.getRawQuery();
+        int port = uri.getPort();
+        return URI.create("https://" + uri.getHost().toLowerCase(Locale.ROOT)
+                + (port < 0 || port == 443 ? "" : ":" + port)
+                + (path.isEmpty() ? "/" : path) + (query == null ? "" : "?" + query));
+    }
+
     /** Public HTTPS direct link validated for local download planning (stricter than generic handoff). */
     public static String safePublicHttpsDownloadUrl(String raw) {
         String clean = sanitizeHandoffUrl(raw);
         if (clean == null) return null;
         if (!clean.regionMatches(true, 0, "https://", 0, 8)) return null;
-        return clean;
+        try {
+            String host = new URI(clean).getHost();
+            if (host == null) return null;
+            String h = host.toLowerCase(Locale.ROOT); if (h.startsWith("[") && h.endsWith("]")) h = h.substring(1, h.length() - 1);
+            // Reject non-canonical numeric IPv4 forms (e.g. 127.1, 2130706433, 0x7f000001, trailing octal 0177.0.0.1)
+            // that InetAddress.getByName might interpret as loopback/private addresses.
+            if (h.matches("[0-9.]+")) {
+                String[] parts = h.split("[.]", -1);
+                if (parts.length != 4) return null;
+                for (String part : parts) {
+                    if (part.isEmpty() || (part.length() > 1 && part.charAt(0) == '0')) return null;
+                    int v = Integer.parseInt(part);
+                    if (v > 255) return null;
+                }
+            } else if (h.matches("[0-9xXa-fA-F]+") && (h.matches("[0-9]{9,}") || h.startsWith("0x") || h.startsWith("0X"))) {
+                return null;
+            }
+            InetAddress resolved = InetAddress.getByName(h);
+            if (!isPublicAddressStrict(resolved)) return null;
+            return clean;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean isPublicAddressStrict(InetAddress addr) {
+        byte[] b = addr.getAddress();
+        if (b.length == 4) return isPublicIpv4(b);
+        if (b.length == 16) {
+            boolean v4Mapped = true;
+            for (int i = 0; i < 10; i++) if (b[i] != 0) { v4Mapped = false; break; }
+            if (v4Mapped && (b[10] & 0xFF) == 0xFF && (b[11] & 0xFF) == 0xFF)
+                return isPublicIpv4(new byte[]{b[12], b[13], b[14], b[15]});
+            if (addr.isLoopbackAddress() || addr.isLinkLocalAddress() || addr.isAnyLocalAddress()
+                    || addr.isMulticastAddress() || addr.isSiteLocalAddress() || ((b[0] & 0xFE) == 0xFC)) return false;
+            // Also reject documentation/other reserved ranges conservatively (not in 2000::/3 global unicast).
+            return (b[0] & 0xE0) == 0x20;
+        }
+        return false;
     }
 
     /** Sanitized, user-actionable Chinese reason for L07 resolve failures (never echoes URL/headers). */
@@ -354,7 +407,7 @@ public final class LanSync {
         Throwable cur = err;
         for (int i = 0; i < 6 && cur != null; i++, cur = cur.getCause()) {
             if (cur instanceof java.net.SocketTimeoutException)
-                return "电脑端解析超时（超过 15 秒），输入草稿已保留，可直接重试。";
+                return "电脑端解析超时（等待响应超过 " + (readTimeoutMs("/v1/resolve") / 1000) + " 秒），输入草稿已保留，可直接重试。";
             if (cur instanceof java.net.UnknownHostException)
                 return "找不到电脑地址（网络不可达），输入草稿已保留，请检查局域网后重试。";
             if (cur instanceof java.net.ConnectException)
@@ -631,13 +684,17 @@ public final class LanSync {
             String scheme = isTlsEnabled() ? "https" : "http";
             URL url = new URL(scheme + "://" + hostPart + ":" + port + path);
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            activeConnection.set(conn);
+            try {
+            checkActive();
             if (isTlsEnabled()) {
                 HttpsURLConnection https = (HttpsURLConnection) conn;
                 https.setSSLSocketFactory(pinnedSocketFactory);
                 https.setHostnameVerifier(pinnedHostnameVerifier);
             }
             conn.setConnectTimeout(5000);
-            conn.setReadTimeout(15000);
+            // The desktop inspect worker has a 60 s deadline. Other LAN calls stay short.
+            conn.setReadTimeout(readTimeoutMs(path));
             conn.setRequestMethod(method);
             conn.setInstanceFollowRedirects(false);
             if (contentType != null && !contentType.isEmpty()) {
@@ -659,21 +716,45 @@ public final class LanSync {
             if (payload.length > 0 || "POST".equals(method) || "PUT".equals(method)) {
                 conn.setDoOutput(true);
                 conn.setFixedLengthStreamingMode(payload.length);
+                checkActive();
                 try (OutputStream os = conn.getOutputStream()) {
+                    checkActive();
                     os.write(payload);
                 }
             }
+            checkActive();
             int code = conn.getResponseCode();
             InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
-            String respBody = is == null ? "" : readAllUtf8(is);
-            conn.disconnect();
-            return new HttpResult(code, respBody);
+            try {
+                String respBody = is == null ? "" : readAllUtf8(is);
+                return new HttpResult(code, respBody);
+            } finally {
+                if (is != null) { try { is.close(); } catch (Exception ignored) {} }
+            }
+            } finally {
+                conn.disconnect();
+                activeConnection.compareAndSet(conn, null);
+            }
+        }
+
+        private final java.util.concurrent.atomic.AtomicReference<HttpURLConnection> activeConnection =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        private volatile boolean closed;
+        private void checkActive() throws java.io.InterruptedIOException {
+            if (closed) throw new java.io.InterruptedIOException("LAN client closed");
+        }
+        /** Disconnect permanently, including the gap between pair/init and pair/confirm. */
+        public void cancelActive() {
+            closed = true;
+            HttpURLConnection c = activeConnection.getAndSet(null);
+            if (c != null) { try { c.disconnect(); } catch (RuntimeException ignored) {} }
         }
 
         /** Two-step key-confirmed X25519 pairing.
          *  Client submits clientProof FIRST; server locks out after 5 wrong guesses
          *  and returns serverProof ONLY upon success (no single-request offline oracle). */
         public HttpResult pairSecure(String code) throws Exception {
+            checkActive();
             byte[] cPriv = new byte[32];
             RNG.nextBytes(cPriv);
             byte[] cPub = x25519(cPriv, X25519_BASEPOINT);
@@ -685,8 +766,10 @@ public final class LanSync {
                     + "\",\"clientNonce\":\"" + cNonceHex + "\"}";
             HttpResult r1 = request("POST", "/v1/pair/init", initJson.getBytes(StandardCharsets.UTF_8),
                     "application/json; charset=utf-8", false, null, null, "", null);
-            if (r1.status != 200 || (!r1.body.contains("\"ok\": true") && !r1.body.contains("\"ok\":true"))) {
-                return r1;
+            checkActive();
+            if (r1.status != 200) return r1;
+            if (!pairAccepted(r1.body)) {
+                return new HttpResult(403, "{\"ok\":false,\"error\":\"pair_not_accepted\"}");
             }
             String sPubHex = extractJsonString(r1.body, "serverPub");
             String sNonceHex = extractJsonString(r1.body, "serverNonce");
@@ -718,10 +801,12 @@ public final class LanSync {
             String expServerProof = hmacHex(proofKey, "server|" + cleanCode + "|" + transcriptHex);
             String confirmJson = "{\"pairId\":\"" + jsonEscape(pairId)
                     + "\",\"clientProof\":\"" + clientProof + "\"}";
+            checkActive();
             HttpResult r2 = request("POST", "/v1/pair/confirm", confirmJson.getBytes(StandardCharsets.UTF_8),
                     "application/json; charset=utf-8", false, null, null, "", null);
-            if (r2.status != 200 || (!r2.body.contains("\"ok\": true") && !r2.body.contains("\"ok\":true"))) {
-                return r2;
+            if (r2.status != 200) return r2;
+            if (!pairAccepted(r2.body)) {
+                return new HttpResult(403, "{\"ok\":false,\"error\":\"pair_not_accepted\"}");
             }
             String sProof = extractJsonString(r2.body, "serverProof");
             if (sProof == null || !isHex(sProof.trim(), 64, 64)
@@ -730,8 +815,34 @@ public final class LanSync {
                         sProof.trim().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.US_ASCII))) {
                 return new HttpResult(403, "{\"ok\":false,\"error\":\"server_proof_mismatch\"}");
             }
+            checkActive();
             this.sessionKeyHex = toHex(sessionKey);
             return r2;
+        }
+
+        // Only a top-level boolean can signal success. Skip quoted values and nested objects.
+        private static boolean pairAccepted(String body) {
+            int depth = 0;
+            for (int i = 0; i < body.length(); i++) {
+                char c = body.charAt(i);
+                if (c == '{' || c == '[') depth++;
+                else if (c == '}' || c == ']') depth--;
+                else if (c == '"') {
+                    int start = i;
+                    while (++i < body.length() && body.charAt(i) != '"') {
+                        if (body.charAt(i) == '\\') i++;
+                    }
+                    if (depth == 1 && body.startsWith("\"ok\"", start)) {
+                        int pos = i + 1;
+                        while (pos < body.length() && Character.isWhitespace(body.charAt(pos))) pos++;
+                        if (pos < body.length() && body.charAt(pos) == ':') {
+                            return java.util.regex.Pattern.compile("\\s*true\\s*[,}]")
+                                    .matcher(body).region(pos + 1, body.length()).lookingAt();
+                        }
+                    }
+                }
+            }
+            return false;
         }
 
         public HttpResult pair(String code) throws Exception {

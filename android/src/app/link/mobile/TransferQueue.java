@@ -1,6 +1,8 @@
 package app.link.mobile;
 
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * In-process transfer queue. Android-free so ordering, pause and resume races can be
@@ -15,6 +17,15 @@ import java.util.*;
  * one that was paused-and-resumed or discarded-and-restarted in the meantime.
  */
 final class TransferQueue {
+    // Leave room for two transfers while two previous jobs merge or publish.
+    // Local SAF copies never wait behind workers blocked on network policy.
+    static ExecutorService workers(boolean localCopy) {
+        return Executors.newFixedThreadPool(localCopy ? 1 : 4, job -> {
+            Thread thread=new Thread(job,localCopy ? "luma-copy" : "luma-video");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
     enum State { QUEUED, RUNNING, PAUSED }
     private static final class Entry {
         final String id;
@@ -83,14 +94,40 @@ final class TransferQueue {
         Entry entry=entries.get(id);
         if(entry!=null) entry.writer=false;
     }
+    /** End this writer's claim while keeping the entry (used by net-held pause to keep a PAUSED entry). */
+    synchronized boolean endWriterForKeep(String id,int token) {
+        Entry entry=entries.get(id);
+        if(entry==null || entry.startToken!=token || !entry.writer)return false;
+        entry.writer=false;
+        return true;
+    }
+    /** A rejected or duplicate callback never owns a live writer, even for the same token. */
+    synchronized boolean dropUnstarted(String id,int token) {
+        Entry entry=entries.get(id);
+        if(entry==null || entry.startToken!=token || entry.writer)return false;
+        entries.remove(id);
+        return true;
+    }
+    /** Retire only this generation, atomically with release of the writer. */
+    synchronized boolean finish(String id,int token,boolean abort) {
+        Entry entry=entries.get(id);
+        if(entry==null || entry.startToken!=token || !entry.writer)return false;
+        entry.writer=false;
+        if(!abort && entry.state==State.PAUSED)return false;
+        entries.remove(id);
+        return true;
+    }
     /** Pause a queued or running item and invalidate its run token; null when not pausable. */
     synchronized State pause(String id) {
+        return pauseToken(id,null);
+    }
+    /** Pause only when entry belongs to expectedToken (null means any); stale workers never pause a new entry. */
+    synchronized State pauseToken(String id,Integer expectedToken) {
         Entry entry=entries.get(id);
         if(entry==null || entry.state==State.PAUSED) return null;
+        if(expectedToken!=null && entry.startToken!=expectedToken.intValue()) return null;
         State previous=entry.state;
         entry.state=State.PAUSED;
-        // The start token stays, so a request already in flight is still accepted and only
-        // recorded as paused; the generation moves so that request cannot begin running.
         entry.generation=++tokens;
         return previous;
     }

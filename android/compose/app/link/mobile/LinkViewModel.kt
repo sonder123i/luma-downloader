@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
@@ -63,7 +65,84 @@ internal data class BiliCardState(
     val streamState: BiliStreamState = BiliStreamState(),
     val checkedPartCids: Set<Long> = emptySet(),
     val multiTargetQuality: Int = 0,
+    val wifiOnly: Boolean = false,
     val batchBusy: Boolean = false,
+)
+
+internal data class CnCardState(
+    val loading: Boolean = false,
+    val error: String? = null,
+    val post: CnMediaModels.Post? = null,
+    val selectedIds: Set<String> = emptySet(),
+    val previewItem: CnMediaModels.MediaItem? = null,
+    val wifiOnly: Boolean = false,
+    val enqueueBusy: Boolean = false,
+)
+
+internal data class ResolvedCnSeriesItem(
+    val videoId: String,
+    val ordinal: Int,
+    val epTitle: String,
+    val post: CnMediaModels.Post,
+)
+
+internal data class CnSeriesCardState(
+    val pageNotice: String = "",
+    val loading: Boolean = false,
+    val error: String? = null,
+    val ref: CnSeriesParser.Ref? = null,
+    val title: String = "",
+    val episodes: List<CnSeriesParser.Episode> = emptyList(),
+    val checkedIds: Set<String> = emptySet(),
+    val resolving: Boolean = false,
+    val resolveProgress: String = "",
+    val resolved: List<ResolvedCnSeriesItem> = emptyList(),
+    val perPostSelections: Map<String, Set<String>> = emptyMap(),
+    val enqueueBusy: Boolean = false,
+    val wifiOnly: Boolean = false,
+)
+
+internal enum class ListOutput(val label: String, val side: RecoveryPlan.Kind? = null) {
+    VIDEO("视频"), AUDIO("原音轨 M4A"), SRT("字幕 SRT", RecoveryPlan.Kind.BILI_SRT),
+    ASS("弹幕 ASS", RecoveryPlan.Kind.BILI_ASS), XML("原始 XML", RecoveryPlan.Kind.BILI_XML)
+}
+
+internal data class ArchiveRow(val entry: BiliListParser.ArchiveEntry, val part: PublicMedia.Part?) {
+    val subtitle = if (part == null) entry.videoId() else "P${part.pageInBvid} · ${part.title}"
+    val seconds = part?.durationSec ?: entry.durationSec
+    val key = if (part == null) entry.videoId() else "${entry.videoId()}:${part.cid}"
+}
+
+internal data class BiliListCardState(
+    val loading: Boolean = false,
+    val error: String? = null,
+    val target: BiliListParser.Target? = null,
+    val title: String = "",
+    val archives: List<BiliListParser.ArchiveEntry> = emptyList(),
+    val bangumi: List<BiliListParser.BangumiEp> = emptyList(),
+    val skippedCount: Int = 0,
+    val truncatedNote: String = "",
+    val checkedKeys: Set<String> = emptySet(),
+    val targetQuality: Int = 0,
+    val outputs: Set<ListOutput> = setOf(ListOutput.VIDEO),
+    val expanded: Map<String, List<PublicMedia.Part>> = emptyMap(),
+    val expanding: String? = null,
+    val wifiOnly: Boolean = false,
+    val batchBusy: Boolean = false,
+) {
+    fun rows() = archives.flatMap { entry ->
+        expanded[entry.videoId()]?.map { ArchiveRow(entry, it) } ?: listOf(ArchiveRow(entry, null))
+    }
+}
+
+internal data class BiliOpusCardState(
+    val loading: Boolean = false,
+    val error: String? = null,
+    val gallery: BiliOpusParser.Gallery? = null,
+    val selectedIdentities: Set<String> = emptySet(),
+    val includeLive: Boolean = false,
+    val wifiOnly: Boolean = false,
+    val enqueueBusy: Boolean = false,
 )
 
 internal data class BiliMultiConfirmDialog(
@@ -72,6 +151,7 @@ internal data class BiliMultiConfirmDialog(
     val qualityLabel: String,
     val targetQuality: Int,
     val selectedCids: Set<Long>,
+    val wifiOnly: Boolean,
 )
 
 internal data class DocProposal(
@@ -95,6 +175,7 @@ internal sealed interface BatchConfirmModal {
         val summary: String,
         val settings: String,
         val added: List<DirectBatch.Item>,
+        val itemNotes: String = "",
     ) : BatchConfirmModal
 }
 
@@ -147,44 +228,59 @@ internal data class PanSheetState(
     val stage: PanStage = PanStage.Connect,
 )
 
+internal data class ResetTarget(val id: String, val name: String, val receipt: String?, val token: String)
+
 internal data class LinkUiState(
     val tab: MainTab = MainTab.CREATE,
     val inputText: String = "",
-    val summaryText: String = "微光下载器支持 B 站、123 云盘直链、Dropbox 和 HTTPS 媒体直链。",
+    val summaryText: String = "",
     val plannedItems: List<LinkPlanner.Item> = emptyList(),
     val directOptions: Map<Int, DirectPickOptions> = emptyMap(),
     val biliStates: Map<Int, BiliCardState> = emptyMap(),
+    val cnStates: Map<Int, CnCardState> = emptyMap(),
+    val cnSeriesStates: Map<Int, CnSeriesCardState> = emptyMap(),
+    val biliListStates: Map<Int, BiliListCardState> = emptyMap(),
+    val biliOpusStates: Map<Int, BiliOpusCardState> = emptyMap(),
     val dropboxStates: Map<Int, AsyncPanelState> = emptyMap(),
     val unsupportedSeen: Int = 0,
     val docLoading: Boolean = false,
     val docError: String? = null,
     val taskFilter: Int = 0,
     val taskLimit: Int = 20,
+    val featuredTask: TaskSnapshot.Card? = null,
+    val homeSubmitted: Boolean = false,
     val taskCards: List<TaskSnapshot.Card> = emptyList(),
     val legacyCards: List<LegacyTaskItem> = emptyList(),
     val legacyError: Boolean = false,
     val totalCount: Int = 0,
     val finishedCount: Int = 0,
     val shownCount: Int = 0,
+    val matchedCount: Int = 0,
     val hasMore: Boolean = false,
     val runningCount: Int = 0,
     val queuedCount: Int = 0,
     val pausedCount: Int = 0,
-    val restorableSealedCount: Int = 0,
+    val failedTargets: Map<String, String?> = emptyMap(),
+    val failedAttachments: Map<String, String> = emptyMap(),
+    val retryingFailures: Boolean = false,
+    val sealedTargets: Map<String, String?> = emptyMap(),
     val bulkRestoring: Boolean = false,
     val batchModal: BatchConfirmModal? = null,
     val docModal: List<DocProposal>? = null,
     val discardTarget: Pair<String, String>? = null,
+    val resetCheckTarget: ResetTarget? = null,
     val forgetTarget: Pair<String, Boolean>? = null,
     val showRemoveIdleConfirm: Boolean = false,
     val biliPickerModal: BiliPickerModal? = null,
     val biliMultiConfirm: BiliMultiConfirmDialog? = null,
     val panSheet: PanSheetState = PanSheetState(),
 ) {
+    val failedResumableCount: Int get() = failedTargets.size
+    val restorableSealedCount: Int get() = sealedTargets.size
     val batchCount: Int
         get() = plannedItems.count { it.batchable }
     val selectedBatchCount: Int
-        get() = plannedItems.count { it.batchable && (directOptions[it.line]?.selected == true) }
+        get() = plannedItems.count { it.batchable && (directOptions[it.cardId]?.selected == true) }
     val activeQueueBadgeCount: Int
         get() = (totalCount - finishedCount).coerceAtLeast(0)
 }
@@ -195,6 +291,7 @@ internal sealed interface UiEvent {
     data object RequestNotifyPermission : UiEvent
     data class OpenUri(val uri: Uri, val mimeType: String?) : UiEvent
     data class OpenExternalUrl(val url: String) : UiEvent
+    data class NavigateTo(val tab: MainTab) : UiEvent
 }
 
 internal class LinkViewModel(
@@ -210,7 +307,6 @@ internal class LinkViewModel(
         LinkUiState(
             tab = savedState.get<String>("tabName")?.let { name -> MainTab.entries.firstOrNull { it.name == name } }
                 ?: if (savedState.get<Boolean>("tasks") == true) MainTab.TASKS else MainTab.CREATE,
-            inputText = savedState.get<String>("input") ?: "",
             taskFilter = (savedState.get<Int>("filter") ?: 0).coerceIn(0, 2),
             taskLimit = (savedState.get<Int>("limit") ?: 20).coerceAtLeast(20),
         )
@@ -220,17 +316,18 @@ internal class LinkViewModel(
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 32)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
-    private var revision = 0
+    @Volatile private var revision = 0
     private var batch = DirectBatch()
-    private val batchItems = LinkedHashMap<Int, DirectBatch.Item>()
-    private var placeholdersAdded = 0
+    private val confirmation = DirectBatch.Confirmation()
+    private var summaryJob: Job? = null
 
     private val parseJobs = ConcurrentHashMap<String, Job>()
     private var docJob: Job? = null
     private var tickerJob: Job? = null
+    private var refreshJob: Job? = null
+    private var refreshRequested = false
 
     private val restoringIds = ConcurrentHashMap.newKeySet<String>()
-    private val biliBatchRunning = ConcurrentHashMap.newKeySet<Int>()
 
     // 123 Pan session lives purely in memory for the sheet lifecycle
     private data class PanLoc(val title: String, val parent: Long, val cursor: Long)
@@ -241,9 +338,10 @@ internal class LinkViewModel(
     private var panCurrentLoc: PanLoc = PanLoc("我的文件", 0L, 0L)
 
     init {
-        if (savedState.get<Boolean>("parsed") == true && _uiState.value.inputText.isNotBlank()) {
-            identify()
-        }
+        TransferService.reconcileOnStart(app)
+        // Drop keys persisted by earlier releases. The raw input lives only in this ViewModel.
+        savedState.remove<String>("input")
+        savedState.remove<Boolean>("parsed")
         startTicker()
         refreshTasks()
     }
@@ -252,7 +350,40 @@ internal class LinkViewModel(
         _events.tryEmit(UiEvent.Toast(msg))
     }
 
+    private fun invalidateChangedAccounts() {
+        val changed = AccountVault.instance.takeChanges()
+        val state = _uiState.value
+        if (changed.isEmpty() || state.plannedItems.isEmpty()) return
+        val affected = state.plannedItems.filter { item ->
+            when (item.kind) {
+                LinkPlanner.Kind.BILI, LinkPlanner.Kind.BILI_LIST, LinkPlanner.Kind.BILI_OPUS -> SiteAuth.Site.BILI in changed
+                LinkPlanner.Kind.CN_MEDIA -> when (item.source) {
+                    "douyin" -> SiteAuth.Site.DY in changed
+                    "xiaohongshu" -> SiteAuth.Site.XHS in changed
+                    "kuaishou" -> SiteAuth.Site.KS in changed
+                    else -> false
+                }
+                else -> false
+            }
+        }
+        if (affected.isEmpty()) return
+        val id = affected.first().cardId
+        val failed = state.cnStates[id]?.error != null || state.cnSeriesStates[id]?.error != null ||
+            state.biliStates[id]?.error != null || state.biliStates[id]?.streamState?.error != null ||
+            state.biliListStates[id]?.error != null || state.biliOpusStates[id]?.error != null
+        // Never submit, retry an unrelated URL or reuse stream choices from a previous account.
+        if (state.plannedItems.size == 1 && failed && changed.size == 1 &&
+            AccountVault.instance.hasRecord(changed.first()) &&
+            LinkPlanner.plan(state.inputText).items.singleOrNull()?.url == affected.first().url) {
+            identifyFromHome()
+        } else {
+            identify()
+            emitToast("授权已变化，已清除原解析结果，请重新核对选择。")
+        }
+    }
+
     fun startTicker() {
+        invalidateChangedAccounts()
         if (tickerJob?.isActive == true) return
         tickerJob = viewModelScope.launch {
             while (isActive) {
@@ -277,6 +408,7 @@ internal class LinkViewModel(
         }
         savedState["tasks"] = (tab == MainTab.TASKS)
         savedState["tabName"] = tab.name
+        _events.tryEmit(UiEvent.NavigateTo(tab))
         if (tab == MainTab.TASKS) refreshTasks()
     }
 
@@ -284,12 +416,10 @@ internal class LinkViewModel(
         val capped = if (newText.length > 16384) newText.substring(0, 16384) else newText
         if (capped == _uiState.value.inputText) return
         resetParsedState()
-        savedState["input"] = capped
-        savedState["parsed"] = false
         _uiState.update {
             it.copy(
                 inputText = capped,
-                summaryText = "微光下载器支持 B 站、123 云盘直链、Dropbox 和 HTTPS 媒体直链。",
+                summaryText = "",
             )
         }
     }
@@ -308,17 +438,32 @@ internal class LinkViewModel(
 
     fun clearInput() {
         resetParsedState()
-        savedState["input"] = ""
-        savedState["parsed"] = false
         _uiState.update {
             it.copy(
                 inputText = "",
-                summaryText = "微光下载器支持 B 站、123 云盘直链、Dropbox 和 HTTPS 媒体直链。",
+                summaryText = "",
             )
         }
     }
 
-    fun pasteAndIdentify() {
+    fun pasteAndIdentify() = pasteText(false)
+
+    fun pasteFromHome() = pasteText(true)
+
+    fun identifyFromHome() {
+        identify()
+        // One explicit paste/parse may resolve a public post. Never submit it automatically.
+        val item = _uiState.value.plannedItems.singleOrNull() ?: return
+        when (item.kind) {
+            LinkPlanner.Kind.CN_MEDIA -> inspectCnMedia(item)
+            LinkPlanner.Kind.BILI -> inspectBiliVideo(item)
+            LinkPlanner.Kind.BILI_LIST -> inspectBiliList(item)
+            LinkPlanner.Kind.BILI_OPUS -> inspectBiliOpus(item)
+            else -> Unit
+        }
+    }
+
+    private fun pasteText(fromHome: Boolean) {
         val clipText = try {
             val cm = app.getSystemService(ClipboardManager::class.java)
             if (cm != null && cm.hasPrimaryClip()) {
@@ -333,14 +478,12 @@ internal class LinkViewModel(
             return
         }
         val capped = if (clipText.length > 16384) clipText.substring(0, 16384) else clipText
-        savedState["input"] = capped
         _uiState.update { it.copy(inputText = capped) }
-        identify(capped)
+        if (fromHome) identifyFromHome() else identify(capped)
     }
 
     fun handleIncomingShareText(sharedText: String) {
         val capped = if (sharedText.length > 16384) sharedText.substring(0, 16384) else sharedText
-        savedState["input"] = capped
         navigate(MainTab.CREATE, resetFilter = false)
         _uiState.update { it.copy(inputText = capped) }
         identify(capped)
@@ -353,16 +496,21 @@ internal class LinkViewModel(
         docJob?.cancel()
         docJob = null
         batch = DirectBatch()
-        batchItems.clear()
-        placeholdersAdded = 0
+        invalidateBatchSummary()
         _uiState.update {
             it.copy(
+                homeSubmitted = false,
                 plannedItems = emptyList(),
                 directOptions = emptyMap(),
                 biliStates = emptyMap(),
+                cnStates = emptyMap(),
+                cnSeriesStates = emptyMap(),
+                biliListStates = emptyMap(),
+                biliOpusStates = emptyMap(),
                 dropboxStates = emptyMap(),
                 unsupportedSeen = 0,
                 batchModal = null,
+                docModal = null,
                 biliPickerModal = null,
                 biliMultiConfirm = null,
                 docLoading = false,
@@ -376,28 +524,37 @@ internal class LinkViewModel(
         resetParsedState()
         val planned = LinkPlanner.plan(source)
         if (planned.tooMany) {
-            savedState["parsed"] = false
             _uiState.update { it.copy(summaryText = planned.summaryText()) }
             return
         }
         val opts = LinkedHashMap<Int, DirectPickOptions>()
         val bili = LinkedHashMap<Int, BiliCardState>()
+        val cn = LinkedHashMap<Int, CnCardState>()
+        val cnSeries = LinkedHashMap<Int, CnSeriesCardState>()
+        val biliList = LinkedHashMap<Int, BiliListCardState>()
+        val biliOpus = LinkedHashMap<Int, BiliOpusCardState>()
         val dropbox = LinkedHashMap<Int, AsyncPanelState>()
         for (item in planned.items) {
             if (item.batchable) {
                 val id = sha256Key(item.resolvedUrl)
-                opts[item.line] = DirectPickOptions(wifiOnly = !transferIndex.contains("$id.file") &&
+                opts[item.cardId] = DirectPickOptions(wifiOnly = !transferIndex.contains("$id.file") &&
                     transferIndex.getBoolean("$id.wifi", false))
             }
-            if (item.kind == LinkPlanner.Kind.BILI) bili[item.line] = BiliCardState()
-            if (item.kind == LinkPlanner.Kind.DROPBOX_FILE) dropbox[item.line] = AsyncPanelState.Idle
+            if (item.kind == LinkPlanner.Kind.BILI) bili[item.cardId] = BiliCardState()
+            if (item.kind == LinkPlanner.Kind.CN_MEDIA) cn[item.cardId] = CnCardState()
+            if (item.kind == LinkPlanner.Kind.BILI_LIST) biliList[item.cardId] = BiliListCardState()
+            if (item.kind == LinkPlanner.Kind.BILI_OPUS) biliOpus[item.cardId] = BiliOpusCardState()
+            if (item.kind == LinkPlanner.Kind.DROPBOX_FILE) dropbox[item.cardId] = AsyncPanelState.Idle
         }
-        savedState["parsed"] = planned.items.isNotEmpty()
         _uiState.update {
             it.copy(
                 plannedItems = planned.items,
                 directOptions = opts,
                 biliStates = bili,
+                cnStates = cn,
+                cnSeriesStates = cnSeries,
+                biliListStates = biliList,
+                biliOpusStates = biliOpus,
                 dropboxStates = dropbox,
                 unsupportedSeen = planned.unsupportedSeen,
                 summaryText = planned.summaryText(),
@@ -411,6 +568,7 @@ internal class LinkViewModel(
         wifiOnly: Boolean? = null,
         rememberSealed: Boolean? = null,
     ) {
+        invalidateBatchSummary()
         _uiState.update { state ->
             val current = state.directOptions[line] ?: DirectPickOptions()
             val updated = current.copy(
@@ -424,32 +582,33 @@ internal class LinkViewModel(
     }
 
     fun toggleAllBatchPicks() {
+        invalidateBatchSummary()
         _uiState.update { state ->
             val batchRows = state.plannedItems.filter { it.batchable }
             if (batchRows.isEmpty()) return@update state
-            val allSelected = batchRows.all { state.directOptions[it.line]?.selected == true }
+            val allSelected = batchRows.all { state.directOptions[it.cardId]?.selected == true }
             val target = !allSelected
             val next = state.directOptions.toMutableMap()
             for (row in batchRows) {
-                val cur = next[row.line] ?: DirectPickOptions()
-                next[row.line] = cur.copy(selected = target)
+                val cur = next[row.cardId] ?: DirectPickOptions()
+                next[row.cardId] = cur.copy(selected = target)
             }
             state.copy(directOptions = next)
         }
     }
 
     fun downloadDirectSingle(item: LinkPlanner.Item) {
-        val opts = _uiState.value.directOptions[item.line] ?: DirectPickOptions()
+        val opts = _uiState.value.directOptions[item.cardId] ?: DirectPickOptions()
         if (!opts.rememberSealed) {
-            enqueue(item.resolvedUrl, item.resolvedUrl, item.filename, null, null, -1L, null, opts.wifiOnly)
+            enqueue(item.resolvedUrl, item.resolvedUrl, item.filename, null, null, -1L, null, opts.wifiOnly, fromHome = true)
             return
         }
         val rev = revision
-        val jobKey = "direct:${item.line}"
+        val jobKey = "direct:${item.cardId}"
         parseJobs[jobKey]?.cancel()
         _uiState.update { state ->
-            val cur = state.directOptions[item.line] ?: DirectPickOptions()
-            state.copy(directOptions = state.directOptions + (item.line to cur.copy(sealing = true, error = null)))
+            val cur = state.directOptions[item.cardId] ?: DirectPickOptions()
+            state.copy(directOptions = state.directOptions + (item.cardId to cur.copy(sealing = true, error = null)))
         }
         parseJobs[jobKey] = viewModelScope.launch {
             try {
@@ -458,22 +617,22 @@ internal class LinkViewModel(
                 }
                 if (revision != rev) return@launch
                 _uiState.update { state ->
-                    val cur = state.directOptions[item.line] ?: DirectPickOptions()
-                    state.copy(directOptions = state.directOptions + (item.line to cur.copy(sealing = false, error = null)))
+                    val cur = state.directOptions[item.cardId] ?: DirectPickOptions()
+                    state.copy(directOptions = state.directOptions + (item.cardId to cur.copy(sealing = false, error = null)))
                 }
-                val stillChecked = _uiState.value.directOptions[item.line]?.rememberSealed == true
-                if (stillChecked) {
-                    enqueue(item.resolvedUrl, item.resolvedUrl, item.filename, null, null, -1L, sealed, opts.wifiOnly)
+                val latestOpts = _uiState.value.directOptions[item.cardId]
+                if (latestOpts?.rememberSealed == true) {
+                    enqueue(item.resolvedUrl, item.resolvedUrl, item.filename, null, null, -1L, sealed, latestOpts.wifiOnly, fromHome = true)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 if (revision != rev) return@launch
                 _uiState.update { state ->
-                    val cur = state.directOptions[item.line] ?: DirectPickOptions()
+                    val cur = state.directOptions[item.cardId] ?: DirectPickOptions()
                     state.copy(
                         directOptions = state.directOptions + (
-                            item.line to cur.copy(
+                            item.cardId to cur.copy(
                                 sealing = false,
                                 error = "本机无法加密。可取消勾选后重新下载。"
                             )
@@ -492,58 +651,74 @@ internal class LinkViewModel(
         }
     }
 
+    private fun invalidateBatchSummary(): Long {
+        val ticket = confirmation.invalidate()
+        summaryJob?.cancel()
+        summaryJob = null
+        _uiState.update { it.copy(batchModal = null) }
+        return ticket
+    }
+
     fun prepareBatchSummary() {
+        val ticket = invalidateBatchSummary()
         val state = _uiState.value
+        val snapshot = batch.newSelection()
         for (row in state.plannedItems) {
-            if (!row.batchable) continue
-            val opts = state.directOptions[row.line] ?: DirectPickOptions()
-            var entry = batchItems[row.line]
-            if (entry == null) {
-                entry = DirectBatch.Item(
-                    row.resolvedUrl,
-                    row.filename,
-                    true,
-                    opts.selected,
-                    opts.wifiOnly,
-                    opts.rememberSealed,
-                )
-                batchItems[row.line] = entry
-                batch.add(entry)
-            } else {
-                entry.selected = opts.selected
-                entry.wifi = opts.wifiOnly
-                entry.sealed = opts.rememberSealed
+            if (!row.batchable) {
+                // Keep one decision per planned card, including separate download flows.
+                snapshot.add(DirectBatch.Item("", "", false, true, false, false))
+                continue
             }
+            val opts = state.directOptions[row.cardId] ?: DirectPickOptions()
+            snapshot.add(DirectBatch.Item(
+                row.resolvedUrl, row.filename, true, opts.selected, opts.wifiOnly, opts.rememberSealed,
+            ))
         }
-        while (placeholdersAdded < state.unsupportedSeen) {
-            batch.add(DirectBatch.Item("", "不支持", false, true, false, false))
-            placeholdersAdded++
-        }
-        viewModelScope.launch {
+        summaryJob = viewModelScope.launch {
             val plan = withContext(Dispatchers.IO) {
                 val index = DirectBatch.index(
-                    { id -> TransferService.scheduled(id) },
+                    { id -> legacyBlocksDownload(id) || TransferService.scheduled(id) },
                     { id -> alreadySavedBlocking(id) }
                 )
-                batch.plan(index)
+                val decisions = snapshot.plan(index)
+                val notes = decisions.itemNotes.mapIndexed { i, note ->
+                    val reason = when (state.plannedItems[i].kind) {
+                        LinkPlanner.Kind.BILI -> "请在 B 站卡片中确认选集和画质"
+                        LinkPlanner.Kind.BILI_LIST -> "请在 B 站列表卡片中确认选集"
+                        LinkPlanner.Kind.BILI_OPUS -> "请在 B 站图文卡片中确认图片"
+                        LinkPlanner.Kind.CN_MEDIA -> "请在作品卡片中单独确认"
+                        LinkPlanner.Kind.DROPBOX_FILE -> "请在 Dropbox 卡片中单独下载"
+                        LinkPlanner.Kind.DROPBOX_INVALID -> "Dropbox 链接无效"
+                        LinkPlanner.Kind.ISSUE -> "请核对链接或提取码"
+                        LinkPlanner.Kind.SHARE_HANDOFF -> "分享链接不支持批量直链下载"
+                        LinkPlanner.Kind.UNSUPPORTED -> "不支持批量直链下载"
+                        else -> return@mapIndexed note
+                    }
+                    "第${i + 1}项：本次跳过，$reason"
+                }
+                // Independently downloadable cards are skipped, not unsupported.
+                DirectBatch.Plan(decisions.added, decisions.duplicates, state.unsupportedSeen, decisions.selected, notes)
             }
+            if (!confirmation.present(ticket, plan)) return@launch
             val modal = if (plan.added.isEmpty()) {
-                BatchConfirmModal.Empty(plan.summary())
+                BatchConfirmModal.Empty(plan.summary() + "\n\n逐项说明：\n" + plan.itemNotesText(12))
             } else {
-                BatchConfirmModal.Confirm(plan.summary(), plan.settings(), plan.added)
+                BatchConfirmModal.Confirm(plan.summary(), plan.settings(), plan.added, plan.itemNotesText(12))
             }
             _uiState.update { it.copy(batchModal = modal) }
         }
     }
 
     fun dismissBatchModal(cancelled: Boolean) {
-        _uiState.update { it.copy(batchModal = null) }
+        invalidateBatchSummary()
         if (cancelled) emitToast("未加入任何文件")
     }
 
     fun confirmBatchQueue(added: List<DirectBatch.Item>) {
+        if (!confirmation.consume(added)) return
         _uiState.update { it.copy(batchModal = null) }
-        batch.commit(added)
+        val owner = batch
+        owner.commit(added)
         _events.tryEmit(UiEvent.RequestNotifyPermission)
         viewModelScope.launch {
             val sealedList = ArrayList<String?>(added.size)
@@ -575,8 +750,9 @@ internal class LinkViewModel(
                 }
             }
             for (item in added) {
-                if (!doneIds.contains(item.id)) batch.uncommit(item.id)
+                if (!doneIds.contains(item.id)) owner.uncommit(item.id)
             }
+            if (owner !== batch) return@launch
             val skipped = added.size - queued
             emitToast(
                 if (skipped == 0) "已加入 $queued 个文件"
@@ -600,24 +776,1128 @@ internal class LinkViewModel(
         _events.tryEmit(UiEvent.OpenExternalUrl(url))
     }
 
+    // --- Domestic Platforms (Douyin / Xiaohongshu / Kuaishou) ---
+
+    fun inspectCnMedia(item: LinkPlanner.Item) {
+        val localSeries = CnSeriesParser.reference(item.url)
+        if (localSeries != null || item.host.equals("v.douyin.com", ignoreCase = true)) {
+            inspectCnSeriesIfNeeded(item, localSeries)
+            return
+        }
+        runSingleCnInspect(item)
+    }
+
+    fun cancelCnMedia(line: Int) {
+        parseJobs.remove("cn_missing:$line")?.cancel()
+        parseJobs["cn_enqueue:$line"]?.let {
+            it.cancel()
+            return
+        }
+        parseJobs.remove("cn:$line")?.cancel()
+        _uiState.update { state ->
+            val cur = state.cnStates[line] ?: CnCardState()
+            state.copy(cnStates = state.cnStates + (line to cur.copy(loading = false)))
+        }
+    }
+
+    fun toggleCnItem(line: Int, selection: String) {
+        _uiState.update { state ->
+            val cur = state.cnStates[line] ?: return@update state
+            if (cur.enqueueBusy) return@update state
+            val next = if (selection in cur.selectedIds) cur.selectedIds - selection else cur.selectedIds + selection
+            state.copy(cnStates = state.cnStates + (line to cur.copy(selectedIds = next)))
+        }
+    }
+
+    fun selectAllCnItems(line: Int) {
+        _uiState.update { state ->
+            val cur = state.cnStates[line] ?: return@update state
+            if (cur.enqueueBusy) return@update state
+            val post = cur.post ?: return@update state
+            state.copy(cnStates = state.cnStates + (line to cur.copy(selectedIds = post.items.map { it.selection() }.toSet())))
+        }
+    }
+
+    fun selectCnMissing(line: Int, post: CnMediaModels.Post) {
+        val before = _uiState.value.cnStates[line] ?: return
+        if (before.post !== post || before.enqueueBusy) return
+        val key = "cn_missing:$line"
+        parseJobs[key]?.cancel()
+        parseJobs[key] = viewModelScope.launch {
+            val available = try {
+                withContext(Dispatchers.IO) {
+                    post.missingImages { item ->
+                        val plan = RecoveryPlan.cn(post.ref.site.key, post.ref.postId, item.kind.key, item.ordinal, item.stableId)
+                        blockStateBlocking(sha256Key(plan.identity())) != null
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emitToast("无法核对任务记录，保留原勾选")
+                return@launch
+            }
+            _uiState.update { st ->
+                if (st.cnStates[line] !== before) return@update st
+                st.copy(cnStates = st.cnStates + (line to before.copy(selectedIds = available)))
+            }
+        }
+    }
+
+    fun selectCnGroup(line: Int, post: CnMediaModels.Post, kind: CnMediaModels.MediaKind?) {
+        _uiState.update { state ->
+            val cur = state.cnStates[line] ?: return@update state
+            if (cur.enqueueBusy) return@update state
+            if (cur.post !== post) return@update state
+            val ids = post.selectGallery(cur.selectedIds, kind)
+            state.copy(cnStates = state.cnStates + (line to cur.copy(selectedIds = ids)))
+        }
+    }
+
+    fun clearAllCnItems(line: Int) {
+        _uiState.update { state ->
+            val cur = state.cnStates[line] ?: return@update state
+            if (cur.enqueueBusy) return@update state
+            // Explicit clear never auto-reselects the first item.
+            state.copy(cnStates = state.cnStates + (line to cur.copy(selectedIds = emptySet())))
+        }
+    }
+
+    fun previewCnItem(line: Int, media: CnMediaModels.MediaItem?) {
+        _uiState.update { state ->
+            val cur = state.cnStates[line] ?: return@update state
+            // Previewing never modifies selectedIds.
+            state.copy(cnStates = state.cnStates + (line to cur.copy(previewItem = media)))
+        }
+    }
+
+    fun toggleCnWifiOnly(line: Int, wifiOnly: Boolean) {
+        _uiState.update { state ->
+            val cur = state.cnStates[line] ?: return@update state
+            if (cur.enqueueBusy) return@update state
+            state.copy(cnStates = state.cnStates + (line to cur.copy(wifiOnly = wifiOnly)))
+        }
+    }
+
+    private val pendingWeb = ConcurrentHashMap.newKeySet<String>()
+
+    fun enqueueWeb(choice: WebStreams.Choice, wifiOnly: Boolean) {
+        val rev = revision
+        val id = sha256Key((if (choice.hls) "hls:" else "web:") + choice.url +
+            (choice.audio?.let { "\n$it" } ?: ""))
+        val name = (if (choice.hls) "HLS-" else "Video-") + id.take(10) + ".mp4"
+        if (!pendingWeb.add(id)) return
+        _events.tryEmit(UiEvent.RequestNotifyPermission)
+        val job = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    if (blockStateBlocking(id) != null) return@withContext "该视频已保存或已在队列中"
+                    val req = Intent(app, TransferService::class.java)
+                        .putExtra("id", id).putExtra("name", name).putExtra("url", choice.url)
+                        .putExtra("wifi", wifiOnly).putExtra("hls", choice.hls)
+                        .putExtra("webMp4", !choice.hls)
+                    choice.audio?.let { req.putExtra("webAudio", it) }
+                    if (!isActive || revision != rev) return@withContext "解析结果已失效"
+                    if (TransferService.start(app, req)) null else "未加入队列，请检查已有任务"
+                } catch (_: RuntimeException) { "无法启动下载，请稍后重试" }
+            }
+            if (revision != rev) return@launch
+            if (result == null) {
+                markHomeSubmitted(rev)
+                refreshTasks()
+            }
+            emitToast(result ?: "已加入下载队列")
+        }
+        job.invokeOnCompletion { pendingWeb.remove(id) }
+    }
+
+    fun enqueueCnMedia(line: Int) {
+        val state = _uiState.value.cnStates[line] ?: return
+        val post = state.post ?: return
+        if (state.enqueueBusy || state.selectedIds.isEmpty()) return
+        val plan = CnMediaParser.plan(post, state.selectedIds, 0)
+        if (plan.entries.isEmpty()) {
+            emitToast("未选择可下载的媒体项。")
+            return
+        }
+        val rev = revision
+        val wifiOnly = state.wifiOnly
+        _uiState.update { st ->
+            val cur = st.cnStates[line] ?: return@update st
+            st.copy(cnStates = st.cnStates + (line to cur.copy(enqueueBusy = true)))
+        }
+        _events.tryEmit(UiEvent.RequestNotifyPermission)
+        parseJobs.remove("cn_missing:$line")?.cancel()
+        submitCnEntries("cn_enqueue:$line", rev, wifiOnly, plan.entries) {
+            _uiState.update { st ->
+                val cur = st.cnStates[line] ?: return@update st
+                st.copy(cnStates = st.cnStates + (line to cur.copy(enqueueBusy = false)))
+            }
+        }
+    }
+
+    // --- Douyin series / mix collections ---
+
+    private fun inspectCnSeriesIfNeeded(item: LinkPlanner.Item, localRef: CnSeriesParser.Ref?) {
+        val rev = revision
+        val jobKey = "cn_series:${item.cardId}"
+        parseJobs[jobKey]?.cancel()
+        val prevWifi = _uiState.value.cnSeriesStates[item.cardId]?.wifiOnly ?: _uiState.value.cnStates[item.cardId]?.wifiOnly ?: false
+        _uiState.update { st ->
+            st.copy(cnSeriesStates = st.cnSeriesStates + (item.cardId to CnSeriesCardState(
+                loading = true, wifiOnly = prevWifi,
+            )))
+        }
+        val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        val job = viewModelScope.launch {
+            try {
+                val parsed = withContext(Dispatchers.IO) {
+                    val owner = kotlinx.coroutines.currentCoroutineContext()[Job]
+                    val cancelled = { cancelFlag.get() || owner?.isActive == false }
+                    var seriesRef = localRef
+                    if (seriesRef == null) {
+                        val shortRef = CnMediaParser.recognize(item.url)
+                        if (shortRef == null || !shortRef.isShort || shortRef.site != CnMediaModels.Site.DOUYIN) {
+                            return@withContext null
+                        }
+                        val current = shortRef.canonicalUrl
+                        var cursor: java.net.URI = java.net.URI(current)
+                        var foundHtmlUrl: String? = null
+                        var hops = 0
+                        val tx = CnMediaGuard.HTTP
+                        val headers = mapOf("User-Agent" to CnMediaGuard.MOBILE_UA, "Accept" to "text/html")
+                        while (hops < CnMediaModels.MAX_REDIRECTS && !cancelled()) {
+                            val u = CnMediaGuard.parseSafeUri(cursor.toString()) ?: break
+                            if (u.scheme != "https" || !CnMediaGuard.isAllowedPageHost(CnMediaModels.Site.DOUYIN, u.host)) break
+                            seriesRef = CnSeriesParser.reference(u.toString())
+                            if (seriesRef != null) break
+                            tx.open(u.toString(), headers, cancelled).use { resp ->
+                                val st = resp.status()
+                                if (st in 300..399) {
+                                    val loc = resp.header("Location") ?: break
+                                    cursor = u.resolve(loc.trim())
+                                    hops++
+                                    return@use
+                                }
+                                if (st == 200) {
+                                    foundHtmlUrl = u.toString()
+                                    return@use
+                                }
+                                break
+                            }
+                            if (foundHtmlUrl != null) break
+                        }
+                        if (seriesRef == null) return@withContext null
+                    }
+                    val site = CnMediaModels.Site.fromKey(seriesRef.authorSite) ?: CnMediaModels.Site.DOUYIN
+                    val result = CnSeriesParser.load(seriesRef) { address ->
+                        try {
+                            fetchCnPageText(address, site, cancelled)
+                        } catch (e: CnMediaModels.CnMediaError) {
+                            if (address == seriesRef.canonicalUrl) throw e
+                            throw java.io.IOException(e)
+                        }
+                    }
+                    result to seriesRef
+                }
+                if (revision != rev) return@launch
+                if (parsed == null) {
+                    // Not a series short link. Keep normal CN card state for caller to retry via single-post flow.
+                    _uiState.update { st ->
+                        st.copy(
+                            cnSeriesStates = st.cnSeriesStates - item.cardId,
+                            cnStates = st.cnStates + (item.cardId to CnCardState(wifiOnly = prevWifi)),
+                        )
+                    }
+                    runSingleCnInspect(item)
+                    return@launch
+                }
+                val (result, seriesRef) = parsed
+                val initialChecked = result.episodes.take(CN_SERIES_BATCH_LIMIT).map { it.id }.toSet()
+                _uiState.update { st ->
+                    val wifi = st.cnSeriesStates[item.cardId]?.wifiOnly ?: prevWifi
+                    st.copy(
+                        cnStates = st.cnStates - item.cardId,
+                        cnSeriesStates = st.cnSeriesStates + (item.cardId to CnSeriesCardState(
+                            ref = seriesRef, title = result.title, episodes = result.episodes,
+                            pageNotice = if (seriesRef.authorSite == null) "" else
+                                "已读取 ${result.pagesRead} 页，${result.stop.label}。",
+                            checkedIds = initialChecked, wifiOnly = wifi,
+                        )),
+                    )
+                }
+            } catch (e: CancellationException) {
+                cancelFlag.set(true)
+                throw e
+            } catch (e: Exception) {
+                if (revision != rev) return@launch
+                val msg = when (e) {
+                    is CnSeriesParser.CnSeriesError, is CnMediaModels.CnMediaError -> e.message
+                    else -> null
+                } ?: "作品列表读取失败，请稍后重试。"
+                _uiState.update { st ->
+                    val cur = st.cnSeriesStates[item.cardId] ?: CnSeriesCardState()
+                    st.copy(cnSeriesStates = st.cnSeriesStates + (item.cardId to cur.copy(
+                        loading = false, error = msg,
+                    )))
+                }
+            }
+        }
+        job.invokeOnCompletion { cancelFlag.set(true) }
+        parseJobs[jobKey] = job
+    }
+
+    private fun runSingleCnInspect(item: LinkPlanner.Item) {
+        val rev = revision
+        val jobKey = "cn:${item.cardId}"
+        parseJobs[jobKey]?.cancel()
+        val prevWifiOnly = _uiState.value.cnStates[item.cardId]?.wifiOnly ?: false
+        val ref = CnMediaParser.recognize(item.url)
+        if (ref == null) {
+            _uiState.update { state ->
+                state.copy(cnStates = state.cnStates + (item.cardId to CnCardState(
+                    error = "无法识别该作品链接，请核对后重试。",
+                    wifiOnly = prevWifiOnly,
+                )))
+            }
+            return
+        }
+        _uiState.update { state ->
+            state.copy(cnStates = state.cnStates + (item.cardId to CnCardState(
+                loading = true, wifiOnly = prevWifiOnly,
+            )))
+        }
+        val cancelledFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        val job = viewModelScope.launch {
+            try {
+                val post = withContext(Dispatchers.IO) {
+                    val activeJob = kotlinx.coroutines.currentCoroutineContext()[Job]
+                    CnMediaParser.resolve(ref, CnMediaGuard.HTTP) { cancelledFlag.get() || activeJob?.isActive == false }
+                }
+                if (revision != rev) return@launch
+                val defaultSelected = if (post.type == CnMediaModels.PostType.VIDEO) {
+                    post.items.map { it.selection() }.toSet()
+                } else {
+                    post.items.filter { it.kind == CnMediaModels.MediaKind.IMAGE }.map { it.selection() }.toSet()
+                }
+                _uiState.update { state ->
+                    val currentWifi = state.cnStates[item.cardId]?.wifiOnly ?: prevWifiOnly
+                    state.copy(
+                        cnStates = state.cnStates + (
+                            item.cardId to CnCardState(
+                                post = post, selectedIds = defaultSelected, wifiOnly = currentWifi,
+                            )
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                cancelledFlag.set(true)
+                throw e
+            } catch (e: Exception) {
+                if (revision != rev) return@launch
+                val msg = if (e is CnMediaModels.CnMediaError) e.message else "网络或页面结构异常，请稍后重试。"
+                _uiState.update { state ->
+                    val currentWifi = state.cnStates[item.cardId]?.wifiOnly ?: prevWifiOnly
+                    state.copy(cnStates = state.cnStates + (item.cardId to CnCardState(
+                        error = msg ?: "解析失败，请稍后重试。", wifiOnly = currentWifi,
+                    )))
+                }
+            }
+        }
+        job.invokeOnCompletion { cancelledFlag.set(true) }
+        parseJobs[jobKey] = job
+    }
+
+    private fun fetchCnPageText(rawUrl: String, site: CnMediaModels.Site, cancelled: () -> Boolean): String {
+        var current = rawUrl
+        val headers = mapOf("User-Agent" to CnMediaGuard.DESKTOP_UA, "Accept" to "text/html",
+            "Accept-Encoding" to "identity", "Accept-Language" to "zh-CN,zh;q=0.9")
+        for (hop in 0..CnMediaModels.MAX_REDIRECTS) {
+            if (cancelled()) throw CancellationException()
+            val uri = CnMediaGuard.parseSafeUri(current) ?: throw java.io.IOException()
+            if (uri.scheme != "https" || !CnMediaGuard.isAllowedPageHost(site, uri.host)) throw java.io.IOException()
+            CnMediaGuard.HTTP.open(current, headers, cancelled).use { response ->
+                if (response.status() in 300..399) {
+                    current = uri.resolve(response.header("Location") ?: throw java.io.IOException()).toString()
+                } else {
+                    if (response.status() != 200) throw java.io.IOException()
+                    return CnMediaGuard.readBoundedText(response, CnMediaModels.HTML_LIMIT_BYTES, cancelled)
+                }
+            }
+        }
+        throw java.io.IOException()
+    }
+
+    fun cancelCnSeries(cardId: Int) {
+        parseJobs.remove("cn_series_missing:$cardId")?.cancel()
+        parseJobs["cn_series_enqueue:$cardId"]?.let {
+            it.cancel()
+            return // The owner releases the busy flag when the pending IO has stopped.
+        }
+        parseJobs.remove("cn_series:$cardId")?.cancel()
+        parseJobs.remove("cn_series_resolve:$cardId")?.cancel()
+        _uiState.update { st ->
+            val cur = st.cnSeriesStates[cardId] ?: return@update st
+            st.copy(cnSeriesStates = st.cnSeriesStates + (cardId to cur.copy(
+                error = if (cur.episodes.isEmpty()) "已取消解析" else null,
+                loading = false, resolving = false, resolveProgress = "", enqueueBusy = false,
+            )))
+        }
+    }
+
+    fun toggleCnSeriesEpisode(cardId: Int, episodeId: String) {
+        _uiState.update { st ->
+            val cur = st.cnSeriesStates[cardId] ?: return@update st
+            if (cur.resolving || cur.enqueueBusy || cur.resolved.isNotEmpty()) return@update st
+            if (episodeId !in cur.checkedIds && cur.checkedIds.size >= CN_SERIES_BATCH_LIMIT) {
+                emitToast("每批最多选择 $CN_SERIES_BATCH_LIMIT 项")
+                return@update st
+            }
+            if (cur.episodes.none { it.id == episodeId }) return@update st
+            val next = if (episodeId in cur.checkedIds) cur.checkedIds - episodeId else cur.checkedIds + episodeId
+            st.copy(cnSeriesStates = st.cnSeriesStates + (cardId to cur.copy(checkedIds = next)))
+        }
+    }
+
+    fun selectAllCnSeries(cardId: Int, selectAll: Boolean) {
+        _uiState.update { st ->
+            val cur = st.cnSeriesStates[cardId] ?: return@update st
+            if (cur.resolving || cur.enqueueBusy || cur.resolved.isNotEmpty()) return@update st
+            val next = if (selectAll) {
+                if (cur.episodes.size > CN_SERIES_BATCH_LIMIT) {
+                    emitToast("每批最多解析 $CN_SERIES_BATCH_LIMIT 项，已勾选前 $CN_SERIES_BATCH_LIMIT 项。")
+                }
+                cur.episodes.take(CN_SERIES_BATCH_LIMIT).map { it.id }.toSet()
+            } else emptySet()
+            st.copy(cnSeriesStates = st.cnSeriesStates + (cardId to cur.copy(checkedIds = next)))
+        }
+    }
+
+    fun toggleCnSeriesResolvedItem(cardId: Int, videoId: String, selection: String) {
+        _uiState.update { st ->
+            val cur = st.cnSeriesStates[cardId] ?: return@update st
+            if (cur.resolved.none { it.videoId == videoId }) return@update st
+            val prev = cur.perPostSelections[videoId].orEmpty()
+            val next = if (selection in prev) prev - selection else prev + selection
+            st.copy(cnSeriesStates = st.cnSeriesStates + (cardId to cur.copy(
+                perPostSelections = cur.perPostSelections + (videoId to next),
+            )))
+        }
+    }
+
+    fun toggleCnSeriesWifi(cardId: Int, wifiOnly: Boolean) {
+        _uiState.update { st ->
+            val cur = st.cnSeriesStates[cardId] ?: return@update st
+            if (cur.enqueueBusy) return@update st
+            st.copy(cnSeriesStates = st.cnSeriesStates + (cardId to cur.copy(wifiOnly = wifiOnly)))
+        }
+    }
+
+    fun resolveCnSeriesSelection(cardId: Int) {
+        val cur = _uiState.value.cnSeriesStates[cardId] ?: return
+        if (cur.resolving || cur.loading || cur.enqueueBusy || cur.resolved.isNotEmpty()) return
+        val chosen = cur.episodes.filter { it.id in cur.checkedIds }
+        if (chosen.isEmpty()) {
+            emitToast("请至少勾选一项。")
+            return
+        }
+        if (chosen.size > CN_SERIES_BATCH_LIMIT) {
+            emitToast("每批最多解析 $CN_SERIES_BATCH_LIMIT 项，请减少勾选后重试。")
+            return
+        }
+        val rev = revision
+        val jobKey = "cn_series_resolve:$cardId"
+        parseJobs[jobKey]?.cancel()
+        _uiState.update { st ->
+            val s = st.cnSeriesStates[cardId] ?: return@update st
+            st.copy(cnSeriesStates = st.cnSeriesStates + (cardId to s.copy(
+                resolving = true, error = null, resolveProgress = "正在读取 0 / ${chosen.size} 项…",
+            )))
+        }
+        val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        val job = viewModelScope.launch {
+            val resolvedList = ArrayList<ResolvedCnSeriesItem>()
+            val failures = ArrayList<String>()
+            var processed = 0
+            for (ep in chosen) {
+                if (processed > 0) kotlinx.coroutines.delay(350L)
+                if (!isActive || cancelFlag.get()) break
+                val activeJob = kotlinx.coroutines.currentCoroutineContext()[Job]
+                val post = withContext(Dispatchers.IO) {
+                    val ref = CnMediaParser.recognize(ep.url)
+                    if (ref == null || ref.postId != ep.id || ref.site.key != (cur.ref?.authorSite ?: "douyin")) null else runCatching {
+                        CnMediaParser.resolve(ref, CnMediaGuard.HTTP) { cancelFlag.get() || activeJob?.isActive == false }
+                    }.getOrNull()
+                }
+                processed++
+                if (revision != rev || !isActive) return@launch
+                if (post != null && post.ref.site.key == (cur.ref?.authorSite ?: "douyin") && post.ref.postId == ep.id && post.items.isNotEmpty()) {
+                    resolvedList.add(ResolvedCnSeriesItem(ep.id, ep.index, ep.title, post))
+                } else {
+                    failures.add("第 ${ep.index} 项")
+                }
+                _uiState.update { st ->
+                    val s = st.cnSeriesStates[cardId] ?: return@update st
+                    st.copy(cnSeriesStates = st.cnSeriesStates + (cardId to s.copy(
+                        resolveProgress = "正在读取 $processed / ${chosen.size} 项（成功 ${resolvedList.size}）",
+                    )))
+                }
+            }
+            if (revision != rev) return@launch
+            val selections = HashMap<String, Set<String>>()
+            for (item in resolvedList) {
+                val defaults = if (item.post.type == CnMediaModels.PostType.VIDEO) {
+                    item.post.items.map { it.selection() }.toSet()
+                } else {
+                    item.post.items.filter { it.kind == CnMediaModels.MediaKind.IMAGE }.map { it.selection() }.toSet()
+                }
+                selections[item.videoId] = defaults
+            }
+            _uiState.update { st ->
+                val s = st.cnSeriesStates[cardId] ?: return@update st
+                st.copy(cnSeriesStates = st.cnSeriesStates + (cardId to s.copy(
+                    resolving = false, resolved = resolvedList, perPostSelections = selections,
+                    resolveProgress = if (failures.isEmpty()) "已读取全部 ${resolvedList.size} 项"
+                        else "已读取 ${resolvedList.size} 项，${failures.size} 项未读取成功（${failures.take(4).joinToString("、")}）",
+                )))
+            }
+        }
+        job.invokeOnCompletion { cancelFlag.set(true) }
+        parseJobs[jobKey] = job
+    }
+
+    private fun cnEntryPlan(entry: CnMediaModels.DownloadEntry) =
+        RecoveryPlan.cn(entry.site.key, entry.postId, entry.kind.key, entry.ordinal, entry.mediaId)
+
+    fun selectMissingCnSeries(cardId: Int) {
+        val before = _uiState.value.cnSeriesStates[cardId] ?: return
+        if (before.enqueueBusy || before.resolved.isEmpty()) return
+        val key = "cn_series_missing:$cardId"
+        parseJobs[key]?.cancel()
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val owner = coroutineContext[Job]!!
+            try {
+                val picks = withContext(Dispatchers.IO) {
+                    CnMediaParser.missingSelections(before.resolved.map { it.post }) { entry ->
+                        if (!isActive) throw CancellationException()
+                        blockStateBlocking(sha256Key(cnEntryPlan(entry).identity())) != null
+                    }
+                }
+                val selections = before.resolved.mapIndexed { index, item -> item.videoId to picks[index] }.toMap()
+                val count = selections.values.sumOf { it.size }
+                _uiState.update { st ->
+                    if (st.cnSeriesStates[cardId] !== before) return@update st
+                    st.copy(cnSeriesStates = st.cnSeriesStates + (cardId to before.copy(
+                        perPostSelections = selections,
+                        resolveProgress = before.resolveProgress.substringBefore("\n") +
+                            "\n已选 ${selections.values.count { it.isNotEmpty() }} 部作品的 $count 个缺项，已跳过已有任务和待核对项。",
+                    )))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emitToast("无法核对任务记录，保留原勾选")
+            } finally {
+                parseJobs.remove(key, owner)
+            }
+        }
+        parseJobs[key] = job
+        job.start()
+    }
+
+    fun clearCnSeriesResolved(cardId: Int) {
+        if (_uiState.value.cnSeriesStates[cardId]?.enqueueBusy == true) return
+        parseJobs.remove("cn_series_missing:$cardId")?.cancel()
+        parseJobs.remove("cn_series_resolve:$cardId")?.cancel()
+        _uiState.update { st ->
+            val s = st.cnSeriesStates[cardId] ?: return@update st
+            st.copy(cnSeriesStates = st.cnSeriesStates + (cardId to s.copy(
+                resolving = false, resolved = emptyList(), perPostSelections = emptyMap(), resolveProgress = "",
+            )))
+        }
+    }
+
+    fun enqueueCnSeries(cardId: Int) {
+        val s = _uiState.value.cnSeriesStates[cardId] ?: return
+        if (s.enqueueBusy || s.resolved.isEmpty()) return
+        val rev = revision
+        val plans = ArrayList<CnMediaModels.DownloadEntry>()
+        for (item in s.resolved) {
+            val plan = CnMediaParser.plan(item.post, s.perPostSelections[item.videoId].orEmpty(), 0)
+            for (entry in plan.entries) {
+                val safeTitle = s.title.replace(Regex("[^\\p{L}\\p{N} ._()-]"), "_").take(24)
+                val rawName = ("C${item.ordinal.toString().padStart(3, '0')}-${safeTitle}-${entry.filename}")
+                    .replace(Regex("_+"), "_").replace(Regex("\\s+"), "_")
+                val dot = rawName.lastIndexOf('.')
+                val ext = if (dot > 0 && dot >= rawName.length - 6) rawName.substring(dot) else ".mp4"
+                val base = rawName.substring(0, if (ext.isNotEmpty() && dot > 0) dot else rawName.length).take(100)
+                val wrapped = CnMediaModels.DownloadEntry(
+                    entry.taskId, entry.site, entry.postId, entry.mediaId, entry.selection,
+                    entry.ordinal, entry.kind, base + ext, entry.mimeFamily, entry.referer, entry.candidates,
+                )
+                plans.add(wrapped)
+            }
+        }
+        if (plans.isEmpty()) {
+            emitToast("未选择可下载的媒体项。")
+            return
+        }
+        _uiState.update { st ->
+            val cur = st.cnSeriesStates[cardId] ?: return@update st
+            st.copy(cnSeriesStates = st.cnSeriesStates + (cardId to cur.copy(enqueueBusy = true)))
+        }
+        _events.tryEmit(UiEvent.RequestNotifyPermission)
+        parseJobs.remove("cn_series_missing:$cardId")?.cancel()
+        submitCnEntries("cn_series_enqueue:$cardId", rev, s.wifiOnly, plans) {
+            _uiState.update { st ->
+                val cur = st.cnSeriesStates[cardId] ?: return@update st
+                st.copy(cnSeriesStates = st.cnSeriesStates + (cardId to cur.copy(enqueueBusy = false)))
+            }
+        }
+    }
+
+    private fun submitCnEntries(
+        jobKey: String, rev: Int, wifiOnly: Boolean,
+        plans: List<CnMediaModels.DownloadEntry>, releaseBusy: () -> Unit,
+    ) {
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val owner = coroutineContext[Job]!!
+            var queued = 0
+            var skipped = 0
+            var failed = 0
+            try {
+                withContext(Dispatchers.IO) {
+                    for (entry in plans) {
+                        if (!isActive || revision != rev) break
+                        try {
+                            val primary = entry.candidates.firstOrNull() ?: run { failed++; continue }
+                            val backups = if (entry.candidates.size > 1) entry.candidates.drop(1).toTypedArray() else null
+                            val rp = cnEntryPlan(entry)
+                            val hash = sha256Key(rp.identity())
+                            if (blockStateBlocking(hash) != null) { skipped++; continue }
+                            val req = Intent(app, TransferService::class.java)
+                                .putExtra("id", hash).putExtra("name", entry.filename).putExtra("url", primary)
+                                .putExtra("ref", entry.referer).putExtra("expected", -1L)
+                                .putExtra("wifi", wifiOnly).putExtra("restoreSealed", false)
+                                .putExtra("plan", rp.encode())
+                            if (!backups.isNullOrEmpty()) req.putExtra("urlBackups", backups)
+                            if (!isActive || revision != rev) break
+                            if (TransferService.start(app, req)) queued++ else failed++
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            failed++
+                        }
+                    }
+                }
+            } finally {
+                if (parseJobs.remove(jobKey, owner) && revision == rev) {
+                    releaseBusy()
+                    val pending = plans.size - queued - skipped - failed
+                    val hint = if (failed > 0 || pending > 0) "，可用「仅选缺项」重新核对" else ""
+                    emitToast("已加入 $queued 项，已有记录 $skipped 项，失败 $failed 项，未提交 $pending 项$hint")
+                    if (isActive && queued > 0 && failed == 0 && pending == 0) {
+                        if (skipped == 0) markHomeSubmitted(rev)
+                        navigate(MainTab.TASKS)
+                    } else refreshTasks()
+                }
+            }
+        }
+        parseJobs[jobKey] = job
+        job.start()
+    }
+
+    // --- Bilibili list (collection / series / favorites / space uploads / bangumi) ---
+
+    fun inspectBiliList(item: LinkPlanner.Item) {
+        val rev = revision
+        val jobKey = "bili_list:${item.cardId}"
+        parseJobs[jobKey]?.cancel()
+        val prevWifi = _uiState.value.biliListStates[item.cardId]?.wifiOnly ?: false
+        val prevQ = _uiState.value.biliListStates[item.cardId]?.targetQuality ?: 0
+        _uiState.update { st ->
+            st.copy(biliOpusStates = st.biliOpusStates - item.cardId,
+                biliListStates = st.biliListStates + (item.cardId to BiliListCardState(
+                loading = true, wifiOnly = prevWifi, targetQuality = prevQ,
+            )))
+        }
+        val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        val job = viewModelScope.launch {
+            try {
+                val payload = withContext(Dispatchers.IO) {
+                    val owner = kotlinx.coroutines.currentCoroutineContext()[Job]
+                    val cancelled = { cancelFlag.get() || owner?.isActive == false }
+                    var url = item.url
+                    var target = BiliListParser.parseTarget(url)
+                    if (target?.kind == BiliListParser.Kind.SHORT_LINK) {
+                        url = BiliListParser.expandShortUrl(url, BiliListParser.linkTransport())
+                        target = BiliListParser.parseTarget(url)
+                    }
+                    if (target == null) {
+                        // A b23 short link may land on a single video.
+                        return@withContext Triple<BiliListParser.Target?, Any?, String>(null, null, url)
+                    }
+                    val http = BiliListParser.httpTransport()
+                    val tx = BiliListParser.Transport { address, ref ->
+                        if (cancelled()) throw CancellationException()
+                        http.get(address, ref)
+                    }
+                    when (target.kind) {
+                        BiliListParser.Kind.COLLECTION, BiliListParser.Kind.SERIES ->
+                            Triple(target, BiliListParser.fetchCollection(target, tx), url)
+                        BiliListParser.Kind.FAVORITES ->
+                            Triple(target, BiliListParser.fetchFavorites(target, tx), url)
+                        BiliListParser.Kind.SPACE_UPLOADS ->
+                            Triple(target, BiliListParser.fetchSpaceUploads(target, BILI_SPACE_DEFAULT_LIMIT, null, tx), url)
+                        BiliListParser.Kind.BANGUMI ->
+                            Triple(target, BiliListParser.fetchBangumi(target, tx), url)
+                        BiliListParser.Kind.SHORT_LINK -> Triple(target, null, url)
+                        null -> Triple(null, null, url)
+                    }
+                }
+                if (revision != rev) return@launch
+                val (target, data, resolvedUrl) = payload
+                if (target == null) {
+                    val finalUrl = resolvedUrl.ifBlank { item.url }
+                    val resolvedUri = runCatching { java.net.URI(finalUrl) }.getOrNull()
+                    if (resolvedUri != null && Sources.biliOpus(resolvedUri)) {
+                        _uiState.update { st ->
+                            st.copy(biliListStates = st.biliListStates - item.cardId)
+                        }
+                        inspectBiliOpusUrl(item.cardId, finalUrl)
+                        return@launch
+                    }
+                    _uiState.update { st ->
+                        st.copy(biliListStates = st.biliListStates - item.cardId, biliStates = st.biliStates + (item.cardId to BiliCardState()))
+                    }
+                    inspectBiliVideoUrl(item.cardId, finalUrl)
+                    return@launch
+                }
+                val next = BiliListCardState(
+                    target = target,
+                    wifiOnly = prevWifi,
+                    targetQuality = prevQ,
+                )
+                val populated = when (data) {
+                    is BiliListParser.ArchiveList -> next.copy(
+                        title = data.title, archives = data.entries, skippedCount = data.skippedCount,
+                        truncatedNote = if (data.truncated || data.totalRemote > data.entries.size) {
+                            data.truncatedReason.ifEmpty { "远端共 ${data.totalRemote} 条，本次读取 ${data.entries.size} 条" }
+                        } else "",
+                        checkedKeys = data.entries.take(BILI_LIST_DEFAULT_PICK).map { it.videoId() }.toSet(),
+                    )
+                    is BiliListParser.BangumiList -> next.copy(
+                        title = data.title, bangumi = data.entries, skippedCount = data.skippedCount,
+                        checkedKeys = data.entries.take(BILI_LIST_DEFAULT_PICK).map { "ep:${it.epId}" }.toSet(),
+                    )
+                    else -> next.copy(error = "未能读取列表内容，请稍后重试。")
+                }
+                _uiState.update { st ->
+                    st.copy(biliListStates = st.biliListStates + (item.cardId to populated))
+                }
+            } catch (e: CancellationException) {
+                cancelFlag.set(true)
+                throw e
+            } catch (e: Exception) {
+                if (revision != rev) return@launch
+                val msg = (e as? BiliListParser.Problem)?.message ?: "B 站列表读取失败，请检查网络后重试。"
+                _uiState.update { st ->
+                    val cur = st.biliListStates[item.cardId] ?: BiliListCardState()
+                    st.copy(biliListStates = st.biliListStates + (item.cardId to cur.copy(loading = false, error = msg)))
+                }
+            }
+        }
+        job.invokeOnCompletion { cancelFlag.set(true) }
+        parseJobs[jobKey] = job
+    }
+
+    fun cancelBiliList(cardId: Int) {
+        parseJobs.remove("archive_parts:$cardId")?.cancel()
+        parseJobs.remove("bili_list:$cardId")?.cancel()
+        parseJobs["bili_list_batch:$cardId"]?.let {
+            it.cancel()
+            return
+        }
+        _uiState.update { st ->
+            val cur = st.biliListStates[cardId] ?: return@update st
+            st.copy(biliListStates = st.biliListStates + (cardId to cur.copy(loading = false, batchBusy = false, expanding = null)))
+        }
+    }
+
+    fun toggleBiliListItem(cardId: Int, key: String) {
+        _uiState.update { st ->
+            val cur = st.biliListStates[cardId] ?: return@update st
+            if (cur.batchBusy) return@update st
+            if (key !in cur.checkedKeys && cur.checkedKeys.size >= BILI_LIST_MAX_BATCH) {
+                emitToast("单批最多选择 $BILI_LIST_MAX_BATCH 个条目。")
+                return@update st
+            }
+            val next = if (key in cur.checkedKeys) cur.checkedKeys - key else cur.checkedKeys + key
+            st.copy(biliListStates = st.biliListStates + (cardId to cur.copy(checkedKeys = next)))
+        }
+    }
+
+    fun setBiliListVisible(cardId: Int, visibleKeys: List<String>, checked: Boolean) {
+        _uiState.update { st ->
+            val cur = st.biliListStates[cardId] ?: return@update st
+            if (cur.batchBusy) return@update st
+            val next = cur.checkedKeys.toMutableSet()
+            if (checked) next.addAll(visibleKeys.take(BILI_LIST_MAX_BATCH)) else next.clear()
+            if (checked && next.size > BILI_LIST_MAX_BATCH) {
+                emitToast("单批最多选择 $BILI_LIST_MAX_BATCH 个条目。")
+            }
+            val capped = if (next.size > BILI_LIST_MAX_BATCH) LinkedHashSet(next.toList().take(BILI_LIST_MAX_BATCH)) else next
+            st.copy(biliListStates = st.biliListStates + (cardId to cur.copy(checkedKeys = capped)))
+        }
+    }
+
+    fun setBiliListQuality(cardId: Int, quality: Int) {
+        _uiState.update { st ->
+            val cur = st.biliListStates[cardId] ?: return@update st
+            if (cur.batchBusy) return@update st
+            st.copy(biliListStates = st.biliListStates + (cardId to cur.copy(targetQuality = quality.coerceAtLeast(0))))
+        }
+    }
+
+    fun setBiliListWifi(cardId: Int, wifiOnly: Boolean) {
+        _uiState.update { st ->
+            val cur = st.biliListStates[cardId] ?: return@update st
+            if (cur.batchBusy) return@update st
+            st.copy(biliListStates = st.biliListStates + (cardId to cur.copy(wifiOnly = wifiOnly)))
+        }
+    }
+
+    fun setBiliListOutput(cardId: Int, output: ListOutput) {
+        _uiState.update { st ->
+            val cur = st.biliListStates[cardId] ?: return@update st
+            if (cur.batchBusy || cur.archives.isEmpty()) return@update st
+            st.copy(biliListStates = st.biliListStates + (cardId to cur.copy(
+                outputs = if (output in cur.outputs) cur.outputs - output else cur.outputs + output,
+            )))
+        }
+    }
+
+    fun expandArchive(cardId: Int, id: String) {
+        val s = _uiState.value.biliListStates[cardId] ?: return
+        if (s.batchBusy || s.expanding != null || id in s.expanded) return
+        val entry = s.archives.singleOrNull { it.videoId() == id } ?: return
+        val rev = revision
+        val key = "archive_parts:$cardId"
+        _uiState.update { it.copy(biliListStates = it.biliListStates + (cardId to s.copy(expanding = id))) }
+        parseJobs[key] = viewModelScope.launch {
+            try {
+                val video = withContext(Dispatchers.IO) {
+                    PublicMedia.inspectForRecovery(entry.canonicalUrl(), null) { !isActive || revision != rev }
+                        .also { it.checkedPages() }
+                }
+                if (revision != rev) return@launch
+                _uiState.update { st ->
+                    val cur = st.biliListStates[cardId] ?: return@update st
+                    if (cur.expanding != id) return@update st
+                    val keys = if (id in cur.checkedKeys)
+                        cur.checkedKeys - id + ArchiveRow(entry, video.parts.single { it.pageInBvid == 1 }).key
+                        else cur.checkedKeys
+                    st.copy(biliListStates = st.biliListStates + (cardId to cur.copy(
+                        expanded = cur.expanded + (id to video.parts), checkedKeys = keys, expanding = null,
+                    )))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (revision != rev || !isActive) return@launch
+                _uiState.update { st ->
+                    val cur = st.biliListStates[cardId] ?: return@update st
+                    st.copy(biliListStates = st.biliListStates + (cardId to cur.copy(expanding = null)))
+                }
+                emitToast("分 P 读取失败，已保留勾选，请重试")
+            }
+        }
+    }
+
+    fun enqueueBiliList(cardId: Int) {
+        val s = _uiState.value.biliListStates[cardId] ?: return
+        if (s.batchBusy || s.expanding != null || s.target == null || s.outputs.isEmpty() || s.checkedKeys.size !in 1..BILI_LIST_MAX_BATCH) return
+        val archives = s.rows().associateBy { it.key }
+        val episodes = s.bangumi.associateBy { "ep:${it.epId}" }
+        val keys = (archives.keys + episodes.keys).filter { it in s.checkedKeys }
+        if (keys.size != s.checkedKeys.size) return
+        val rev = revision
+        val jobKey = "bili_list_batch:$cardId"
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val owner = coroutineContext[Job]!!
+            val accepted = mutableSetOf<String>()
+            var submitted = 0
+            var unavailable = 0
+            var failed = 0
+            var reason = ""
+            try {
+                withContext(Dispatchers.IO) {
+                    val videos = mutableMapOf<String, Result<PublicMedia.Video>>()
+                    val cancelled = java.util.function.BooleanSupplier { !isActive || revision != rev }
+                    for ((index, key) in keys.withIndex()) {
+                        if (index > 0) kotlinx.coroutines.delay(if (episodes.isEmpty()) 350L else 250L)
+                        if (cancelled.getAsBoolean()) break
+                        val progress = BiliOutputPlan.RowProgress(s.outputs.size)
+                        for (mode in s.outputs) {
+                            if (cancelled.getAsBoolean()) break
+                            val audioOnly = mode == ListOutput.AUDIO
+                            try {
+                                val ep = episodes[key]
+                                val stream: PublicMedia.Stream
+                                val plan: RecoveryPlan
+                                val ref: String
+                                val name: String
+                                if (ep != null) {
+                                    stream = PublicMedia.pgcStream(ep.epId, ep.cid, ep.bvid, s.targetQuality, null, cancelled)
+                                    plan = RecoveryPlan.pgc(ep.epId, stream.quality, stream.audio != null)
+                                    ref = PublicMedia.pgcReferer(ep.epId)
+                                    name = DocumentCopy.biliPartFileName("${s.title}-${ep.title}", "EP${ep.epId}", 1, stream.quality)
+                                } else {
+                                    val row = archives.getValue(key)
+                                    val entry = row.entry
+                                    val video = videos.getOrPut(entry.videoId()) {
+                                        runCatching {
+                                            PublicMedia.inspectForRecovery(entry.canonicalUrl(), null, cancelled).also { it.checkedPages() }
+                                        }
+                                    }.getOrThrow()
+                                    val part = video.confirmedPart(row.part)
+                                    val side = mode.side
+                                    if (side != null) {
+                                        val attachment = RecoveryPlan.attachment(side, part.bvid, part.cid)
+                                        val hash = sha256Key(attachment.identity())
+                                        if (progress.blocked(blockStateBlocking(hash))) { unavailable++; continue }
+                                        val filename = "${part.bvid}-P${part.pageInBvid}-${part.cid}.${mode.name.lowercase(Locale.ROOT)}"
+                                        val req = Intent(app, TransferService::class.java)
+                                            .putExtra("id", hash).putExtra("name", filename)
+                                            .putExtra("url", video.ref(part)).putExtra("ref", video.ref(part))
+                                            .putExtra("expected", -1L).putExtra("wifi", s.wifiOnly).putExtra("plan", attachment.encode())
+                                        if (cancelled.getAsBoolean()) break
+                                        if (TransferService.start(app, req)) { submitted++; progress.submitted() } else failed++
+                                        continue
+                                    }
+                                    stream = if (audioOnly) PublicMedia.audioStream(video, part, null, cancelled)
+                                        else PublicMedia.stream(video, part, s.targetQuality, null, cancelled)
+                                    plan = if (audioOnly) RecoveryPlan.biliAudio(part.bvid, part.cid)
+                                        else RecoveryPlan.bili(part.bvid, part.cid, stream.quality, stream.audio != null)
+                                    ref = video.ref(part)
+                                    val base = DocumentCopy.biliPartFileName(video.title, part.bvid, part.number, stream.quality)
+                                    name = if (audioOnly) base.removeSuffix(".mp4") + ".m4a" else base
+                                    val legacy = sha256Key("$ref#${stream.quality}")
+                                    if (!audioOnly && (transferIndex.contains("$legacy.name") || TransferService.scheduled(legacy))) {
+                                        unavailable++
+                                        continue
+                                    }
+                                }
+                                if (!audioOnly && s.targetQuality > 0 && stream.quality != s.targetQuality)
+                                    throw PublicMedia.Problem("指定画质不可用，可改选自动")
+                                val hash = sha256Key(plan.identity())
+                                if (progress.blocked(blockStateBlocking(hash))) { unavailable++; continue }
+                                val url = if (audioOnly) requireNotNull(stream.audio) else stream.url
+                                val backups = if (audioOnly) stream.audioAlternates else stream.videoAlternates
+                                val req = Intent(app, TransferService::class.java)
+                                    .putExtra("id", hash).putExtra("name", name).putExtra("url", url)
+                                    .putExtra("ref", ref).putExtra("urlBackups", backups.toTypedArray())
+                                    .putExtra("expected", -1L).putExtra("wifi", s.wifiOnly).putExtra("plan", plan.encode())
+                                if (!audioOnly && stream.audio != null) {
+                                    req.putExtra("audio", stream.audio).putExtra("audioBackups", stream.audioAlternates.toTypedArray())
+                                }
+                                if (cancelled.getAsBoolean()) break
+                                if (TransferService.start(app, req)) { submitted++; progress.submitted() } else failed++
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                if (cancelled.getAsBoolean()) break
+                                if (reason.isEmpty() && e is PublicMedia.Problem) reason = e.message.orEmpty()
+                                failed++
+                            }
+                        }
+                        if (progress.complete()) accepted.add(key)
+                    }
+                }
+            } finally {
+                if (parseJobs.remove(jobKey, owner) && revision == rev) {
+                    _uiState.update { st ->
+                        val cur = st.biliListStates[cardId] ?: return@update st
+                        st.copy(biliListStates = st.biliListStates + (cardId to cur.copy(
+                            batchBusy = false, checkedKeys = cur.checkedKeys - accepted,
+                        )))
+                    }
+                    val status = if (!isActive) "已停止，" else ""
+                    emitToast("${status}已加入 $submitted 项，已有记录 $unavailable 项，失败 $failed 项。$reason")
+                    if (isActive && submitted > 0 && accepted.size == keys.size) {
+                        markHomeSubmitted(rev)
+                        navigate(MainTab.TASKS)
+                    } else refreshTasks()
+                }
+            }
+        }
+        parseJobs[jobKey] = job
+        _uiState.update { it.copy(biliListStates = it.biliListStates + (cardId to s.copy(batchBusy = true))) }
+        _events.tryEmit(UiEvent.RequestNotifyPermission)
+        job.start()
+    }
+
+    // --- Bilibili opus / dynamic / article galleries ---
+
+    fun inspectBiliOpus(item: LinkPlanner.Item) {
+        inspectBiliOpusUrl(item.cardId, item.url)
+    }
+
+    private fun inspectBiliOpusUrl(cardId: Int, url: String) {
+        val rev = revision
+        val jobKey = "bili_opus:$cardId"
+        parseJobs[jobKey]?.cancel()
+        val prevWifi = _uiState.value.biliOpusStates[cardId]?.wifiOnly ?: false
+        val prevLive = _uiState.value.biliOpusStates[cardId]?.includeLive ?: false
+        _uiState.update { st ->
+            st.copy(biliOpusStates = st.biliOpusStates + (cardId to BiliOpusCardState(loading = true, wifiOnly = prevWifi, includeLive = prevLive)))
+        }
+        parseJobs[jobKey] = viewModelScope.launch {
+            try {
+                val gallery = withContext(Dispatchers.IO) { BiliOpusParser.resolve(url, BiliOpusParser.httpTransport()) }
+                if (revision != rev) return@launch
+                _uiState.update { st ->
+                    val wifi = st.biliOpusStates[cardId]?.wifiOnly ?: prevWifi
+                    val live = st.biliOpusStates[cardId]?.includeLive ?: prevLive
+                    st.copy(biliOpusStates = st.biliOpusStates + (cardId to BiliOpusCardState(
+                        gallery = gallery, selectedIdentities = gallery.items.map { it.identity }.toSet(),
+                        wifiOnly = wifi, includeLive = live,
+                    )))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (revision != rev) return@launch
+                val msg = (e as? BiliOpusParser.Problem)?.message ?: "B 站图文解析失败，请稍后重试。"
+                _uiState.update { st ->
+                    val cur = st.biliOpusStates[cardId] ?: BiliOpusCardState()
+                    st.copy(biliOpusStates = st.biliOpusStates + (cardId to cur.copy(loading = false, error = msg)))
+                }
+            }
+        }
+    }
+
+    fun cancelBiliOpus(cardId: Int) {
+        parseJobs.remove("bili_opus:$cardId")?.cancel()
+        _uiState.update { st ->
+            val cur = st.biliOpusStates[cardId] ?: return@update st
+            st.copy(biliOpusStates = st.biliOpusStates + (cardId to cur.copy(loading = false)))
+        }
+    }
+
+    fun toggleBiliOpusItem(cardId: Int, identity: String) {
+        _uiState.update { st ->
+            val cur = st.biliOpusStates[cardId] ?: return@update st
+            val next = if (identity in cur.selectedIdentities) cur.selectedIdentities - identity else cur.selectedIdentities + identity
+            st.copy(biliOpusStates = st.biliOpusStates + (cardId to cur.copy(selectedIdentities = next)))
+        }
+    }
+
+    fun setBiliOpusAll(cardId: Int, selectAll: Boolean) {
+        _uiState.update { st ->
+            val cur = st.biliOpusStates[cardId] ?: return@update st
+            val next = if (selectAll) cur.gallery?.items?.map { it.identity }?.toSet() ?: emptySet() else emptySet()
+            st.copy(biliOpusStates = st.biliOpusStates + (cardId to cur.copy(selectedIdentities = next)))
+        }
+    }
+
+    fun setBiliOpusIncludeLive(cardId: Int, includeLive: Boolean) {
+        _uiState.update { st ->
+            val cur = st.biliOpusStates[cardId] ?: return@update st
+            st.copy(biliOpusStates = st.biliOpusStates + (cardId to cur.copy(includeLive = includeLive)))
+        }
+    }
+
+    fun setBiliOpusWifi(cardId: Int, wifiOnly: Boolean) {
+        _uiState.update { st ->
+            val cur = st.biliOpusStates[cardId] ?: return@update st
+            st.copy(biliOpusStates = st.biliOpusStates + (cardId to cur.copy(wifiOnly = wifiOnly)))
+        }
+    }
+
+    fun enqueueBiliOpus(cardId: Int) {
+        val s = _uiState.value.biliOpusStates[cardId] ?: return
+        val gallery = s.gallery ?: return
+        if (s.enqueueBusy) return
+        val selected = gallery.items.filter { it.identity in s.selectedIdentities }
+        if (selected.isEmpty()) {
+            emitToast("请至少勾选一张图片。")
+            return
+        }
+        val rev = revision
+        val baseName = BiliImageListPlan.fileNames(
+            selected.mapIndexed { idx, item ->
+                BiliImageListPlan.GalleryItem(idx, item.url, item.candidates, item.identity, 0)
+            },
+            gallery.title.ifBlank { "BiliOpus-${gallery.postId}" },
+        )
+        data class DownloadTask(
+            val url: String, val identity: String, val name: String,
+            val referer: String?, val backups: Array<String>?, val verifyImage: Boolean,
+        )
+        val tasks = ArrayList<DownloadTask>()
+        selected.forEachIndexed { index, item ->
+            val imgName = baseName.getOrElse(index) { "image_${index + 1}.jpg" }
+            tasks.add(DownloadTask(item.url, item.identity, imgName, galleryRef(gallery.postId), item.candidates.drop(1).toTypedArray(), true))
+            if (s.includeLive && item.liveUrl.isNotBlank() && item.liveUrl.lowercase(Locale.ROOT).let { u -> u.substringBefore('?').endsWith(".mp4") }) {
+                val liveBase = imgName.substringBeforeLast('.') + "_live.mp4"
+                tasks.add(DownloadTask(item.liveUrl, "${item.liveUrl}#live", liveBase, null, null, false))
+            }
+        }
+        _uiState.update { st ->
+            val cur = st.biliOpusStates[cardId] ?: return@update st
+            st.copy(biliOpusStates = st.biliOpusStates + (cardId to cur.copy(enqueueBusy = true)))
+        }
+        _events.tryEmit(UiEvent.RequestNotifyPermission)
+        viewModelScope.launch {
+            var queued = 0
+            var skipped = 0
+            withContext(Dispatchers.IO) {
+                for (t in tasks) {
+                    if (!isActive || revision != rev) break
+                    val hash = sha256Key(t.identity)
+                    if (blockStateBlocking(hash) != null) { skipped++; continue }
+                    val req = Intent(app, TransferService::class.java)
+                        .putExtra("id", hash).putExtra("name", t.name).putExtra("url", t.url)
+                        .putExtra("ref", t.referer).putExtra("expected", -1L).putExtra("wifi", s.wifiOnly)
+                    if (t.backups != null && t.backups.isNotEmpty()) req.putExtra("urlBackups", t.backups)
+                    if (t.verifyImage) req.putExtra("biliCover", true) else req.putExtra("webMp4", true)
+                    if (runCatching { TransferService.start(app, req) }.getOrDefault(false)) queued++ else skipped++
+                }
+            }
+            if (revision != rev) return@launch
+            _uiState.update { st ->
+                val cur = st.biliOpusStates[cardId] ?: return@update st
+                st.copy(biliOpusStates = st.biliOpusStates + (cardId to cur.copy(enqueueBusy = false)))
+            }
+            emitToast(if (skipped == 0) "已加入 $queued 个文件到下载队列" else "已加入 $queued 个，跳过 $skipped 个（可能已在队列或已完成）")
+            if (queued > 0 && skipped == 0) markHomeSubmitted(rev)
+            if (queued > 0) navigate(MainTab.TASKS) else refreshTasks()
+        }
+    }
+
+    private fun galleryRef(postId: String): String {
+        return if (postId.startsWith("cv")) "https://www.bilibili.com/read/$postId/" else "https://www.bilibili.com/opus/$postId"
+    }
+
     // --- Dropbox ---
 
     fun downloadDropbox(item: LinkPlanner.Item) {
         val rev = revision
-        val jobKey = "dropbox:${item.line}"
+        val jobKey = "dropbox:${item.cardId}"
         parseJobs[jobKey]?.cancel()
         _uiState.update { state ->
-            state.copy(dropboxStates = state.dropboxStates + (item.line to AsyncPanelState.Loading("正在检查公开文件…")))
+            state.copy(dropboxStates = state.dropboxStates + (item.cardId to AsyncPanelState.Loading("正在检查公开文件…")))
         }
         parseJobs[jobKey] = viewModelScope.launch {
             try {
                 val url = withContext(Dispatchers.IO) { PublicMedia.cloud(item.resolvedUrl) }
                 if (revision != rev) return@launch
                 _uiState.update { state ->
-                    state.copy(dropboxStates = state.dropboxStates + (item.line to AsyncPanelState.Idle))
+                    state.copy(dropboxStates = state.dropboxStates + (item.cardId to AsyncPanelState.Idle))
                 }
                 enqueue(url, item.resolvedUrl, item.filename, null, null, -1L, null, false,
-                    RecoveryPlan.simple(RecoveryPlan.Kind.SHARE))
+                    RecoveryPlan.simple(RecoveryPlan.Kind.SHARE), fromHome = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -628,7 +1908,7 @@ internal class LinkViewModel(
                     else -> "读取失败，请检查网络或稍后重试。"
                 }
                 _uiState.update { state ->
-                    state.copy(dropboxStates = state.dropboxStates + (item.line to AsyncPanelState.Error(msg)))
+                    state.copy(dropboxStates = state.dropboxStates + (item.cardId to AsyncPanelState.Error(msg)))
                 }
             }
         }
@@ -644,24 +1924,32 @@ internal class LinkViewModel(
     // --- Bilibili ---
 
     fun inspectBiliVideo(item: LinkPlanner.Item) {
+        if (BiliListParser.parseTarget(item.url)?.kind == BiliListParser.Kind.SHORT_LINK) {
+            inspectBiliList(item)
+        } else inspectBiliVideoUrl(item.cardId, item.url)
+    }
+
+    private fun inspectBiliVideoUrl(cardId: Int, rawUrl: String) {
+        parseJobs.remove("bili_batch:$cardId")?.cancel()
         val rev = revision
-        val key = "bili:${item.line}"
+        val key = "bili:$cardId"
         parseJobs[key]?.cancel()
         _uiState.update { state ->
-            state.copy(biliStates = state.biliStates + (item.line to BiliCardState(loading = true)))
+            state.copy(biliStates = state.biliStates + (cardId to BiliCardState(loading = true)))
         }
         parseJobs[key] = viewModelScope.launch {
             try {
-                val video = withContext(Dispatchers.IO) { PublicMedia.inspect(item.url) }
+                val video = withContext(Dispatchers.IO) { PublicMedia.inspect(rawUrl) }
                 if (revision != rev) return@launch
                 _uiState.update { state ->
                     state.copy(
+                        biliListStates = state.biliListStates - cardId,
                         biliStates = state.biliStates + (
-                            item.line to BiliCardState(video = video, selectedPartIndex = video.index)
+                            cardId to BiliCardState(video = video, selectedPartIndex = video.index)
                         )
                     )
                 }
-                loadBiliStream(item.line, video, video.parts[video.index], 0)
+                loadBiliStream(cardId, video, video.parts[video.index], 0)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -672,13 +1960,14 @@ internal class LinkViewModel(
                     else -> "读取失败，请检查网络或稍后重试。"
                 }
                 _uiState.update { state ->
-                    state.copy(biliStates = state.biliStates + (item.line to BiliCardState(error = msg)))
+                    state.copy(biliStates = state.biliStates + (cardId to BiliCardState(error = msg)))
                 }
             }
         }
     }
 
     fun cancelBiliInspect(line: Int) {
+        parseJobs.remove("bili_batch:$line")?.cancel()
         parseJobs.remove("bili:$line")?.cancel()
         parseJobs.remove("bili_stream:$line")?.cancel()
         _uiState.update { state ->
@@ -696,11 +1985,13 @@ internal class LinkViewModel(
                 biliStates = state.biliStates + (line to cur.copy(selectedPartIndex = partIndex))
             )
         }
-        loadBiliStream(line, video, video.parts[partIndex], 0)
+        loadBiliStream(line, video, video.parts[partIndex], cur.streamState.requestedQuality)
     }
 
     fun loadBiliStream(line: Int, video: PublicMedia.Video, part: PublicMedia.Part, requestedQuality: Int) {
         val rev = revision
+        val active = _uiState.value.biliStates[line] ?: return
+        if (active.video !== video || video.parts.getOrNull(active.selectedPartIndex)?.cid != part.cid) return
         val key = "bili_stream:$line"
         parseJobs[key]?.cancel()
         _uiState.update { state ->
@@ -717,9 +2008,10 @@ internal class LinkViewModel(
         parseJobs[key] = viewModelScope.launch {
             try {
                 val stream = withContext(Dispatchers.IO) { PublicMedia.stream(video, part, requestedQuality) }
-                if (revision != rev) return@launch
+                if (revision != rev || !kotlinx.coroutines.currentCoroutineContext().isActive) return@launch
                 _uiState.update { state ->
                     val cur = state.biliStates[line] ?: return@update state
+                    if (cur.video !== video || video.parts.getOrNull(cur.selectedPartIndex)?.cid != part.cid) return@update state
                     state.copy(
                         biliStates = state.biliStates + (
                             line to cur.copy(
@@ -735,7 +2027,7 @@ internal class LinkViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (revision != rev) return@launch
+                if (revision != rev || !kotlinx.coroutines.currentCoroutineContext().isActive) return@launch
                 val msg = when (e) {
                     is PublicMedia.Problem -> e.message ?: "读取失败"
                     is IllegalArgumentException -> "链接或分集参数无效，请核对。"
@@ -743,6 +2035,7 @@ internal class LinkViewModel(
                 }
                 _uiState.update { state ->
                     val cur = state.biliStates[line] ?: return@update state
+                    if (cur.video !== video || video.parts.getOrNull(cur.selectedPartIndex)?.cid != part.cid) return@update state
                     state.copy(
                         biliStates = state.biliStates + (
                             line to cur.copy(streamState = BiliStreamState(error = msg, requestedQuality = requestedQuality))
@@ -758,6 +2051,15 @@ internal class LinkViewModel(
         _uiState.update { state ->
             val cur = state.biliStates[line] ?: return@update state
             state.copy(biliStates = state.biliStates + (line to cur.copy(streamState = BiliStreamState())))
+        }
+    }
+
+    fun setBiliWifiOnly(line: Int, enabled: Boolean) {
+        _uiState.update { state ->
+            val card = state.biliStates[line] ?: return@update state
+            if (card.batchBusy) return@update state
+            state.copy(biliStates = state.biliStates + (line to card.copy(wifiOnly = enabled)),
+                biliMultiConfirm = null)
         }
     }
 
@@ -870,8 +2172,8 @@ internal class LinkViewModel(
                 biliPickerModal = null,
                 biliMultiConfirm = BiliMultiConfirmDialog(
                     rowKey = line, labels = labels,
-                    qualityLabel = if (tq == 0) "自动（各集默认画质）" else "指定画质 ${tq}P（不可用集按实际可用画质）",
-                    targetQuality = tq,
+                    qualityLabel = BiliMultiSelect.TargetQuality(tq).label(),
+                    targetQuality = tq, wifiOnly = cur.wifiOnly,
                     selectedCids = BiliMultiSelect.orderedSelectedCids(cur.checkedPartCids, allCids).toSet(),
                 ),
             )
@@ -882,32 +2184,34 @@ internal class LinkViewModel(
         val dlg = _uiState.value.biliMultiConfirm ?: return
         _uiState.update { it.copy(biliMultiConfirm = null) }
         if (!confirm) return
+        val card = _uiState.value.biliStates[dlg.rowKey] ?: return
+        val current = card.video ?: return
+        if (card.multiTargetQuality != dlg.targetQuality || card.wifiOnly != dlg.wifiOnly ||
+            BiliMultiSelect.orderedSelectedCids(card.checkedPartCids, current.parts.map { it.cid }).toSet() != dlg.selectedCids
+        ) {
+            emitToast("选集或画质已变化，请重新确认。")
+            return
+        }
         executeBiliMultiEnqueue(dlg.rowKey, dlg.targetQuality, dlg.selectedCids)
     }
 
     fun cancelBiliBatchEnqueue(line: Int) {
-        parseJobs.remove("bili_batch:$line")?.cancel()
-        biliBatchRunning.remove(line)
-        _uiState.update { state ->
-            val cur = state.biliStates[line] ?: return@update state
-            state.copy(biliStates = state.biliStates + (line to cur.copy(batchBusy = false)))
-        }
+        // Keep the row owned until the in-flight service submission has reported its result.
+        parseJobs["bili_batch:$line"]?.cancel()
     }
 
     private fun executeBiliMultiEnqueue(line: Int, preferredQuality: Int, snapshotCids: Set<Long>) {
         val cur = _uiState.value.biliStates[line] ?: return
         val video = cur.video ?: return
         val rev = revision
-        if (!biliBatchRunning.add(line)) {
+        val jobKey = "bili_batch:$line"
+        if (parseJobs.containsKey(jobKey)) {
             emitToast("该视频正在批量入队，请稍候。")
             return
         }
         val allCids = video.parts.map { it.cid }
         val chosenSet = BiliMultiSelect.orderedSelectedCids(snapshotCids, allCids).toSet()
-        if (chosenSet.isEmpty()) {
-            biliBatchRunning.remove(line)
-            return
-        }
+        if (chosenSet.isEmpty()) return
         // Only consume the confirmed snapshot from current checks; later ticks never revive it.
         _uiState.update { state ->
             val latest = state.biliStates[line] ?: cur
@@ -920,11 +2224,11 @@ internal class LinkViewModel(
                 ),
             )
         }
-        val jobKey = "bili_batch:$line"
-        parseJobs.remove(jobKey)?.cancel()
-        parseJobs[jobKey] = viewModelScope.launch {
-            val submittedCids = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
-            var skippedExtra = 0
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val owner = coroutineContext[Job]!!
+            fun current() = revision == rev && parseJobs[jobKey] === owner &&
+                _uiState.value.biliStates[line]?.video === video
+            val submission = BiliMultiSelect.Submission(chosenSet, preferredQuality)
             try {
                 _events.tryEmit(UiEvent.RequestNotifyPermission)
                 val plan = withContext(Dispatchers.IO) {
@@ -933,8 +2237,8 @@ internal class LinkViewModel(
                         { cid, q ->
                             val part = video.parts.firstOrNull { it.cid == cid } ?: return@planBatch null
                             val stream = PublicMedia.stream(video, part, q)
-                            val rp = RecoveryPlan.bili(video.bv, part.cid, stream.quality, stream.audio != null)
-                            val name = DocumentCopy.biliPartFileName(video.title, video.bv, part.number, stream.quality)
+                            val rp = RecoveryPlan.bili(part.bvid, part.cid, stream.quality, stream.audio != null)
+                            val name = DocumentCopy.biliPartFileName(video.title, part.bvid, part.number, stream.quality)
                             BiliMultiSelect.Resolved(stream.url, stream.audio, name, stream.quality,
                                 stream.audio != null, part.cid, video.ref(part), rp.identity(),
                                 stream.videoAlternates, stream.audioAlternates)
@@ -945,8 +2249,7 @@ internal class LinkViewModel(
                         },
                         object : BiliMultiSelect.Gate {
                             override fun stillValid(): Boolean =
-                                isActive && revision == rev &&
-                                    _uiState.value.biliStates[line]?.video?.bv == video.bv
+                                isActive && current()
 
                             override fun pauseBetweenParts() {
                                 // Runs on Dispatchers.IO (never blocks main thread); poll isActive so cancellation is prompt.
@@ -961,88 +2264,75 @@ internal class LinkViewModel(
                         },
                     )
                 }
-                if (!isActive || revision != rev) return@launch
-                var added = 0
-                var legacyConflicts = 0
-                for (r in plan.toEnqueue) {
-                    if (!isActive || revision != rev) break
-                    try {
-                        val rp = RecoveryPlan.bili(video.bv, r.cid, r.quality, r.separateAudio)
-                        val identity = rp.identity()
-                        val hash = sha256Key(identity)
-                        val part = video.parts.firstOrNull { it.cid == r.cid }
-                        val legacyId = if (part != null) sha256Key("${video.ref(part)}#${r.quality}") else ""
-                        if (legacyId.isNotEmpty() && (transferIndex.contains("$legacyId.name") || TransferService.scheduled(legacyId))) {
-                            legacyConflicts++
-                            continue
-                        }
-                        if (blockStateBlocking(hash) != null) {
-                            skippedExtra++
-                            continue
-                        }
-                        val req = Intent(app, TransferService::class.java)
-                            .putExtra("id", hash).putExtra("name", r.name).putExtra("url", r.url)
-                            .putExtra("ref", r.ref).putExtra("audio", r.audio)
-                            .putExtra("urlBackups", r.videoAlternates.toTypedArray())
-                            .putExtra("audioBackups", r.audioAlternates.toTypedArray())
-                            .putExtra("expected", -1L).putExtra("wifi", false).putExtra("plan", rp.encode())
-                        if (withContext(Dispatchers.IO) { TransferService.start(app, req) }) {
-                            added++
-                            submittedCids.add(r.cid)
-                        } else {
-                            skippedExtra++
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) { /* counted as skipped below */ }
-                }
-                if (!isActive || revision != rev) return@launch
-                val skipped = (chosenSet.size - plan.toEnqueue.size) + legacyConflicts + skippedExtra
-                val msg = if (plan.cancelled) "批量入队已取消，已提交 $added 集"
-                    else if (skipped <= 0) "已加入 $added 集"
-                    else "已加入 $added 集，跳过 $skipped 集（已存在或地址不可用）"
-                emitToast(msg)
-                refreshTasks()
-                if (added > 0) navigate(MainTab.TASKS)
-            } catch (e: CancellationException) {
-                if (revision == rev && _uiState.value.biliStates[line]?.video?.bv == video.bv) {
-                    val remaining = chosenSet - submittedCids
-                    if (remaining.isNotEmpty()) {
-                        _uiState.update { state ->
-                            val latest = state.biliStates[line] ?: return@update state
-                            state.copy(biliStates = state.biliStates + (line to latest.copy(
-                                checkedPartCids = latest.checkedPartCids + remaining
-                            )))
+                if (plan.cancelled || !current()) throw CancellationException()
+                withContext(Dispatchers.IO) {
+                    for (r in plan.toEnqueue) {
+                        if (!isActive || !current()) throw CancellationException()
+                        try {
+                            val part = video.parts.firstOrNull { it.cid == r.cid } ?: continue
+                            val rp = RecoveryPlan.bili(part.bvid, r.cid, r.quality, r.separateAudio)
+                            val hash = sha256Key(rp.identity())
+                            val legacyId = sha256Key("${video.ref(part)}#${r.quality}")
+                            if (transferIndex.contains("$legacyId.name") || TransferService.scheduled(legacyId) ||
+                                blockStateBlocking(hash) != null
+                            ) continue
+                            val req = Intent(app, TransferService::class.java)
+                                .putExtra("id", hash).putExtra("name", r.name).putExtra("url", r.url)
+                                .putExtra("ref", r.ref).putExtra("audio", r.audio)
+                                .putExtra("urlBackups", r.videoAlternates.toTypedArray())
+                                .putExtra("audioBackups", r.audioAlternates.toTypedArray())
+                                .putExtra("expected", -1L).putExtra("wifi", cur.wifiOnly).putExtra("plan", rp.encode())
+                            if (!isActive || !current()) throw CancellationException()
+                            // No suspension between accepting a task and recording its CID.
+                            if (TransferService.start(app, req)) {
+                                submission.accepted(r.cid, r.quality)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Every unaccepted CID stays selected for retry, including failed starts.
                         }
                     }
-                    emitToast("批量入队已取消：已提交 ${submittedCids.size} 集，其余 ${remaining.size} 集保留勾选")
                 }
+                if (!current()) return@launch
+                emitToast(submission.summary())
+                if (submission.added() > 0) navigate(MainTab.TASKS) else refreshTasks()
+            } catch (e: CancellationException) {
+                if (current()) emitToast("批量入队已取消，已提交 ${submission.added()} 集，其余保留勾选")
                 throw e
             } catch (_: Exception) {
-                if (isActive && revision == rev) emitToast("批量入队未完成，请检查网络后重试未提交的集。")
+                if (current()) emitToast("批量入队未完成，请检查网络后重试未提交的集。")
             } finally {
-                biliBatchRunning.remove(line)
-                if (parseJobs[jobKey] === kotlin.coroutines.coroutineContext[Job]) {
-                    parseJobs.remove(jobKey)
-                }
-                if (_uiState.value.biliStates[line]?.video?.bv == video.bv) {
+                if (parseJobs.remove(jobKey, owner) && revision == rev) {
                     _uiState.update { state ->
                         val latest = state.biliStates[line] ?: return@update state
-                        state.copy(biliStates = state.biliStates + (line to latest.copy(batchBusy = false)))
+                        if (latest.video !== video) return@update state
+                        state.copy(biliStates = state.biliStates + (line to latest.copy(
+                            checkedPartCids = latest.checkedPartCids + submission.remaining(),
+                            batchBusy = false,
+                        )))
                     }
                 }
             }
         }
+        parseJobs[jobKey] = job
+        job.start()
     }
 
     fun enqueueBili(video: PublicMedia.Video, part: PublicMedia.Part, stream: PublicMedia.Stream) {
+        val card = _uiState.value.biliStates.values.firstOrNull { it.video === video }
+        if (card == null || card.streamState.stream !== stream ||
+            video.parts.getOrNull(card.selectedPartIndex)?.cid != part.cid || card.batchBusy) {
+            emitToast("分集或画质已变化，请重新核对。")
+            return
+        }
         val ref = video.ref(part)
-        val name = DocumentCopy.biliPartFileName(video.title, video.bv, part.number, stream.quality)
+        val name = DocumentCopy.biliPartFileName(video.title, part.bvid, part.number, stream.quality)
         if (stream.quality <= 0 || video.parts.count { it.cid == part.cid } != 1) {
             emitToast("分集或画质信息异常，请重新解析。")
             return
         }
-        val plan = RecoveryPlan.bili(video.bv, part.cid, stream.quality, stream.audio != null)
+        val plan = RecoveryPlan.bili(part.bvid, part.cid, stream.quality, stream.audio != null)
         // Legacy IDs used page numbers. Never attach an old checkpoint to a new cid.
         val oldId = sha256Key("$ref#${stream.quality}")
         if (transferIndex.contains("$oldId.name") || TransferService.scheduled(oldId)) {
@@ -1050,8 +2340,41 @@ internal class LinkViewModel(
             navigate(MainTab.TASKS)
             return
         }
-        enqueue(stream.url, plan.identity(), name, ref, stream.audio, -1L, null, false, plan, false,
-            stream.videoAlternates.toTypedArray(), stream.audioAlternates.toTypedArray())
+        enqueue(stream.url, plan.identity(), name, ref, stream.audio, -1L, null, card.wifiOnly, plan, false,
+            stream.videoAlternates.toTypedArray(), stream.audioAlternates.toTypedArray(), fromHome = true)
+    }
+
+    fun enqueueBiliAttachment(video: PublicMedia.Video, part: PublicMedia.Part, kind: RecoveryPlan.Kind?) {
+        val card = _uiState.value.biliStates.values.firstOrNull { it.video === video } ?: return
+        if (video.parts.getOrNull(card.selectedPartIndex) !== part || card.batchBusy) return
+        if (kind != null) {
+            val plan = RecoveryPlan.attachment(kind, part.bvid, part.cid)
+            val suffix = kind.name.removePrefix("BILI_").lowercase()
+            val name = "${part.bvid}-P${part.pageInBvid}-${part.cid}.$suffix"
+            enqueue(video.ref(part), plan.identity(), name, video.ref(part), null, -1L, null,
+                card.wifiOnly, plan, fromHome = true)
+            return
+        }
+        val url = video.cover(part)
+        if (url.isEmpty()) return
+        val ext = java.net.URI.create(url).path.substringAfterLast('.').lowercase()
+        enqueue(url, url, "Bili-cover-${part.bvid}.$ext", null, null, -1L, null,
+            card.wifiOnly, fromHome = true, biliCover = true)
+    }
+
+    fun enqueueBiliAudio(video: PublicMedia.Video, part: PublicMedia.Part, stream: PublicMedia.Stream) {
+        val card = _uiState.value.biliStates.values.firstOrNull { it.video === video }
+        if (card == null || card.streamState.stream !== stream ||
+            video.parts.getOrNull(card.selectedPartIndex)?.cid != part.cid || card.batchBusy || stream.audio == null
+        ) {
+            emitToast("音轨信息未就绪，请重新核对画质。")
+            return
+        }
+        val audioUrl = stream.audio ?: return
+        val plan = RecoveryPlan.biliAudio(part.bvid, part.cid)
+        val name = DocumentCopy.biliPartFileName(video.title, part.bvid, part.number, stream.quality).removeSuffix(".mp4") + ".m4a"
+        enqueue(audioUrl, plan.identity(), name, video.ref(part), null, -1L, null, card.wifiOnly, plan, false,
+            stream.audioAlternates.toTypedArray(), null, fromHome = true)
     }
 
     // --- System Documents (SAF) ---
@@ -1099,6 +2422,7 @@ internal class LinkViewModel(
     }
 
     fun confirmDocuments(proposals: List<DocProposal>) {
+        if (_uiState.value.docModal != proposals) return
         _uiState.update { it.copy(docModal = null) }
         _events.tryEmit(UiEvent.RequestNotifyPermission)
         viewModelScope.launch {
@@ -1282,43 +2606,85 @@ internal class LinkViewModel(
         refreshTasks()
     }
 
+    // Main-thread callers coalesce ticks and commands into one pending refresh.
     fun refreshTasks() {
-        viewModelScope.launch {
-            val snapshot = withContext(Dispatchers.IO) { buildTaskSnapshot(_uiState.value.taskFilter, _uiState.value.taskLimit) }
-            _uiState.update {
-                it.copy(
-                    taskCards = snapshot.cards,
-                    legacyCards = snapshot.legacyRows,
-                    legacyError = snapshot.legacyError,
-                    totalCount = snapshot.total,
-                    finishedCount = snapshot.finished,
-                    shownCount = snapshot.shown,
-                    hasMore = snapshot.shown > it.taskLimit,
-                    runningCount = snapshot.running,
-                    queuedCount = snapshot.queued,
-                    pausedCount = snapshot.paused,
-                    restorableSealedCount = snapshot.restorableSealed,
-                )
+        refreshRequested = true
+        if (refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch {
+            while (isActive && refreshRequested) {
+                refreshRequested = false
+                val request = _uiState.value
+                val snapshot = withContext(Dispatchers.IO) {
+                    buildTaskSnapshot(request.taskFilter, request.taskLimit)
+                }
+                _uiState.update {
+                    if (request.taskFilter != it.taskFilter || request.taskLimit != it.taskLimit) return@update it
+                    it.copy(
+                        featuredTask = snapshot.featured,
+                        taskCards = snapshot.cards,
+                        legacyCards = snapshot.legacyRows,
+                        legacyError = snapshot.legacyError,
+                        totalCount = snapshot.total,
+                        finishedCount = snapshot.finished,
+                        shownCount = snapshot.shown,
+                        matchedCount = snapshot.matched,
+                        hasMore = snapshot.matched > snapshot.shown,
+                        runningCount = snapshot.running,
+                        queuedCount = snapshot.queued,
+                        pausedCount = snapshot.paused,
+                        failedTargets = snapshot.failedTargets,
+                        failedAttachments = snapshot.failedAttachments,
+                        sealedTargets = snapshot.sealedTargets,
+                    )
+                }
             }
         }
     }
 
     private data class TasksSnapshot(
+        val featured: TaskSnapshot.Card?,
         val cards: List<TaskSnapshot.Card>,
         val legacyRows: List<LegacyTaskItem>,
         val legacyError: Boolean,
         val total: Int,
         val finished: Int,
-        val shown: Int,
+        val matched: Int,
         val running: Int,
         val queued: Int,
         val paused: Int,
-        val restorableSealed: Int,
-    )
+        val failedTargets: Map<String, String?>,
+        val failedAttachments: Map<String, String>,
+        val sealedTargets: Map<String, String?>,
+    ) {
+        val shown: Int get() = cards.size + legacyRows.size
+    }
+
+    private enum class BulkAction { RETRY_FAILED, RESTORE_SEALED }
+
+    // Both the badge and the button use these criteria. A click may only shrink the snapshot.
+    private fun bulkAction(id: String): BulkAction? {
+        if (TransferService.scheduled(id) || TransferService.queue.hasWriter(id) ||
+            transferIndex.contains("$id.file") || !transferIndex.contains("$id.name") ||
+            Publication.journal(File(app.filesDir, "transfers/$id")).exists()
+        ) return null
+        if (transferIndex.contains("$id.sealed")) {
+            return if (TransferService.pending.containsKey(id)) null else BulkAction.RESTORE_SEALED
+        }
+        val status = transferIndex.getString(id, null) ?: return null
+        if (status == "等待下载" || status == "已暂停" || status == "排队中" ||
+            status.startsWith("流量保护") || status.startsWith("等待网络") || status.startsWith("等待 Wi-Fi") ||
+            transferIndex.getBoolean("$id.paused", false) || transferIndex.getBoolean("$id.doc", false) ||
+            transferIndex.getBoolean("$id.pan", false)
+        ) return null
+        val plan = RecoveryPlan.read(transferIndex.getString("$id.plan", null), false, false)
+        return if (plan.kind == RecoveryPlan.Kind.BILI || plan.kind == RecoveryPlan.Kind.BILI_AUDIO || RecoveryPlan.attachment(plan.kind) || plan.kind == RecoveryPlan.Kind.CN || plan.kind == RecoveryPlan.Kind.PGC) {
+            BulkAction.RETRY_FAILED
+        } else null
+    }
 
     private fun buildTaskSnapshot(filter: Int, limit: Int): TasksSnapshot {
         val allIds = indexedIds()
-        var shown = 0
+        var matched = 0
         var total = 0
         var finished = 0
 
@@ -1326,14 +2692,23 @@ internal class LinkViewModel(
             total++
             if (done) finished++
             if ((filter == 1 && done) || (filter == 2 && !done)) return false
-            return ++shown <= limit
+            return ++matched <= limit
         }
 
         val cards = ArrayList<TaskSnapshot.Card>()
+        var featured: TaskSnapshot.Card? = null
+        fun rank(phase: TaskSnapshot.Phase?) = when (phase) {
+            TaskSnapshot.Phase.RUNNING -> 3
+            TaskSnapshot.Phase.QUEUED -> 2
+            TaskSnapshot.Phase.PAUSED -> 1
+            else -> 0
+        }
         var running = 0
         var queued = 0
         var paused = 0
-        var restorableSealed = 0
+        val failed = linkedMapOf<String, String?>()
+        val attachments = linkedMapOf<String, String>()
+        val encrypted = linkedMapOf<String, String?>()
 
         for (id in allIds) {
             val checking = TransferService.needsCheck(app, id)
@@ -1345,13 +2720,41 @@ internal class LinkViewModel(
                     "排队中" -> queued++
                     "传输中" -> running++
                     "已暂停" -> paused++
-                    else -> if (!TransferService.pending.containsKey(id) && sealed != null) restorableSealed++
+                    else -> if (!checking) {
+                        val generation = transferIndex.getString("$id.generation", null)
+                        when (bulkAction(id)) {
+                            BulkAction.RETRY_FAILED -> {
+                                failed[id] = generation
+                                if (generation != null && transferIndex.contains("$id.attachmentFailure")) {
+                                    val plan = RecoveryPlan.read(transferIndex.getString("$id.plan", null), false, false)
+                                    if (plan.retryableAttachment(id, generation, generation,
+                                            transferIndex.getString("$id.attachmentFailure", null))) attachments[id] = generation
+                                }
+                            }
+                            BulkAction.RESTORE_SEALED -> encrypted[id] = generation
+                            null -> Unit
+                        }
+                    }
                 }
             }
-            if (!include(file != null)) continue
+            // Keep home independent of queue filters without another index scan.
+            val visible = include(file != null)
+            val candidate = when (phaseStr) {
+                "传输中" -> 3
+                "排队中" -> 2
+                "已暂停" -> 1
+                else -> 0
+            }
+            if (!visible && (file != null || candidate <= rank(featured?.phase))) continue
+            fun collectCard(row: TaskSnapshot.Card) {
+                if (visible) cards.add(row)
+                if (rank(row.phase) > rank(featured?.phase)) featured = row
+            }
 
             if (checking) {
-                cards.add(TaskSnapshot.checking(id, transferIndex.getString("$id.name", "文件")))
+                val label = transferIndex.getString("$id.name", "文件")
+                collectCard(if (transferIndex.contains("$id.file")) TaskSnapshot.indexedCheck(id, label)
+                    else TaskSnapshot.checking(id, label))
                 continue
             }
             val doc = transferIndex.getBoolean("$id.doc", false)
@@ -1378,10 +2781,10 @@ internal class LinkViewModel(
             if (file == null && !hasPending && !hasWriter && qState == null) {
                 val plan = RecoveryPlan.read(transferIndex.getString("$id.plan", null), doc, pan)
                 val hint = if (sealed != null) "点击恢复下载，使用本机加密直链" else plan.hint(wifi)
-                cards.add(TaskSnapshot.recovery(card, hint,
-                    sealed == null && (plan.kind == RecoveryPlan.Kind.BILI || doc),
+                collectCard(TaskSnapshot.recovery(card, hint,
+                    sealed == null && (plan.kind == RecoveryPlan.Kind.BILI || plan.kind == RecoveryPlan.Kind.BILI_AUDIO || RecoveryPlan.attachment(plan.kind) || plan.kind == RecoveryPlan.Kind.CN || plan.kind == RecoveryPlan.Kind.PGC || doc),
                     transferIndex.getBoolean("$id.paused", false) || storedStatus == "已暂停"))
-            } else cards.add(card)
+            } else collectCard(card)
         }
 
         val legacyRows = ArrayList<LegacyTaskItem>()
@@ -1397,6 +2800,7 @@ internal class LinkViewModel(
                             val size = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
                             val got = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
                             val state = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                            val title = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) ?: "文件"
                             if (!include(state == DownloadManager.STATUS_SUCCESSFUL)) continue
                             val detail = when (state) {
                                 DownloadManager.STATUS_SUCCESSFUL -> "已完成 · Download / Link"
@@ -1406,7 +2810,6 @@ internal class LinkViewModel(
                                 else -> "等待下载"
                             }
                             val prefKey = allLegacy.entries.firstOrNull { it.value == id }?.key
-                            val title = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) ?: "文件"
                             legacyRows.add(LegacyTaskItem(id, state, title, detail, prefKey))
                         }
                     }
@@ -1415,7 +2818,13 @@ internal class LinkViewModel(
                 }
             }
         }
-        return TasksSnapshot(cards, legacyRows, legacyError, total, finished, shown, running, queued, paused, restorableSealed)
+        return TasksSnapshot(
+            featured = featured,
+            cards = cards, legacyRows = legacyRows, legacyError = legacyError,
+            total = total, finished = finished, matched = matched,
+            running = running, queued = queued, paused = paused,
+            failedTargets = failed, failedAttachments = attachments, sealedTargets = encrypted,
+        )
     }
 
     private fun indexedIds(): List<String> {
@@ -1452,35 +2861,111 @@ internal class LinkViewModel(
     }
 
     /** Only user actions call this. A refresh never contacts a source or starts a transfer. */
-    private fun resumeBlocking(id: String): String? {
+    private fun resumeBlocking(id: String, attachmentGeneration: String? = null): String? {
         if (!restoringIds.add(id)) return "正在恢复该任务。"
         try {
+            if (attachmentGeneration != null && bulkAction(id) != BulkAction.RETRY_FAILED) return "任务状态已变化。"
+            // A queue action is not metered-data consent. Keep any existing hold intact until allowed.
+            if (!transferIndex.getBoolean("$id.doc", false) &&
+                NetGuard.get().blocksOnline(transferIndex.getBoolean("$id.wifi", false), id)
+            ) return "流量保护已开启，请连接免费网络或在流量保护设置中确认。"
+            // Already queued or waiting inside a live writer (e.g. metered hold): the 750ms network poll picks it up.
+            if (TransferService.scheduled(id) && TransferService.queue.state(id) != TransferQueue.State.PAUSED)
+                return if (attachmentGeneration == null) null else "已在队列中。"
             val pending = TransferService.pending[id]
             val raw = transferIndex.getString("$id.plan", null)
             val plan = RecoveryPlan.read(raw, transferIndex.getBoolean("$id.doc", false),
                 transferIndex.getBoolean("$id.pan", false))
-            if (plan.kind != RecoveryPlan.Kind.BILI) {
+            if (attachmentGeneration != null && !plan.retryableAttachment(id, attachmentGeneration,
+                    transferIndex.getString("$id.generation", null), transferIndex.getString("$id.attachmentFailure", null)))
+                return "附件任务已变化。"
+            if (plan.kind == RecoveryPlan.Kind.CN) {
+                val generation = transferIndex.getString("$id.generation", null) ?: return "任务信息不完整，请重新分享。"
+                if (sha256Key(plan.identity()) != id) return "任务身份不匹配，请重新选择。"
+                if (alreadySavedBlocking(id)) return "任务正在执行、已保存或成品待核对。"
+                val canonical = CnMediaParser.canonicalUrl(plan.cnSite, plan.cnPostId)
+                    ?: return "无法还原原作品地址，请重新分享。"
+                val cnRef = CnMediaParser.recognize(canonical) ?: return "无法识别原作品地址，请重新分享。"
+                val updated = try {
+                    CnMediaParser.resolve(cnRef, CnMediaGuard.HTTP) { false }
+                } catch (e: CnMediaModels.CnMediaError) {
+                    return e.message ?: "重新解析失败，请重新分享链接。"
+                }
+                if (cnRef.site != updated.ref.site || cnRef.postId != updated.ref.postId) {
+                    return "解析结果与原作品不一致，已拒绝下载。"
+                }
+                val wantSel = plan.cnSelection()
+                val matched = updated.items.firstOrNull { it.selection() == wantSel }
+                    ?: return "原媒体已变更或顺序已调整，请重新分享后预览选择。"
+                val primary = matched.candidates.firstOrNull() ?: return "原媒体无可用地址，请重新分享。"
+                val backups = if (matched.candidates.size > 1) matched.candidates.drop(1).toTypedArray() else emptyArray()
+                val name = transferIndex.getString("$id.name", null) ?: return "任务已移除。"
+                val request = Intent(app, TransferService::class.java)
+                    .putExtra("id", id).putExtra("name", name).putExtra("plan", plan.encode())
+                    .putExtra("restoreGeneration", generation)
+                    .putExtra("ref", CnMediaParser.defaultReferer(updated.ref.site))
+                    .putExtra("url", primary)
+                    .putExtra("urlBackups", backups)
+                    .putExtra("wifi", transferIndex.getBoolean("$id.wifi", false))
+                return if (TransferService.start(app, request)) null else "任务状态已变化或存储空间不足，请刷新。"
+            }
+            if (RecoveryPlan.attachment(plan.kind)) {
+                val generation = attachmentGeneration ?: transferIndex.getString("$id.generation", null) ?: return "请重新选择分集。"
+                val name = transferIndex.getString("$id.name", null) ?: return "任务已移除。"
+                val req = Intent(app, TransferService::class.java)
+                    .putExtra("id", id).putExtra("name", name).putExtra("plan", plan.encode())
+                    .putExtra("retryFailedAttachment", attachmentGeneration != null)
+                    .putExtra("restoreGeneration", generation)
+                    .putExtra("wifi", transferIndex.getBoolean("$id.wifi", false))
+                return if (TransferService.start(app, req)) null else "附件已变更，请重新选择。"
+            }
+            if (plan.kind == RecoveryPlan.Kind.PGC) {
+                val generation = transferIndex.getString("$id.generation", null) ?: return "任务信息不完整，请重新选择。"
+                if (sha256Key(plan.identity()) != id) return "任务身份不匹配，请重新选择。"
+                if (alreadySavedBlocking(id)) return "任务正在执行、已保存或成品待核对。"
+                val p = runCatching { PublicMedia.pgcEpisodePart(plan.epId, null) { false } }.getOrNull()
+                val stream = PublicMedia.pgcStream(plan.epId, p?.cid ?: 0L, p?.bvid, plan.quality, null) { false }
+                if (!plan.accepts(stream.quality, stream.audio != null))
+                    return "原画质或音视频组合已不可用，请重新选择。"
+                val name = transferIndex.getString("$id.name", null) ?: return "任务已移除。"
+                val request = Intent(app, TransferService::class.java)
+                    .putExtra("id", id).putExtra("name", name).putExtra("plan", plan.encode())
+                    .putExtra("restoreGeneration", generation).putExtra("ref", PublicMedia.pgcReferer(plan.epId))
+                    .putExtra("url", stream.url).putExtra("wifi", transferIndex.getBoolean("$id.wifi", false))
+                    .putExtra("urlBackups", stream.videoAlternates.toTypedArray())
+                    .putExtra("audioBackups", stream.audioAlternates.toTypedArray())
+                if (stream.audio != null) request.putExtra("audio", stream.audio)
+                return if (TransferService.start(app, request)) null else "任务状态已变化或存储空间不足，请刷新。"
+            }
+            if (plan.kind != RecoveryPlan.Kind.BILI && plan.kind != RecoveryPlan.Kind.BILI_AUDIO) {
                 if (pending == null) return "请重新导入链接或选择原文件。"
                 return if (TransferService.start(app, pending)) null else "暂时无法继续，请检查任务状态或存储空间。"
             }
             val generation = transferIndex.getString("$id.generation", null) ?: return "任务信息不完整，请重新选择。"
             if (sha256Key(plan.identity()) != id) return "任务身份不匹配，请重新选择。"
             if (alreadySavedBlocking(id)) return "任务正在执行、已保存或成品待核对。"
-            val video = PublicMedia.inspect("https://www.bilibili.com/video/${plan.bv}/")
+            val video = PublicMedia.inspectForRecovery("https://www.bilibili.com/video/${plan.bv}/")
             val position = plan.locate(video.bv, video.parts.map { it.cid })
             if (position < 0) return "原分集已缺失或重复，请重新选择分集。"
             val part = video.parts[position]
-            val stream = PublicMedia.stream(video, part, plan.quality)
-            if (!plan.accepts(stream.quality, stream.audio != null))
-                return "原画质或音视频组合已不可用，请重新选择。"
             val name = transferIndex.getString("$id.name", null) ?: return "任务已移除。"
             val request = Intent(app, TransferService::class.java)
                 .putExtra("id", id).putExtra("name", name).putExtra("plan", plan.encode())
                 .putExtra("restoreGeneration", generation).putExtra("ref", video.ref(part))
-                .putExtra("url", stream.url).putExtra("audio", stream.audio)
-                .putExtra("urlBackups", stream.videoAlternates.toTypedArray())
-                .putExtra("audioBackups", stream.audioAlternates.toTypedArray())
                 .putExtra("wifi", transferIndex.getBoolean("$id.wifi", false))
+            if (plan.kind == RecoveryPlan.Kind.BILI_AUDIO) {
+                val audioStream = PublicMedia.audioStream(video, part)
+                if (audioStream.audio == null) return "原音轨已不可用，请重新选择。"
+                request.putExtra("url", audioStream.audio)
+                request.putExtra("urlBackups", audioStream.audioAlternates.toTypedArray())
+            } else {
+                val stream = PublicMedia.stream(video, part, plan.quality)
+                if (!plan.accepts(stream.quality, stream.audio != null))
+                    return "原画质或音视频组合已不可用，请重新选择。"
+                request.putExtra("url", stream.url).putExtra("audio", stream.audio)
+                request.putExtra("urlBackups", stream.videoAlternates.toTypedArray())
+                request.putExtra("audioBackups", stream.audioAlternates.toTypedArray())
+            }
             return if (TransferService.start(app, request)) null else "任务状态已变化或存储空间不足，请刷新。"
         } catch (_: Exception) {
             return "恢复失败，请检查网络和文件授权，或重新导入。"
@@ -1516,52 +3001,46 @@ internal class LinkViewModel(
 
     fun restoreAllSealed() {
         if (_uiState.value.bulkRestoring) return
-        val ids = indexedIds().sortedBy { transferIndex.getLong("$it.time", 0L) }
-        val targets = ids.mapNotNull { id ->
-            val sealed = transferIndex.getString("$id.sealed", null)
-            if (sealed != null && !transferIndex.contains("$id.file")
-                && !TransferService.scheduled(id) && !TransferService.pending.containsKey(id)
-            ) {
-                Triple(id, transferIndex.getString("$id.name", "文件") ?: "文件", sealed)
-            } else null
-        }
+        val targets = _uiState.value.sealedTargets
         if (targets.isEmpty()) {
             emitToast("没有可恢复的已加密链接。")
             return
         }
         _uiState.update { it.copy(bulkRestoring = true) }
         viewModelScope.launch {
-            val opened = ArrayList<Array<String>>()
             var bad = 0
-            withContext(Dispatchers.IO) {
-                for ((id, name, sealed) in targets) {
-                    if (alreadySavedBlocking(id)) continue
-                    try {
-                        val url = ResumeLink.open(id, sealed)
-                        if (sha256Key(url) != id || !url.startsWith("https://")) throw IllegalArgumentException()
-                        opened.add(arrayOf(id, name, sealed, url))
-                    } catch (_: Exception) {
-                        bad++
-                    }
-                }
-            }
             var queued = 0
-            withContext(Dispatchers.IO) {
-                for (entry in opened) {
-                    val id = entry[0]
-                    val name = entry[1]
-                    val sealed = entry[2]
-                    val url = entry[3]
-                    if (sealed == transferIndex.getString("$id.sealed", null) && !transferIndex.contains("$id.file")
-                        && enqueueQuietBlocking(url, url, name, null, null, -1L, sealed, transferIndex.getBoolean("$id.wifi", false), restoreSealed = true)
-                    ) {
-                        queued++
+            try {
+                withContext(Dispatchers.IO) {
+                    for ((id, generation) in targets.entries.toList().asReversed()) {
+                        if (!isActive || !restoringIds.add(id)) continue
+                        try {
+                            if (bulkAction(id) != BulkAction.RESTORE_SEALED ||
+                                generation != transferIndex.getString("$id.generation", null)
+                            ) continue
+                            val sealed = transferIndex.getString("$id.sealed", null) ?: continue
+                            val name = transferIndex.getString("$id.name", null) ?: continue
+                            val url = ResumeLink.open(id, sealed)
+                            if (sha256Key(url) != id || !url.startsWith("https://")) throw IllegalArgumentException()
+                            if (isActive && sealed == transferIndex.getString("$id.sealed", null) &&
+                                generation == transferIndex.getString("$id.generation", null) &&
+                                bulkAction(id) == BulkAction.RESTORE_SEALED &&
+                                enqueueQuietBlocking(url, url, name, null, null, -1L, sealed, transferIndex.getBoolean("$id.wifi", false), restoreSealed = true)
+                            ) queued++
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            bad++
+                        } finally {
+                            restoringIds.remove(id)
+                        }
                     }
                 }
+                emitToast(if (bad == 0) "已恢复 $queued 项" else "已恢复 $queued 项，$bad 项恢复失败")
+            } finally {
+                _uiState.update { it.copy(bulkRestoring = false) }
+                refreshTasks()
             }
-            _uiState.update { it.copy(bulkRestoring = false) }
-            emitToast(if (bad == 0) "已恢复 $queued 项" else "已恢复 $queued 项，$bad 项无法解密")
-            refreshTasks()
         }
     }
 
@@ -1574,12 +3053,39 @@ internal class LinkViewModel(
         refreshTasks()
     }
 
+    fun retryFailedTasks() = retryFailures(_uiState.value.failedTargets, false)
+
+    fun retryFailedAttachments(targets: Map<String, String>) = retryFailures(targets, true)
+
+    private fun retryFailures(targets: Map<String, String?>, attachmentsOnly: Boolean) {
+        if (targets.isEmpty() || _uiState.value.retryingFailures) return
+        _uiState.update { it.copy(retryingFailures = true) }
+        viewModelScope.launch {
+            try {
+                val started = withContext(Dispatchers.IO) {
+                    targets.entries.toList().asReversed().count { (id, generation) ->
+                        isActive && (!attachmentsOnly || generation != null) &&
+                            bulkAction(id) == BulkAction.RETRY_FAILED &&
+                            transferIndex.getString("$id.generation", null) == generation &&
+                            resumeBlocking(id, if (attachmentsOnly) generation else null) == null
+                    }
+                }
+                val label = if (attachmentsOnly) "B 站附件" else "失败任务"
+                emitToast("$label 已重新排队 $started 项，跳过 ${targets.size - started} 项。" +
+                    if (started < targets.size) "请检查网络策略或任务状态。" else "")
+            } finally {
+                _uiState.update { it.copy(retryingFailures = false) }
+                refreshTasks()
+            }
+        }
+    }
+
     fun resumeAllTasks() {
         viewModelScope.launch {
             val started = withContext(Dispatchers.IO) {
                 indexedIds().sortedBy { transferIndex.getLong("$it.time", 0L) }.count { id ->
-                    !transferIndex.contains("$id.file") && TransferService.paused(id) &&
-                        !TransferService.queue.hasWriter(id) && resumeBlocking(id) == null
+                    !transferIndex.contains("$id.file") && !TransferService.queue.hasWriter(id) &&
+                        TransferService.paused(id) && resumeBlocking(id) == null
                 }
             }
             emitToast(if (started == 0) "没有可继续的任务，请逐项检查。" else "已重新排队 $started 项")
@@ -1601,6 +3107,44 @@ internal class LinkViewModel(
             refreshTasks()
         }
     }
+    fun requestResetCheck(id: String, name: String) {
+        val receipt = transferIndex.getString("$id.file", null)
+        if (receipt == null) {
+            _uiState.update { it.copy(resetCheckTarget = ResetTarget(id, name, null, "")) }
+            return
+        }
+        viewModelScope.launch {
+            val revision = withContext(Dispatchers.IO) {
+                if (TransferService.reconcile(app, id) != Publication.State.CHECK) return@withContext null
+                runCatching { Publication.journalRevision(MediaPublication(app, id).folder) }.getOrNull()
+            }
+            if (revision == null) {
+                refreshTasks()
+                return@launch
+            }
+            _uiState.update { it.copy(resetCheckTarget = ResetTarget(id, name, receipt, revision)) }
+        }
+    }
+
+    fun confirmResetCheck(confirm: Boolean) {
+        val target = _uiState.value.resetCheckTarget
+        _uiState.update { it.copy(resetCheckTarget = null) }
+        if (target == null || !confirm) return
+        viewModelScope.launch {
+            if (target.receipt != null) {
+                val kept = withContext(Dispatchers.IO) {
+                    TransferService.isolateConflict(app, target.id, target.receipt, target.token)
+                }
+                emitToast(if (kept) "已保留原回执并隔离暂存记录。" else "无法确认归属或状态已变化，所有文件均保留。")
+                refreshTasks()
+                return@launch
+            }
+            val ok = withContext(Dispatchers.IO) { TransferService.resetPublicationForRetry(app, target.id) }
+            emitToast(if (ok) "已重置发布核对，已下载断点已保留，可点击继续" else "未能重置：任务正在执行或记录仍在核对中，请稍后再试")
+            refreshTasks()
+        }
+    }
+
 
     fun requestForget(id: String, legacy: Boolean) {
         _uiState.update { it.copy(forgetTarget = id to legacy) }
@@ -1612,7 +3156,7 @@ internal class LinkViewModel(
         if (!confirm || target == null) return
         val (id, legacy) = target
         if (legacy) {
-            legacyPrefs.edit().remove(id).apply()
+            legacyPrefs.edit { remove(id) }
         } else if (transferIndex.contains("$id.file") && !TransferService.scheduled(id)) {
             viewModelScope.launch {
                 if (!withContext(Dispatchers.IO) { TransferService.forget(app, id) })
@@ -1654,7 +3198,7 @@ internal class LinkViewModel(
             emitToast("请到 Download/Link 查看文件。")
             return
         }
-        val uri = Uri.parse(raw)
+        val uri = raw.toUri()
         val mime = try {
             app.contentResolver.getType(uri)
         } catch (_: RuntimeException) {
@@ -1688,6 +3232,12 @@ internal class LinkViewModel(
 
     // --- Core Enqueue & Indexing Helpers ---
 
+    private fun markHomeSubmitted(rev: Int) {
+        if (revision == rev && _uiState.value.plannedItems.size == 1) {
+            _uiState.update { it.copy(homeSubmitted = true) }
+        }
+    }
+
     private fun enqueue(
         url: String,
         identity: String,
@@ -1701,7 +3251,10 @@ internal class LinkViewModel(
         restoreSealed: Boolean = false,
         urlBackups: Array<String>? = null,
         audioBackups: Array<String>? = null,
+        fromHome: Boolean = false,
+        biliCover: Boolean = false,
     ) {
+        val rev = revision
         val hash = sha256Key(identity)
         viewModelScope.launch {
             val blocked = withContext(Dispatchers.IO) { blockStateBlocking(hash) }
@@ -1714,7 +3267,7 @@ internal class LinkViewModel(
                         else -> "该任务已在队列或传输中。"
                     }
                 )
-                navigate(MainTab.TASKS)
+                if (!fromHome || revision == rev) navigate(MainTab.TASKS)
                 return@launch
             }
             try {
@@ -1723,6 +3276,7 @@ internal class LinkViewModel(
                     .putExtra("id", hash)
                     .putExtra("name", name)
                     .putExtra("url", url)
+                    .putExtra("biliCover", biliCover)
                     .putExtra("ref", referer)
                     .putExtra("audio", audio)
                     .putExtra("expected", expected)
@@ -1732,9 +3286,12 @@ internal class LinkViewModel(
                 if (!audioBackups.isNullOrEmpty()) req.putExtra("audioBackups", audioBackups)
                 req.putExtra("restoreSealed", restoreSealed)
                 if (plan != null) req.putExtra("plan", plan.encode())
-                if (withContext(Dispatchers.IO) { TransferService.start(app, req) }) emitToast("已加入后台下载队列")
+                if (withContext(Dispatchers.IO) { TransferService.start(app, req) }) {
+                    if (fromHome) markHomeSubmitted(rev)
+                    emitToast("已加入后台下载队列")
+                }
                 else emitToast("未加入队列，请检查已有任务、成品状态与存储空间。")
-                navigate(MainTab.TASKS)
+                if (!fromHome || revision == rev) navigate(MainTab.TASKS)
             } catch (_: RuntimeException) {
                 emitToast("添加失败，请检查下载服务和可用空间。")
             }
@@ -1771,19 +3328,24 @@ internal class LinkViewModel(
         }
     }
 
-    private fun blockStateBlocking(hash: String): String? {
+    private fun legacyBlocksDownload(hash: String): Boolean {
         val old = legacyPrefs.getLong(hash, -1L)
         if (old != -1L) {
             try {
                 downloadManager.query(DownloadManager.Query().setFilterById(old))?.use { c ->
                     if (c.moveToFirst() && c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_FAILED) {
-                        return "queued"
+                        return true
                     }
                 }
             } catch (_: RuntimeException) {
                 // fall through
             }
         }
+        return false
+    }
+
+    private fun blockStateBlocking(hash: String): String? {
+        if (legacyBlocksDownload(hash)) return "queued"
         if (!TransferService.scheduled(hash)) {
             return when (TransferService.reconcile(app, hash)) {
                 Publication.State.FREE -> null
@@ -1809,5 +3371,12 @@ internal class LinkViewModel(
         panJob?.cancel()
         panSession?.close()
         super.onCleared()
+    }
+
+    companion object {
+        private const val CN_SERIES_BATCH_LIMIT = 20
+        private const val BILI_LIST_DEFAULT_PICK = 50
+        private const val BILI_LIST_MAX_BATCH = 100
+        private const val BILI_SPACE_DEFAULT_LIMIT = 300L
     }
 }

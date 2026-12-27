@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Adaptive icon XML belongs in mipmap-anydpi-v26 next to legacy PNGs; path-scoped minSdk nag only here. -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="res/mipmap-anydpi-v26" />
+    </issue>
+    <!-- Pure-JVM offline path-prefix classifier compares string literals, no Android Context/Environment available. -->
+    <issue id="SdCardPath">
+        <ignore path="src/app/link/mobile/TrackMergeGuard.java" />
+    </issue>
+</lint>

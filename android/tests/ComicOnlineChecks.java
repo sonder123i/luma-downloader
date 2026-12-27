@@ -47,12 +47,15 @@ public class ComicOnlineChecks {
         volatile String searchMode = "normal";
         volatile String specialError = null; // "403", "429", "timeout" on any request
         volatile String baseUrl = "https://uploads.mangadex.org";
+        volatile String contentHash = "abcdef123456";
         volatile String imageHostOverride = null;
         volatile boolean returnHtmlPage = false;
         volatile boolean gateImages = false;
         final Object gateLock = new Object();
         volatile boolean gateOpen = false;
         final List<ChFixture> feed = new ArrayList<>();
+        final Map<String, String> volumes = new HashMap<>();
+        final Map<String, Integer> pageWidths = new HashMap<>();
 
         FakeTransport() {
             feed.add(new ChFixture(CH10_UUID, "zh", "10", "决战", 2, null));
@@ -92,7 +95,7 @@ public class ComicOnlineChecks {
                     }
                 }
                 if (returnHtmlPage) return new ComicMangaDex.Resp(200, "<html>error</html>".getBytes(StandardCharsets.UTF_8), "text/html");
-                return new ComicMangaDex.Resp(200, tinyPng(32, 48), "image/png");
+                return new ComicMangaDex.Resp(200, tinyPng(pageWidths.getOrDefault(url.substring(url.lastIndexOf('/') + 1), 32), 48), "image/png");
             }
 
             String path = url.substring(ComicMangaDex.API_BASE.length());
@@ -118,6 +121,7 @@ public class ComicOnlineChecks {
                     ChFixture c = feed.get(i);
                     data.append("{\"type\":\"chapter\",\"id\":\"").append(c.id).append("\",\"attributes\":{")
                             .append("\"translatedLanguage\":\"").append(c.lang).append("\",")
+                            .append("\"volume\":\"").append(volumes.getOrDefault(c.id, "")).append("\",")
                             .append("\"chapter\":").append(c.num == null ? "null" : "\"" + c.num + "\"").append(',')
                             .append("\"title\":\"").append(c.title).append("\",")
                             .append("\"pages\":").append(c.pages).append(',')
@@ -137,7 +141,7 @@ public class ComicOnlineChecks {
                 StringBuilder arr = new StringBuilder();
                 for (int i = 0; i < files.size(); i++) { if (i > 0) arr.append(','); arr.append('"').append(files.get(i)).append('"'); }
                 String hostUrl = imageHostOverride != null ? imageHostOverride : baseUrl;
-                json = "{\"result\":\"ok\",\"baseUrl\":\"" + hostUrl + "\",\"chapter\":{\"hash\":\"abcdef123456\",\"data\":[" + arr + "]}}";
+                json = "{\"result\":\"ok\",\"baseUrl\":\"" + hostUrl + "\",\"chapter\":{\"hash\":\"" + contentHash + "\",\"data\":[" + arr + "]}}";
             } else {
                 return new ComicMangaDex.Resp(404, new byte[0], "application/json");
             }
@@ -160,10 +164,12 @@ public class ComicOnlineChecks {
 
         testSearchAndErrors();
         testCatalogAndMissingChapter();
+        testVolumeOrder(work);
         testTwoChapterCbzAndReceipts(work);
         testForgedIdentityRefused(work);
         testMissingPagesRefused(work);
         testPauseResumeCancel(work);
+        testNetworkHold(work);
         testSameNameConflict(work);
         testImageValidationAndRetry(work);
         testSelectionEpubAndCacheReuse(work);
@@ -179,6 +185,18 @@ public class ComicOnlineChecks {
         check(items.size() == 1 && WORK_UUID.equals(items.get(0).workId), "search returns manga item");
         check("测试漫画".equals(items.get(0).title) && src.id().equals(items.get(0).sourceId), "search localized title & sourceId");
         check(items.get(0).coverUrl != null && items.get(0).coverUrl.startsWith("https://uploads.mangadex.org/covers/"), "cover url on uploads host");
+        String cover = items.get(0).coverUrl;
+        check(src.fetchCover(cover, true, null) != null && ft.requestedUrls.get(ft.requestedUrls.size()-1).endsWith(".256.jpg"), "grid thumbnail");
+        check(src.fetchCover(cover, false, null) != null && ft.requestedUrls.get(ft.requestedUrls.size()-1).endsWith(".512.jpg"), "detail cover");
+        int before = ft.imageRequests.get();
+        check(src.fetchCover(cover.replace("uploads.mangadex.org", "example.org"), true, null) == null
+                && ft.imageRequests.get() == before, "reject foreign cover host before network");
+        ft.returnHtmlPage = true;
+        check(src.fetchCover(cover, true, null) == null && ft.imageRequests.get() == before + 2, "HTML not cached as cover; one original fallback");
+        ft.returnHtmlPage = false;
+        ft.specialError = "429";
+        check(src.fetchCover(cover, true, null) == null, "no cover on rate limit");
+        ft.specialError = null;
         check(src.canHandle(WORK_UUID) && src.canHandle("https://mangadex.org/title/" + WORK_UUID), "canHandle uuid & url");
         check(!src.canHandle("https://evil.example/title/" + WORK_UUID), "canHandle rejects other hosts");
 
@@ -206,12 +224,29 @@ public class ComicOnlineChecks {
         ComicPlan.Work w = src.getCatalog(WORK_UUID, null);
         check(w.groups.size() == 2, "catalog groups by language");
         check("lang:zh".equals(w.groups.get(0).groupId) && "lang:en".equals(w.groups.get(1).groupId), "group order zh then en");
+        ComicPlan.Work versions = new ComicPlan.Work();
+        for (int i = 0; i < 3; i++) {
+            String id = "v" + i;
+            ComicPlan.Chapter ch = new ComicPlan.Chapter(id, "lang:en", "title " + i, i, Collections.emptyList(), i == 2 ? 0 : 1);
+            versions.chapters.add(ch);
+            versions.editionKeys.put(ch.key(), ComicMangaDex.editionKey("lang:en", "1", i == 0 ? "1.0" : "1", id));
+        }
+        List<List<ComicPlan.Chapter>> grouped = ComicMangaDex.editionRows(versions);
+        check(grouped.size() == 1 && grouped.get(0).size() == 3 && grouped.get(0).get(0).chapterId.equals("v2"),
+                "one visible chapter, downloadable edition first, all IDs preserved");
+        Set<String> distinct = new HashSet<>();
+        for (String[] e : new String[][] {{"en","1","1","a"},{"zh","1","1","b"},{"en","2","1","c"},
+                {"en","1","1.5","d"},{"en","1",null,"e"},{"en","1",null,"f"}})
+            distinct.add(ComicMangaDex.editionKey(e[0], e[1], e[2], e[3]));
+        check(distinct.size() == 6, "languages, volumes, fractional and unnumbered extras remain distinct");
         check(w.chapters.size() == 6 && w.chapters.get(0).pages.isEmpty(), "6 chapters, pages empty in catalog");
         List<String> zhIds = new ArrayList<>();
         for (ComicPlan.Chapter c : w.chapters) if (c.groupId.equals("lang:zh")) zhIds.add(c.chapterId);
         check(zhIds.equals(Arrays.asList(CH1_UUID, CH15_UUID, CH2_UUID, CH10_UUID, CH_EXTRA_UUID)),
                 "zh chapters sorted numerically: 1, 1.5, 2, 10, 番外 got " + zhIds);
         ComicPlan.Chapter extCh = w.chapters.get(4);
+        check(w.chapters.get(0).selectable(true) && !w.chapters.get(0).selectable(false)
+                && !extCh.selectable(true), "online catalog available before page fetch but external excluded");
         check(extCh.issueCount == 1 && !extCh.complete(), "external chapter flagged un-downloadable");
         check(w.chapters.get(0).title.startsWith("第1话"), "chapter title 第X话 · title");
         check(w.chapters.get(1).title.startsWith("第1.5话"), "decimal chapter number preserved");
@@ -245,6 +280,58 @@ public class ComicOnlineChecks {
         ft.returnHtmlPage = false;
     }
 
+    static void testVolumeOrder(File root) throws Exception {
+        FakeTransport ft = new FakeTransport();
+        ft.feed.clear();
+        String[] ids = {CH1_UUID, CH2_UUID, CH10_UUID, CH15_UUID};
+        List<String> expected = new ArrayList<>();
+        for (int i = 0; i < ids.length; i++) {
+            String id = ids[i], name = "slot" + i + ".png";
+            expected.add("lang:zh/" + id);
+            ft.feed.add(0, new ChFixture(id, "zh", String.valueOf(i % 2 + 1), "slot" + i, 1, null));
+            ft.volumes.put(id, i < 2 ? "1" : "2");
+            ft.atHomeOverride.put(id, Collections.singletonList(name));
+            ft.pageWidths.put(name, 32 + i);
+        }
+        ft.feed.add(new ChFixture(CH_EN_UUID, "en", "1", "English", 1, null));
+        ft.feed.add(new ChFixture(CH_EXTRA_UUID, "zh", null, "Extra", 1, null));
+        ComicMangaDex src = new ComicMangaDex(ft, 0);
+        ComicPlan.Work book = src.getCatalog(WORK_UUID, null);
+        check(book.chapters.get(4).chapterId.equals(CH_EXTRA_UUID) && book.chapters.get(5).chapterId.equals(CH_EN_UUID),
+                "unassigned extra and language order");
+        List<String> reversed = new ArrayList<>(expected);
+        Collections.reverse(reversed);
+        for (String format : Arrays.asList("cbz", "epub")) {
+            File dir = new File(root, "t-volume-" + format); deleteTree(dir); dir.mkdirs();
+            ComicDownloadJob job = new ComicDownloadJob(src, book, reversed, format, "selection", "ltr",
+                    new File(dir, "out"), new File(dir, "cache"), new File(dir, "state"), null);
+            job.run();
+            check(job.snapshot().doneChapterKeys.equals(expected), "volume order " + format + job.snapshot().failures);
+            List<String> receipts = new ArrayList<>();
+            for (Map<String,String> rec : job.recoverRecords()) receipts.add(rec.get("chapterKey"));
+            check(receipts.equals(expected), "receipt order " + format);
+            try (ZipFile zip = new ZipFile(job.snapshot().products.get(0))) {
+                if ("cbz".equals(format)) {
+                    for (int i = 0; i < 4; i++) {
+                        try (InputStream in = zip.getInputStream(zip.getEntry("000" + (i + 1) + ".png"))) {
+                            check(Arrays.equals(in.readAllBytes(), tinyPng(32 + i, 48)), "CBZ volume page " + i);
+                        }
+                    }
+                } else {
+                    try (InputStream in = zip.getInputStream(zip.getEntry("OEBPS/nav.xhtml"))) {
+                        String nav = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                        int prev = -1;
+                        for (int i = 0; i < 4; i++) {
+                            int at = nav.indexOf("slot" + i);
+                            check(at > prev, "EPUB volume chapter " + i);
+                            prev = at;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     static void testTwoChapterCbzAndReceipts(File root) throws Exception {
         File dir = new File(root, "t-cbz"); deleteTree(dir); dir.mkdirs();
         FakeTransport ft = new FakeTransport();
@@ -252,12 +339,29 @@ public class ComicOnlineChecks {
         ComicPlan.Work book = src.getCatalog(WORK_UUID, null);
         List<String> keys = Arrays.asList("lang:zh/" + CH1_UUID, "lang:zh/" + CH2_UUID);
         List<ComicDownloadJob.Snapshot> snaps = new ArrayList<>();
+        new ComicDownloadJob.Resume(book, keys, "cbz", "chapter", "ltr").save(dir);
+        ComicDownloadJob.Resume plan = ComicDownloadJob.Resume.load(dir);
+        check(plan != null && plan.keys.equals(keys) && plan.book.workId.equals(WORK_UUID)
+            && plan.book.chapters.size()==2 && plan.book.coverUrl.isEmpty(), "reopen public selection without temporary URLs");
+        check(plan.format.equals("cbz") && plan.mode.equals("chapter") && plan.direction.equals("ltr"), "reopen output settings");
+        File resume = new File(dir, "resume.v1");
+        byte[] bytesBefore = Files.readAllBytes(resume.toPath());
+        Files.write(resume.toPath(), Arrays.copyOf(bytesBefore, bytesBefore.length - 1));
+        check(ComicDownloadJob.Resume.load(dir)==null, "truncated plan rejected");
+        Files.write(resume.toPath(), bytesBefore);
+        File state = new File(dir, "state");
+        ComicDownloadJob.writeReceipts(state, Collections.emptyList());
+        check(ComicDownloadJob.Resume.load(dir)!=null,"empty receipt cannot hide interrupted download");
+        Files.write(new File(state,"comic-receipts.json").toPath(), new byte[]{42});
+        check(ComicDownloadJob.Resume.load(dir)==null,"corrupt receipt cannot authorize redownload");
+        ComicDownloadJob.writeReceipts(state, Collections.emptyList());
         ComicDownloadJob job = new ComicDownloadJob(src, book, keys, "cbz", "chapter", "ltr",
                 new File(dir, "out"), new File(dir, "cache"), new File(dir, "state"),
                 s -> snaps.add(s));
         job.run();
         ComicDownloadJob.Snapshot fin = job.snapshot();
         check("completed".equals(fin.status), "two-chapter job completed, failures=" + fin.failures);
+        check(ComicDownloadJob.Resume.load(dir)==null, "never redownload a staged archive");
         check(fin.products.size() == 2, "two CBZ products published");
         check(fin.doneChapterKeys.size() == 2 && fin.doneChapterKeys.containsAll(keys), "doneChapterKeys recorded");
         int expectedPageCount = 2;
@@ -283,7 +387,8 @@ public class ComicOnlineChecks {
 
         // Tamper cached page: verify cache inspect rejects and re-downloads instead of blind reuse
         File cacheRoot = new File(dir, "cache");
-        File chDir = cacheRoot.listFiles()[0];
+        File chDir = Arrays.stream(cacheRoot.listFiles())
+                .filter(d -> !new File(d, "0003.png").exists()).findFirst().orElseThrow();
         File page1 = new File(chDir, "0001.png");
         Files.write(page1.toPath(), new byte[]{1, 2, 3, 4});
         int imgBefore = ft.imageRequests.get();
@@ -292,6 +397,17 @@ public class ComicOnlineChecks {
         job2.run();
         check("completed".equals(job2.snapshot().status), "job2 with tampered cache completed");
         check(ft.imageRequests.get() > imgBefore, "tampered cache re-fetched from source");
+        String[] changes = {"same", "revision", "names"};
+        for (String change : changes) {
+            if ("revision".equals(change)) ft.contentHash = "ffffeeee";
+            if ("names".equals(change)) ft.atHomeOverride.put(CH1_UUID, Arrays.asList("new1.png", "new2.png"));
+            int before = ft.imageRequests.get();
+            ComicDownloadJob rerun = new ComicDownloadJob(src, book, Collections.singletonList(keys.get(0)), "cbz",
+                    "chapter", "ltr", new File(dir, "out-" + change), cacheDirOf(dir), new File(dir, "state-" + change), null);
+            rerun.run();
+            check("completed".equals(rerun.snapshot().status), "successful cache check " + change);
+            check(ft.imageRequests.get() - before == ("same".equals(change) ? 0 : 2), "cache version " + change);
+        }
     }
 
     static void testReceiptWriteFailureReported(File root) throws Exception {
@@ -316,6 +432,33 @@ public class ComicOnlineChecks {
             check(!f.contains(dir.getAbsolutePath()), "receipt failure message sanitized without absolute path");
         }
         check(foundWarn, "receipt write failure surfaced in failures");
+        check(job.stagedRecords().size() == 1, "retain staged identity after receipt failure");
+        deleteTree(blockingTmp);
+        check(ComicDownloadJob.recoverMoved(dir).equals(job.stagedRecords()), "recover verified move after receipt failure");
+        check(ComicDownloadJob.recoverMoved(dir).size()==1, "repeat reconciliation cannot duplicate receipt");
+        File intent = new File(stateDir,"move");
+        ComicDownloadJob.writeReceipts(intent,job.stagedRecords());
+        Files.delete(new File(stateDir,"comic-receipts.json").toPath());
+        File moved=new File(fin.products.get(0));
+        byte[] saved=Files.readAllBytes(moved.toPath());
+        Files.write(moved.toPath(),new byte[]{42});
+        try {
+            ComicDownloadJob.recoverMoved(dir);
+            throw new AssertionError("changed archive recovered");
+        } catch(IOException e) {
+            check(ComicDownloadJob.recoverRecords(stateDir).isEmpty(),"mismatched move never committed");
+        }
+        Files.write(moved.toPath(),saved);
+        check(ComicDownloadJob.recoverMoved(dir).equals(job.stagedRecords()),"first archive recovered before manifest");
+        File recovered = new File(dir, "retry-state");
+        ComicDownloadJob.writeReceipts(recovered, job.stagedRecords());
+        check(ComicDownloadJob.recoverRecords(recovered).equals(job.stagedRecords()), "reopen staged identities");
+        String expected = job.stagedRecords().get(0).get("sha256");
+        try (InputStream input = new FileInputStream(fin.products.get(0))) {
+            check(expected.equals(ComicPlan.sha256Stream(input)), "verified product matches receipt digest");
+        }
+        check(!expected.equals(ComicPlan.sha256Stream(new ByteArrayInputStream(new byte[]{42}))),
+                "replaced output cannot pass receipt digest");
     }
 
     private static File cacheDirOf(File dir) { return new File(dir, "cache"); }
@@ -379,6 +522,62 @@ public class ComicOnlineChecks {
         check("failed".equals(job.snapshot().status), "missing pages job failed");
         File[] outs = new File(dir, "out").listFiles();
         check(outs == null || outs.length == 0, "no CBZ produced when pages missing");
+    }
+
+    static void testNetworkHold(File root) throws Exception {
+        File dir = new File(root, "t-network-hold");
+        deleteTree(dir);
+        FakeTransport ft = new FakeTransport();
+        ComicMangaDex src = new ComicMangaDex(ft, 0);
+        ComicPlan.Work book = src.getCatalog(WORK_UUID, null);
+        java.util.concurrent.CountDownLatch blocked = new java.util.concurrent.CountDownLatch(1);
+        ComicDownloadJob job = new ComicDownloadJob(src, book, Collections.singletonList("lang:zh/" + CH1_UUID),
+                "cbz", "chapter", "ltr", new File(dir, "out"), cacheDirOf(dir), new File(dir, "state"),
+                snap -> { if ("net_held".equals(snap.status)) blocked.countDown(); });
+        job.setNetworkHeld(true);
+        File marked = new File(cacheDirOf(dir), "0123456789abcdef01234567");
+        File legacy = new File(cacheDirOf(dir), "1123456789abcdef01234567");
+        check(marked.mkdirs() && legacy.mkdirs(), "create isolated cache fixtures");
+        File page = new File(marked, "0001.png");
+        File other = new File(marked, "notes.txt");
+        File untouched = new File(legacy, "0001.jpg");
+        for (File f : new File[]{page, other, untouched}) Files.write(f.toPath(), new byte[]{1,2,3});
+        new File(marked, ".luma-comic-cache-v1").createNewFile();
+        new File(marked, ".luma-comic-pages-v1").createNewFile();
+        Thread worker = job.startAsync();
+        try {
+            check(blocked.await(3, java.util.concurrent.TimeUnit.SECONDS), "policy wait visible");
+            check(ft.atHomeRequests.get() == 0 && ft.imageRequests.get() == 0, "no job traffic when held");
+            job.pause();
+            job.setNetworkHeld(false);
+            check("paused".equals(job.snapshot().status), "policy release preserves manual pause");
+            ComicDownloadJob.trimCache(cacheDirOf(dir), 0);
+            check(page.isFile(), "no pruning while a job is paused");
+            job.resume();
+            worker.join(5000);
+            check(!worker.isAlive() && "completed".equals(job.snapshot().status), "resume after policy and user release");
+            check(new File(legacy, ".luma-comic-pages-v1").createNewFile(), "marker alone is insufficient");
+            ComicDownloadJob.trimCache(cacheDirOf(dir), 0);
+            check(!page.exists() && other.isFile() && untouched.isFile(), "only evict completed owned pages");
+            check(job.recoverRecords().size()==1, "published archive receipts survive page eviction");
+        } finally {
+            job.cancel();
+            worker.join(1000);
+        }
+        AtomicInteger closed = new AtomicInteger();
+        ComicSource.CancelToken token = new ComicSource.CancelToken();
+        long generation = token.awaitRequest();
+        java.net.HttpURLConnection conn = new java.net.HttpURLConnection(new java.net.URL("https://invalid.example/")) {
+            public void connect() {}
+            public boolean usingProxy() { return false; }
+            public void disconnect() { closed.incrementAndGet(); }
+        };
+        token.track(conn, generation);
+        token.setHeld(true);
+        check(closed.get() == 1 && token.interrupted(generation), "active socket disconnected on policy hold");
+        token.untrack(conn);
+        token.setHeld(false);
+        check(token.awaitRequest() != generation, "old request invalid after quick network recovery");
     }
 
     static void testPauseResumeCancel(File root) throws Exception {

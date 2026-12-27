@@ -1,20 +1,18 @@
 package app.link.mobile
 
 import android.content.ActivityNotFoundException
-import android.content.Context
-import androidx.core.content.edit
 import androidx.core.net.toUri
 import android.content.Intent
-import android.net.Uri
-import androidx.core.net.toUri
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,110 +31,181 @@ data class GeneralTaskRow(
     val canResume: Boolean,
     val canCancel: Boolean,
     val canOpen: Boolean,
+    val digest: String,
     val priority: Int,
 )
 
 data class GeneralDownloadUiState(
-    val enabled: Boolean = true,
+    val ready: Boolean = false,
+    val enabled: Boolean = false,
     val wifiOnly: Boolean = false,
+    val rememberLinks: Boolean = false,
     val maxConcurrent: Int = 3,
     val globalLimitKib: Int = 0,
     val pageTab: Int = 0,   // 0 tasks, 1 batch, 2 settings
     val tasks: List<GeneralTaskRow> = emptyList(),
     val selectedIds: Set<String> = emptySet(),
+    val singleInput: String = "",
+    val checksum: String = "",
+    val submitting: Boolean = false,
     val batchInput: String = "",
     val noticeText: String = "",
     val errorText: String = "",
 )
 
-class GeneralDownloadController(context: Context) : ViewModel() {
-    private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences(GeneralDownloadManager.PREFS, Context.MODE_PRIVATE)
-    val manager = GeneralDownloadManager(appContext)
-
-    private val _state = MutableStateFlow(GeneralDownloadUiState(
-        enabled = prefs.getBoolean("enabled", true),
-        wifiOnly = manager.wifiOnly(),
-        maxConcurrent = manager.maxConcurrent(),
-        globalLimitKib = (manager.globalRateBps() / 1024).toInt(),
-    ))
+class GeneralDownloadController(application: Application) : AndroidViewModel(application) {
+    internal companion object {
+        private val submittingLinks = MutableStateFlow<Set<java.net.URI>>(emptySet())
+        val pendingLinks = submittingLinks.asStateFlow()
+    }
+    private val appContext = application.applicationContext
+    // Preserve tap order without making the UI wait on fsync, recovery hashes or provider I/O.
+    private val commands = Dispatchers.IO.limitedParallelism(1)
+    private lateinit var manager: GeneralDownloadManager
+    private val _state = MutableStateFlow(GeneralDownloadUiState())
     val state: StateFlow<GeneralDownloadUiState> = _state.asStateFlow()
-    private var pollJob: Job? = null
 
     init {
-        pollJob = viewModelScope.launch {
+        viewModelScope.launch(commands) {
+            while (true) {
+                val acquired = GeneralDownloadManager.tryAcquire(appContext)
+                if (acquired != null) {
+                    manager = acquired
+                    break
+                }
+                delay(150)
+            }
+            manager.retryForeground()
+            var ticks = 0
             while (true) {
                 refreshTasks()
+                // Safety net: retry queued work stuck after a denied FGS start once cooldown expires.
+                if (++ticks % 4 == 0 && _state.value.tasks.any { it.status == "queued" }) {
+                    manager.retryForegroundCooldown()
+                }
                 delay(500)
             }
         }
     }
 
-    fun refreshTasks() {
+    private fun refreshTasks() {
+        val warning = manager.takePersistenceError()
         val rows = manager.snapshot().map { t ->
+            val status = t.status
             GeneralTaskRow(
                 taskId = t.id, filename = t.filename,
                 category = GeneralFilePlan.category(t.filename, ""),
-                status = t.status, statusText = t.displayStatus(),
-                done = t.done, size = t.size, speedBps = t.speedBps,
+                status = status, statusText = t.displayStatus(status),
+                done = t.displayDone(),
+                size = if (status == "completed" && t.size <= 0) t.done else t.displaySize(),
+                speedBps = if (status == "running") t.speedBps else 0,
                 message = t.message,
-                canPause = t.status == "running" || t.status == "queued",
-                canResume = t.status == "paused" || t.status == "failed" || t.status == "cancelled",
-                canCancel = t.status != "completed" && t.status != "cancelled",
-                canOpen = t.status == "completed" && t.productUri.isNotEmpty(),
+                canPause = status == "running" || status == "queued" || status == "waiting",
+                canResume = status == "paused" || status == "failed" || status == "cancelled",
+                canCancel = status !in setOf("completed", "cancelled", "saving"),
+                digest = if (status == "completed") t.actualSha256 else "",
+                canOpen = status == "completed" && t.productUri.isNotEmpty(),
                 priority = t.priority,
             )
         }
-        _state.update { it.copy(tasks = rows) }
+        val ids = rows.mapTo(mutableSetOf()) { it.taskId }
+        _state.update {
+            it.copy(
+                ready = true, enabled = manager.enabled(), wifiOnly = manager.wifiOnly(), rememberLinks = manager.rememberLinks(),
+                maxConcurrent = manager.maxConcurrent(), globalLimitKib = (manager.globalRateBps() / 1024).toInt(),
+                tasks = rows, errorText = warning.ifEmpty { it.errorText },
+                selectedIds = it.selectedIds.intersect(ids),
+            )
+        }
     }
 
-    fun setEnabled(v: Boolean) {
-        prefs.edit { putBoolean("enabled", v) }
-        if (!v) manager.pause(manager.snapshot().filter { it.status == "running" || it.status == "queued" }.map { it.id })
-        _state.update { it.copy(enabled = v) }
-        refreshTasks()
+    private fun command(action: () -> Unit) {
+        if (!_state.value.ready) return
+        viewModelScope.launch(commands) {
+            action()
+            refreshTasks()
+        }
     }
 
-    fun setPageTab(tab: Int) { _state.update { it.copy(pageTab = tab) } }
+    fun onPageVisible() = command { manager.retryForeground() }
 
-    fun setBatchInput(text: String) { _state.update { it.copy(batchInput = text, errorText = "") } }
-
-    fun addSingle(url: String, filename: String = "") {
-        if (!_state.value.enabled) { _state.update { it.copy(errorText = "通用文件下载已关闭，请先开启。") }; return }
+    /** Enqueue a trusted, already-validated LAN direct URL into the general file queue. */
+    fun submitDirectLink(url: String, onResult: (Boolean) -> Unit) {
+        val key = LanSync.directKey(url)
+        if (key in submittingLinks.getAndUpdate { it + key }) return
         viewModelScope.launch {
-            val err = withContext(Dispatchers.IO) {
-                try { manager.create(url, filename, 1, ""); null } catch (e: Exception) { e.message ?: "创建任务失败" }
+            val ok = withContext(commands) {
+                if (!::manager.isInitialized) return@withContext false
+                try {
+                    manager.create(url, "", 1, "")
+                } catch (_: Exception) {
+                    return@withContext false
+                }
+                refreshTasks()
+                true
             }
-            if (err != null) _state.update { it.copy(errorText = err) }
-            else _state.update { it.copy(errorText = "", noticeText = "已加入下载队列") }
-            refreshTasks()
+            onResult(ok)
+        }.invokeOnCompletion {
+            submittingLinks.update { it - key }
         }
     }
 
-    fun submitBatch() {
-        if (!_state.value.enabled) return
-        val text = _state.value.batchInput
-        val rows = GeneralFilePlan.parseBatch(text, null)
-        val valid = rows.count { it[0] == "valid" }
-        viewModelScope.launch {
-            val added = withContext(Dispatchers.IO) { manager.importBatch(text) }
-            _state.update { it.copy(
-                batchInput = "",
-                noticeText = "已添加 $added 个任务（预览有效 $valid，其余已过滤）",
-                errorText = if (added == 0) "没有可添加的 https 链接（Android 端禁止明文 http）" else "",
-            ) }
-            refreshTasks()
+
+    fun setRememberLinks(v: Boolean) = command { manager.setRememberLinks(v) }
+
+    fun setEnabled(v: Boolean) = command { manager.setEnabled(v) }
+
+    fun setPageTab(tab: Int) { _state.update { it.copy(pageTab = tab, errorText = "", noticeText = "") } }
+
+    fun setSingleInput(text: String) { _state.update { it.copy(singleInput = text, errorText = "", noticeText = "") } }
+
+    fun setChecksum(text: String) {
+        _state.update { it.copy(checksum = text.trim(), errorText = "", noticeText = "") }
+    }
+
+    fun setBatchInput(text: String) { _state.update { it.copy(batchInput = text, errorText = "", noticeText = "") } }
+
+    fun submit(batch: Boolean) {
+        val state = _state.value
+        if (!state.enabled || state.submitting) return
+        val text = if (batch) state.batchInput else state.singleInput
+        if (text.isBlank()) return
+        _state.update { it.copy(submitting = true, errorText = "", noticeText = "") }
+        viewModelScope.launch(commands) {
+            try {
+                val result = if (batch) manager.importBatch(text) else null
+                if (!batch) manager.create(text.trim(), "", 1, state.checksum)
+                val added = result?.added ?: 1
+                val skipped = result?.skipped ?: 0
+                val remaining = result?.remaining.orEmpty()
+                _state.update { current ->
+                    val complete = added > 0 && remaining.isBlank()
+                    current.copy(
+                        singleInput = if (!batch && complete && current.singleInput == text) "" else current.singleInput,
+                        checksum = if (!batch && complete && current.singleInput == text && current.checksum == state.checksum) "" else current.checksum,
+                        batchInput = if (batch && current.batchInput == text && added > 0) remaining else current.batchInput,
+                        pageTab = if (batch && complete && current.pageTab == 1 && current.batchInput == text) 0 else current.pageTab,
+                        noticeText = if (complete) "已加入 $added 项，跳过重复 $skipped 项" else "",
+                        errorText = if (complete) "" else "已添加 $added 项，跳过重复 $skipped 项。未提交的内容已保留，请检查链接和存储空间。",
+                    )
+                }
+                refreshTasks()
+            } catch (e: java.io.IOException) {
+                _state.update { it.copy(errorText = e.message ?: "创建任务失败，草稿已保留。") }
+            } finally {
+                _state.update { it.copy(submitting = false) }
+            }
         }
     }
 
-    fun pauseSelected() { manager.pause(targetIds()); refreshTasks() }
-    fun resumeSelected() { manager.resume(targetIds()); refreshTasks() }
-    fun cancelSelected() { manager.cancel(targetIds()); refreshTasks() }
-    fun pause(id: String) { manager.pause(listOf(id)); refreshTasks() }
-    fun resume(id: String) { manager.resume(listOf(id)); refreshTasks() }
-    fun cancel(id: String) { manager.cancel(listOf(id)); refreshTasks() }
-    fun remove(id: String, deleteFile: Boolean) { manager.remove(id, deleteFile); refreshTasks() }
-    fun setPriority(id: String, p: Int) { manager.setPriority(id, p); refreshTasks() }
+    fun pauseSelected() = targetIds().let { ids -> command { manager.pause(ids) } }
+    fun resumeSelected() = targetIds().let { ids -> command { manager.resume(ids) } }
+    fun cancelSelected() = targetIds().let { ids -> command { manager.cancel(ids) } }
+    fun pause(id: String) = command { manager.pause(listOf(id)) }
+    fun resume(id: String) = command { manager.resume(listOf(id)) }
+    fun cancel(id: String) = command { manager.cancel(listOf(id)) }
+    fun remove(id: String, deleteFile: Boolean) = command { manager.remove(id, deleteFile) }
+    fun setPriority(id: String, p: Int) = command { manager.setPriority(id, p) }
 
     fun toggleChecked(id: String) {
         _state.update { s ->
@@ -145,37 +214,42 @@ class GeneralDownloadController(context: Context) : ViewModel() {
         }
     }
 
-    private fun targetIds(): List<String> {
-        val sel = _state.value.selectedIds
-        return if (sel.isNotEmpty()) sel.toList() else manager.snapshot().filter { it.status != "completed" && it.status != "cancelled" }.map { it.id }
-    }
+    private fun targetIds() = _state.value.selectedIds.toList()
 
-    fun setWifiOnly(v: Boolean) { manager.setWifiOnly(v); _state.update { it.copy(wifiOnly = v) } }
-    fun setMaxConcurrent(v: Int) { manager.setMaxConcurrent(v); _state.update { it.copy(maxConcurrent = manager.maxConcurrent()) } }
-    fun setGlobalLimitKib(kib: Int) { manager.setGlobalRateBps(kib.toLong() * 1024L); _state.update { it.copy(globalLimitKib = kib) } }
+    fun setWifiOnly(v: Boolean) = command { manager.setWifiOnly(v) }
+    fun setMaxConcurrent(v: Int) = command { manager.setMaxConcurrent(v) }
+    fun setGlobalLimitKib(kib: Int) = command { manager.setGlobalRateBps(kib.toLong() * 1024L) }
 
     fun openProduct(id: String) {
-        val t = manager.snapshot().firstOrNull { it.id == id } ?: return
-        if (t.productUri.isEmpty()) return
-        try {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(t.productUri.toUri(), "*/*")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (!_state.value.ready) return
+        viewModelScope.launch {
+            try {
+                val product = withContext(commands) {
+                    manager.productForOpen(id)?.toUri()?.let { it to appContext.contentResolver.getType(it) }
+                }
+                if (product == null) {
+                    _state.update { it.copy(errorText = "未能确认原成品，请在 Download/LumaFiles 中核对。") }
+                    return@launch
+                }
+                val (uri, mime) = product
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mime ?: "*/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                appContext.startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+                _state.update { it.copy(errorText = "未找到可打开该文件的应用") }
+            } catch (_: IllegalArgumentException) {
+                _state.update { it.copy(errorText = "文件位置已失效，请在下载目录中核对。") }
+            } catch (_: SecurityException) {
+                _state.update { it.copy(errorText = "文件访问权限已变更，请在下载目录中核对。") }
             }
-            appContext.startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            _state.update { it.copy(noticeText = "未找到可打开该文件的应用") }
         }
     }
 
-    fun dispose() {
-        pollJob?.cancel()
-        manager.shutdown()
-    }
-
     override fun onCleared() {
-        pollJob?.cancel()
-        manager.shutdown()
+        // viewModelScope is cancelled at this point. Queue cleanup behind any in-flight command.
+        commands.asExecutor().execute { if (::manager.isInitialized) manager.shutdown() }
         super.onCleared()
     }
 }

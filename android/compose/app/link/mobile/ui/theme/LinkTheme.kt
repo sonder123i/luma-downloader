@@ -1,6 +1,5 @@
 package app.link.mobile.ui.theme
 
-import android.os.Build
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,22 +71,22 @@ object LumaSpace {
 
 private val LumaLightPalette = LumaPalette(
     isDark = false,
-    bg = Color(0xFFF5F5F7),
+    bg = Color(0xFFFAFAF7),
     surface = Color(0xFFFFFFFF),
     raised = Color(0xFFFFFFFF),
     grouped = Color(0xFFFFFFFF),
     separator = Color(0x18000000),
-    textPrimary = Color(0xFF141416),
-    textSecondary = Color(0xFF52525B),
-    textMuted = Color(0xFF71717A),
-    accent = Color(0xFF1D64E8),
-    accentSoft = Color(0x1A1D64E8),
+    textPrimary = Color(0xFF1C1E23),
+    textSecondary = Color(0xFF535B66),
+    textMuted = Color(0xFF656B78),
+    accent = Color(0xFF384D69),
+    accentSoft = Color(0x1A384D69),
     success = Color(0xFF10825A),
     warning = Color(0xFFA16207),
     danger = Color(0xFFC43232),
     chromeSurface = Color(0xE6FFFFFF),
     chromeBorder = Color(0x1F000000),
-    activePill = Color(0x14000000),
+    activePill = Color(0xFFE8EDF4),
 )
 
 private val LumaDarkPalette = LumaPalette(
@@ -98,16 +97,16 @@ private val LumaDarkPalette = LumaPalette(
     grouped = Color(0xFF141417),
     separator = Color(0x1AFFFFFF),
     textPrimary = Color(0xFFF4F4F6),
-    textSecondary = Color(0xFFA1A1AA),
-    textMuted = Color(0xFF71717A),
-    accent = Color(0xFF6EA8FE),
-    accentSoft = Color(0x266EA8FE),
-    success = Color(0xFF34C38F),
+    textSecondary = Color(0xFFBCC1CD),
+    textMuted = Color(0xFF9BA2B1),
+    accent = Color(0xFFB7C9E2),
+    accentSoft = Color(0x22B7C9E2),
+    success = Color(0xFF7DC9AD),
     warning = Color(0xFFE5A93C),
     danger = Color(0xFFEE6A6A),
-    chromeSurface = Color(0xE018181C),
+    chromeSurface = Color(0xFF18181C),
     chromeBorder = Color(0x24FFFFFF),
-    activePill = Color(0x1FFFFFFF),
+    activePill = Color(0x29A0B3CF),
 )
 
 val LocalLumaPalette = staticCompositionLocalOf { LumaDarkPalette }
@@ -118,15 +117,15 @@ object LumaTheme {
 }
 
 private val LumaLightScheme = lightColorScheme(
-    primary = Color(0xFF141416),
+    primary = Color(0xFF202329),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFE4E4E7),
-    onPrimaryContainer = Color(0xFF141416),
-    secondary = Color(0xFF1D64E8),
+    onPrimaryContainer = Color(0xFF1C1E23),
+    secondary = Color(0xFF384D69),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE4ECFC),
-    onSecondaryContainer = Color(0xFF0E2C66),
-    tertiary = Color(0xFF52525B),
+    secondaryContainer = Color(0xFFE8EDF4),
+    onSecondaryContainer = Color(0xFF182634),
+    tertiary = Color(0xFF535B66),
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFEFEFF1),
     onTertiaryContainer = Color(0xFF18181B),
@@ -134,12 +133,12 @@ private val LumaLightScheme = lightColorScheme(
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFCE8E8),
     onErrorContainer = Color(0xFF5C1111),
-    background = Color(0xFFF5F5F7),
-    onBackground = Color(0xFF141416),
-    surface = Color(0xFFF5F5F7),
-    onSurface = Color(0xFF141416),
+    background = Color(0xFFFAFAF7),
+    onBackground = Color(0xFF1C1E23),
+    surface = Color(0xFFFAFAF7),
+    onSurface = Color(0xFF1C1E23),
     surfaceVariant = Color(0xFFEAEAEF),
-    onSurfaceVariant = Color(0xFF52525B),
+    onSurfaceVariant = Color(0xFF535B66),
     outline = Color(0xFF8A8A93),
     outlineVariant = Color(0x1F000000),
     surfaceContainerLowest = Color(0xFFFFFFFF),
@@ -150,7 +149,7 @@ private val LumaLightScheme = lightColorScheme(
 )
 
 private val LumaDarkScheme = darkColorScheme(
-    primary = Color(0xFFF4F4F6),
+    primary = Color(0xFFE1E7EF),
     onPrimary = Color(0xFF0A0A0C),
     primaryContainer = Color(0xFF27272A),
     onPrimaryContainer = Color(0xFFF4F4F6),
@@ -183,7 +182,7 @@ private val LumaDarkScheme = darkColorScheme(
 
 // Backwards-compatible exports used by TasksSurface.kt
 val LinkSuccessGreenLight = Color(0xFF10825A)
-val LinkSuccessGreenDark = Color(0xFF34C38F)
+val LinkSuccessGreenDark = Color(0xFF7DC9AD)
 
 private val LinkShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
@@ -258,7 +257,7 @@ fun LinkExpressiveTheme(
     val ctx = LocalContext.current
     val basePalette = if (darkTheme) LumaDarkPalette else LumaLightPalette
     val colorScheme = when {
-        useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        useDynamicColor -> {
             if (darkTheme) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         }
         darkTheme -> LumaDarkScheme

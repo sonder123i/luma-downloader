@@ -1,0 +1,4429 @@
+{
+  "elf": {
+    "arm64-v8a": {
+      "lib-dynload/_asyncio.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 66256,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "5c50021dde1ed305a71fbb2c8d92e10a8b2907df4d7855c0918a4b07f458d9c3"
+      },
+      "lib-dynload/_bisect.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 15064,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "f4f1b8250ce2037f1a2de95f347e0db77a854c387e555568af211d1a8176f89c"
+      },
+      "lib-dynload/_blake2.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 37832,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "826f98cfcbbcfdcce987f9af91a8fb89da147c9075778587b1bb2fcff403f661"
+      },
+      "lib-dynload/_bz2.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 83040,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "f16a0452d2419d165f708c8f4c090529f529252fe773f75fcb7fc25c8f121a01"
+      },
+      "lib-dynload/_codecs_cn.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 146216,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c5377e67ff10e5aad4f79a8fbf7b917ae929a83de1093f406256ffbf2f92138a"
+      },
+      "lib-dynload/_codecs_hk.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 155008,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "07e995e92b72c51232a5896f8accd657d0264b57b30e951196ed3759c9d312a1"
+      },
+      "lib-dynload/_codecs_iso2022.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 20888,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "7554cfca39f81bbd9a342a0da1754bf79c0f25dcf26d92e7393173e6664eb9e7"
+      },
+      "lib-dynload/_codecs_jp.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 261408,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "35feef7d4f04b046d661392b9fa95d538dfed576646061a9b306daf71a0e2871"
+      },
+      "lib-dynload/_codecs_kr.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 133304,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "941a58f658e4813c9cb597949af3520a242010e6794c1cf5322696c9f238adfd"
+      },
+      "lib-dynload/_codecs_tw.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 108744,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "e8a6d85c36ba9c70a8a1c937e5eb2b2527b18c5f00268ebd2a712b084bfc6126"
+      },
+      "lib-dynload/_contextvars.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 4904,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "08838e7a45684f56c525bd5cb5a4830321b202455916430af34fcfc1f2f1f82a"
+      },
+      "lib-dynload/_csv.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 33960,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "dbca451a9d12c7f0b3472a2088a3505d1e47c3a624c1cbcd312f23a9890be23f"
+      },
+      "lib-dynload/_ctypes.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 199960,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "aa68b88490b20a28c3c00bb59503578d093e4c98b8142f3c9e8420b559161e7f"
+      },
+      "lib-dynload/_datetime.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 102776,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "45cb162aa3b9203af80bb9cf2e10ec49aaccceda2ab7a64ff41cc1dc8bd21953"
+      },
+      "lib-dynload/_decimal.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 312592,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "e5e438e666f1693f214d02b38dd8be6b7143f002dde345d1414653458f6febc0"
+      },
+      "lib-dynload/_elementtree.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 69736,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "2a1818e427ecd78a74fdc1e09dee2a41cba88c6c2faeaf3636b0a0438cb2084f"
+      },
+      "lib-dynload/_hashlib.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 51400,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libluma_crypto.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "bd655cf718d0c201e0708c4ebc27b9e3c3ccfa89606290c60b5b0763328f391b"
+      },
+      "lib-dynload/_heapq.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 17600,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "324d1f358a3c69ad95077912b0a7be5e4e0e3917c456bafd5eff25ffd41cd5b9"
+      },
+      "lib-dynload/_json.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 34976,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "f7c197511397b3ee0cddc31aed08689a41f8d410bd14cce7af13b0baa8c9bba7"
+      },
+      "lib-dynload/_lsprof.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 21864,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "38a0c18589fc30ba2f1b32eca35ff49a950d60504256d6e40149f07e90aac2f0"
+      },
+      "lib-dynload/_lzma.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 174816,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c1b299ebe7b5d791eb5b8d8ff5ed0a8855cce19307a7e9170b937781d6cf2eb6"
+      },
+      "lib-dynload/_md5.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 17240,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "d254bb59fb5e4ea4f34ab8bc1c8d621c6542a3f8fee6253656fffa9d2f39a38f"
+      },
+      "lib-dynload/_multibytecodec.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 38184,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "84c295c7660107b153bbc048b21d397a5c1988fe045de65cbac4664aa38f3a36"
+      },
+      "lib-dynload/_multiprocessing.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 16488,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "d8273366b6d0d53ced827735ad3615456d18561df4b146ac0d3a161c1339d69d"
+      },
+      "lib-dynload/_opcode.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 6648,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "df86911e7952554f02ba086aa3880a9083b2c522c4992bbf572c7aab756724bd"
+      },
+      "lib-dynload/_pickle.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 111688,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "1101d640030b2cd93d4b55a0e8679dceab78c6ce50ca0685c88c16fc61202e0c"
+      },
+      "lib-dynload/_posixsubprocess.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 17912,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "d1a77f56d98753882eadb3a1af7d81075b8445d91e26c54abf67bdc772c661ba"
+      },
+      "lib-dynload/_queue.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 14792,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c43da4367140553211dff80d993d1535e9d6f7e0db0d3f95af841583327c6153"
+      },
+      "lib-dynload/_random.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 13544,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "45a404023c5f6d454b2e8eacde987d7aa2d7db51361e27e6e8e052fa652bea7a"
+      },
+      "lib-dynload/_sha1.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 14840,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "05e7debb41decdc2e6e4d4d34005db5bdae2f88ee30392ffc2d82921006e0a14"
+      },
+      "lib-dynload/_sha2.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 45816,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "2c9d6f403351650892cfac9cc3b0d8dc0327823e4b5f6987547a11151a940118"
+      },
+      "lib-dynload/_sha3.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 28936,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "f23da0b95213909d00fe429279b02e175e1b51a11d027e1cecf0c004743b758d"
+      },
+      "lib-dynload/_socket.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 97008,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "eb58ac4b90498c388b3e9142dd11a416b805d99d9a646e7c71aee732e0cfa1fb"
+      },
+      "lib-dynload/_sqlite3.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 1530168,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "733efe411992b2c32cdb203d5ccddc9be2f55e97ed045011c4d3c74d445eb336"
+      },
+      "lib-dynload/_ssl.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 1173176,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libluma_crypto.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "f0fe92dce39b65d44fdc2633e88507bb2de3a3e70a34bd71d0e1aaa7af2f920e"
+      },
+      "lib-dynload/_statistics.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 6512,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "857bf6bf91205b896ef4bbd68ba4c07e45e355b30dceea767eccc2cfd14063cd"
+      },
+      "lib-dynload/_struct.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 45848,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "0dfb996a715b6e333af0692d27a9bda04369b81a5659a84ef9d01f03304b2f2a"
+      },
+      "lib-dynload/_xxinterpchannels.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 27632,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "51a2905c6df5c4c86624d0bb1cd928bd730abcd9ad2b6cf5a9082caf30d7177a"
+      },
+      "lib-dynload/_xxsubinterpreters.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 17040,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "23c8e48ff080c8e625c90ea23a8c885a84c1e051378840f246ddff515384a683"
+      },
+      "lib-dynload/_zoneinfo.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 32032,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "d64b286404bd0abb151a2a693babb21b7b28a83257b18142abdaefee5369caab"
+      },
+      "lib-dynload/array.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 54048,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "d0a8752c7d9d3bd58c2ebe50b255d7fe7e8ba75985861ffe968b764e474f90bc"
+      },
+      "lib-dynload/audioop.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 36928,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "9e3b62ef8e573050ac4b878bc36240fb89101e0a4ca39f7d67372c256f253eeb"
+      },
+      "lib-dynload/binascii.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 23952,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0",
+          "libz.so"
+        ],
+        "sha256": "d5659340e25140fd29bc5f1276fdbe63b464418b802f0142ca8bed5f37c447c2"
+      },
+      "lib-dynload/cmath.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 29664,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "0d18a6c88bff7b97fdc21eb56964c682bd9eb3a92e86ec68d8e4b42013fa15f7"
+      },
+      "lib-dynload/fcntl.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 15592,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "31d28f9a264907672a05eb13169ab4e438d07824ae8bc301cda3beaea4df8eb6"
+      },
+      "lib-dynload/grp.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 11696,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "8e5109284fa2c3ef73842deeacb57d781dc2307903a77f5bea6f9c058c51e429"
+      },
+      "lib-dynload/math.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 62016,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "2c1c6dc27994d3c2e95ceccfcd1deafa9cd4b155ce8933acd732568e70e10535"
+      },
+      "lib-dynload/mmap.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 24440,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "f20ffbc6b7d25fdef93695511983982a0fe72d819e632880357ed80b9b39c7e1"
+      },
+      "lib-dynload/ossaudiodev.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 28368,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "59006dafa846c26b8f38488b765c4652628ce8a1334873d609729e8b074366e9"
+      },
+      "lib-dynload/pyexpat.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 208864,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "dc8ba8e8b14b1a19b0c2bd7f99ae0605838073dcfcaf2a4fbe53e4df585b7cf1"
+      },
+      "lib-dynload/resource.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 13168,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "a8adc8d35928e1132730849aa8b42ce1bc78afe56653e77a4f1ad147a93178fd"
+      },
+      "lib-dynload/select.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 28112,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "e4c78e1a7df73d5f697161c615af5c744a3b9cfe6c23a737e958a0bc3d22a994"
+      },
+      "lib-dynload/syslog.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 12328,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "625aabd54d705263890ce8c2a8f7933b0870bc2c1ca9860ebc1567e93a6da0b0"
+      },
+      "lib-dynload/termios.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 26936,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "a821d888191d9c239f48d85adfcf19df3175af0a6d628d612305081f73a42104"
+      },
+      "lib-dynload/unicodedata.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 1123696,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "044e8051c2cd65c628a0347d0e9dc554c1f1081258200cb39300d0ceab0e5311"
+      },
+      "lib-dynload/xxlimited.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 10392,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "5a3d32ac23de4f4684181187e07ad39aafee0884ced415b7d8ac879898fd58a9"
+      },
+      "lib-dynload/xxlimited_35.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 9592,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "6263956548d84eb7a21de6df120dfb8d8d37d0accb05fdcc1bbef901f2d9af53"
+      },
+      "lib-dynload/zlib.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 42824,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0",
+          "libz.so"
+        ],
+        "sha256": "1fd88e479df75acdae4ba5e5fc4e45d9fce01e899403834e10347d5e088d3ac8"
+      },
+      "libluma_crypto.so": {
+        "alignment": 16384,
+        "bytes": 5866400,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "707df1c00bda9888a73045d158cec69d856af17f71afe801215f9313e0c18266"
+      },
+      "libpython.so": {
+        "alignment": 16384,
+        "bytes": 4208,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "07ecdee6792e5bdc99f7e500643967701a36107f6db41a98e0e9bbc5ee95249a"
+      },
+      "libpython3.12.so.1.0": {
+        "alignment": 16384,
+        "bytes": 6415576,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so"
+        ],
+        "sha256": "abdc2ef1729b391c84ab98a6b51307567a7e85d53dfef681475ff0aa7cc80709"
+      },
+      "libqjs.so": {
+        "alignment": 16384,
+        "bytes": 884464,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so"
+        ],
+        "sha256": "6f914766ad656a437605a82a93734dea70f2528b1104bcfd0be1f2ec07f6a391"
+      },
+      "site-packages/Cryptodome/Cipher/_ARC4.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4976,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "c5e5a0e1598591e700ef6f59d6d6ff9c4f2d7430b033e5754c4b8594adcd368b"
+      },
+      "site-packages/Cryptodome/Cipher/_Salsa20.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5680,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "2ab8b1e5d9b6a62e529e7d4b68fec804334d61a97fb8049b5dedafb634074b10"
+      },
+      "site-packages/Cryptodome/Cipher/_chacha20.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6488,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "31378b55312f56e4bce7048d1fb1ca8c7c66aad5e0e11a3a630ae8f0da3001a1"
+      },
+      "site-packages/Cryptodome/Cipher/_pkcs1_decode.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7800,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "d6af2298bf5b12337f1d920b4a20c016456a437fa821f68b9f7242b8a1940bad"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_aes.abi3.so": {
+        "alignment": 16384,
+        "bytes": 22624,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "fc8121f495c281c26c4c8d58dc038b19eea6c119daf7571f9a82fbe721cb92fc"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_arc2.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6880,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "dfa2e737dfe05e3a775dba9924f0acd624aaa77d3b40f2fa711076bb18a789d7"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_blowfish.abi3.so": {
+        "alignment": 16384,
+        "bytes": 10624,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "acbfd9ebc0715c02a123108c0ca2f4ce24b043f14a3a67743c9469457eb653e4"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_cast.abi3.so": {
+        "alignment": 16384,
+        "bytes": 15768,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "65a01b137e88a8ac451092c4f948f0806054d6556b409bd8cdb1b07c00aa4471"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_cbc.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5728,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "a3611f4bc77c34b826f6590cce85dbedb3d5449493169a614ffc79e1f0403042"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_cfb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5896,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "b316c9435c0b2d0ca32eb4f0c5f4417f1ad1e72bc3f7e7aa40dfddd938e49bbf"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ctr.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7512,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "1477459bd44dd42a4db5ef1888acb03ff9e1d2ee369b3304c2bc3623a475e6bd"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_des.abi3.so": {
+        "alignment": 16384,
+        "bytes": 44296,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "fc8a6081c51fd0d30c72e7355e3a044535f0dce305d9bba4ee402e6d5fb94f39"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_des3.abi3.so": {
+        "alignment": 16384,
+        "bytes": 44440,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "70ac5ce320f7e95500704dbcb2d0e04eead2c25738b933e8d05992b276b5210a"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ecb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4184,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "02ce76b1d4af391b15b95a924c5426e8f66d59a3cb34ad183dd383cd69262a6f"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_eksblowfish.abi3.so": {
+        "alignment": 16384,
+        "bytes": 11888,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "ef59aa2475a724e9ba6029c72166867d4ab2f5afa7966251c15d4a02fe598e17"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ocb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 8384,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "61e3a1cd9b23cfde3c4290556560c80ce5a20a1affc26d02e7af6c6b475186ed"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ofb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5104,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "62822a7216077e271bf285612d6280e0790f65e2e82dd6b4c19d22cf0f8ee2a6"
+      },
+      "site-packages/Cryptodome/Hash/_BLAKE2b.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7056,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "455498c91c4a4783e4653857dfc3b0c0d65773700d05b2e4e2fe7f47f6833acc"
+      },
+      "site-packages/Cryptodome/Hash/_BLAKE2s.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6848,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "7ca02d6bcc5c0c2b0a858730137e5eacbf0bfad1a65a408b50f05bfdc639dcb0"
+      },
+      "site-packages/Cryptodome/Hash/_MD2.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6256,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "7d5f985303c792aaed7b2aecb38bed7d364912309170b16d604049661812bf2d"
+      },
+      "site-packages/Cryptodome/Hash/_MD4.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7064,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "c4cc11f8f6dde07e0288056df921fcb2a2013ad11f3b13e5f73d182fed9f024f"
+      },
+      "site-packages/Cryptodome/Hash/_MD5.abi3.so": {
+        "alignment": 16384,
+        "bytes": 9056,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "1ed392e6bcf23860233152dfbc8a7e3db78c0dac9ac627d62d16f6ed665a1f77"
+      },
+      "site-packages/Cryptodome/Hash/_RIPEMD160.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7056,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "65eee435aba245dcb0631a12021b60fec88ac7aee07de698061d155461d33ac7"
+      },
+      "site-packages/Cryptodome/Hash/_SHA1.abi3.so": {
+        "alignment": 16384,
+        "bytes": 10944,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "32985bb5201f7573a9c99cc2f867a40c7b96c3fec6cb2206b812b82648ae0422"
+      },
+      "site-packages/Cryptodome/Hash/_SHA224.abi3.so": {
+        "alignment": 16384,
+        "bytes": 13480,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "41eadf1c7bb508d1774dbac5715418373a049ab69330679cb4cfe1b0909a4d5e"
+      },
+      "site-packages/Cryptodome/Hash/_SHA256.abi3.so": {
+        "alignment": 16384,
+        "bytes": 13480,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "8c20c1f55ae47f92acda041817d1ef3f220e77f6725c9be8528cd6014f6678fb"
+      },
+      "site-packages/Cryptodome/Hash/_SHA384.abi3.so": {
+        "alignment": 16384,
+        "bytes": 15560,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "b8eab5008aacc077b6cc784f307c613ee4c59d5dd210baea8ef4ea402d0b672c"
+      },
+      "site-packages/Cryptodome/Hash/_SHA512.abi3.so": {
+        "alignment": 16384,
+        "bytes": 15720,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "935eb59f697e32b49bfdd5637db032294858c937f5a4d404f114aecc9c7d06e9"
+      },
+      "site-packages/Cryptodome/Hash/_ghash_portable.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5112,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "8281d4dd7ad5086ced06817264998f20750169aeca4d7e34c92ca6d505ee3550"
+      },
+      "site-packages/Cryptodome/Hash/_keccak.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7864,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "c6e0ab1b0be4409d3c746473a7e5810061a9dcf511d415f9cf8fbd9b38bb7c42"
+      },
+      "site-packages/Cryptodome/Hash/_poly1305.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6400,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "21e1b5a4f366e96877822e3d04f459dc14f2565076e3159762dd8773c3d08447"
+      },
+      "site-packages/Cryptodome/Math/_modexp.abi3.so": {
+        "alignment": 16384,
+        "bytes": 29800,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "25ef9dd7d306f9c2fb3238ebe5d1483d45cecfccb72bf11a072ed5b9609c2b19"
+      },
+      "site-packages/Cryptodome/Protocol/_scrypt.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5360,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "b1fe0d1284366be9e6dafca23460b24dacabaac9cded6ebaa3de52ca35b8859d"
+      },
+      "site-packages/Cryptodome/PublicKey/_curve25519.abi3.so": {
+        "alignment": 16384,
+        "bytes": 13088,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "cc0cab346ce220f5f5ae9e63437bfabb65f13529771b67096c52bafabf26041e"
+      },
+      "site-packages/Cryptodome/PublicKey/_curve448.abi3.so": {
+        "alignment": 16384,
+        "bytes": 31952,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "8d461ae6a3910f973624d1555ab5674ee869f47fdf11ced5049402241dbb3748"
+      },
+      "site-packages/Cryptodome/PublicKey/_ec_ws.abi3.so": {
+        "alignment": 16384,
+        "bytes": 691048,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "19f51af42e5c4d7d2a2b61fa775c1e29fa2eb64532c9cbdc1f56b958e05df172"
+      },
+      "site-packages/Cryptodome/PublicKey/_ed25519.abi3.so": {
+        "alignment": 16384,
+        "bytes": 17016,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "84b870d59502b00d33f7b9316ad7ecb183f314dcba90b2166b7127cec82eb705"
+      },
+      "site-packages/Cryptodome/PublicKey/_ed448.abi3.so": {
+        "alignment": 16384,
+        "bytes": 33824,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "ec3e5f2072e748344f1391b2e3b768d72fd72e5c9d3e94ab0ca5e44e3384a03f"
+      },
+      "site-packages/Cryptodome/Util/_cpuid_c.abi3.so": {
+        "alignment": 16384,
+        "bytes": 3912,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "dfeeceff208ce322c0096adcc95002636a62507f099238d20940079a11ae2c11"
+      },
+      "site-packages/Cryptodome/Util/_strxor.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4376,
+        "machine": 183,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "a07cee771c6aab20b94f199d6940f08ad3687af015fe34cb75d0219b7d8adf2a"
+      }
+    },
+    "armeabi-v7a": {
+      "lib-dynload/_asyncio.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 52980,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "fa82b85abe565508d222d02e3e1cbe3e449e46f5198a5b39961fceff9b0cef89"
+      },
+      "lib-dynload/_bisect.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 11704,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "eadba11bd3236911b162c34487bf9e5a8431e9338262651a6a2a06895d28b689"
+      },
+      "lib-dynload/_blake2.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 47224,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "7ba754ed80ad23147b7c6e500b15eea66992dfb1b2cf85b2148ca769a4470ddb"
+      },
+      "lib-dynload/_bz2.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 80312,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "e6325046343e800190ff20123f12af0d8b03bcf724630d2db995efae63d277f4"
+      },
+      "lib-dynload/_codecs_cn.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 128076,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "9a773f492025ab21fb21772ab41bee04cc41a02ddc769423b9b05d62fc04aad8"
+      },
+      "lib-dynload/_codecs_hk.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 141264,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "8af96953a3fe2d495cd7034a97f4edd0502f77c106b8e367a8c5b63ada80a6f9"
+      },
+      "lib-dynload/_codecs_iso2022.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 15748,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "91d9e42f6d408239437cf4343221c39450cdc2d3704ad214ec2c5bbeb1eed613"
+      },
+      "lib-dynload/_codecs_jp.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 223328,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "dba1de27068a6f2a3747a526c3288039a027641468a0c2a80fd1bc7a0e938d63"
+      },
+      "lib-dynload/_codecs_kr.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 119804,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "3fda26d5aa064250c874f82bbd6f145f03854c1a49e7047238f92d3c1508964b"
+      },
+      "lib-dynload/_codecs_tw.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 95100,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "88819226c25631c70d9cfcd4b9d94d2d22b8a44deaa378baa912e3a7e5fa7cd4"
+      },
+      "lib-dynload/_contextvars.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 3148,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "eb26741ac89841c6a5e6b6cb91bc544dab25b7b1033ce716258da7a1a18686d1"
+      },
+      "lib-dynload/_csv.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 27172,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c0d11a08bf109cdcfb29c2290761c7122aeea07f5b9ec0e629c2f26333868c8e"
+      },
+      "lib-dynload/_ctypes.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 131420,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "72f7e58991ed5d6c9dc5fdb4f9f41fc929529e0b12fc6e053932b3a54e221eea"
+      },
+      "lib-dynload/_datetime.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 86280,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "1bdf40a98dff1ff7db51a6c857cc22ca62ae959d3c345218b92f67e0c5ae9d25"
+      },
+      "lib-dynload/_decimal.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 293856,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "29dea60bd9acbff901fbf53948fa0527851c8f750b7de23b47f98b3b936df236"
+      },
+      "lib-dynload/_elementtree.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 57832,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "24f959027a8af46aab25d4ceefa568b5cf8bd3a54501b2094c2c12e8ffc9d74a"
+      },
+      "lib-dynload/_hashlib.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 38532,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libluma_crypto.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "7c9f4c85e7abdae37be9a3124a324b53ca32df0e4a7704605dee7f1bd3a8bae5"
+      },
+      "lib-dynload/_heapq.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 14696,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "878715ddb41138afb6cf74760bee67387eddb37719db44c8d2dd408a653e9c59"
+      },
+      "lib-dynload/_json.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 30716,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "957822f76fcb9ab82ce8037f357b6f24b8c92082e1c8c6118974c4c303e353cd"
+      },
+      "lib-dynload/_lsprof.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 17200,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c9a8eb18c61dc68fc57497c64de33a2aef9ac29265395be29e58b86f2829bee5"
+      },
+      "lib-dynload/_lzma.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 161060,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "b86bfb0d86bba7fec217b39e23db0d259866536e157211dd5e200a0b95cb62d3"
+      },
+      "lib-dynload/_md5.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 12632,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "de07a766473f9d747c083ad61bab3dd2770543a5c0778108d2775d1939d7c9e8"
+      },
+      "lib-dynload/_multibytecodec.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 30652,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "d96ce7c9f33ead763cc6256c46bc92ebe7a5f0b7cb3aa9ad98d3e555045d3ace"
+      },
+      "lib-dynload/_multiprocessing.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 11780,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c0f0119583a582523a2f99ab636c961077a547f218ed2acaeaf707b7cd421c37"
+      },
+      "lib-dynload/_opcode.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 4636,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "0ab5c27e8eca3cffe1afef3b108585b11981f3941e659201c245aef847340441"
+      },
+      "lib-dynload/_pickle.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 97540,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "6832ae7af6c54c217ef2e1f3774158eec5d1a31f023c7401dabf208abafdb2a3"
+      },
+      "lib-dynload/_posixsubprocess.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 14328,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "2878d61d0392170700d49e63c1403cee6ce4eee121fe2255d99be0d08c200359"
+      },
+      "lib-dynload/_queue.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 10768,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "cbfc5040307987d8bc1a225f55c94c4ac4911ca9cf103d2f3c99f9d77583da5c"
+      },
+      "lib-dynload/_random.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 9788,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "8d5f70edc4167bfa577f126498714a752cf58577082d98ec01b01698ba8aeae8"
+      },
+      "lib-dynload/_sha1.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 10392,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "3540c03ff8d354e05ca14138ccb72df057d500c1277619b590b1aa9910ba17a6"
+      },
+      "lib-dynload/_sha2.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 68980,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "19a043a0ea15fe1b225eb38dd7aeaa8ec9d68202c4c763b07d53614a2e82a09d"
+      },
+      "lib-dynload/_sha3.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 25976,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "6d16f0d74868f929dd29cf47f1aec2192d08a38ad595971ba32a604174bd9f82"
+      },
+      "lib-dynload/_socket.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 87412,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "74505a7b1a30739d39ef41480fa07d4ef7456fd5df53c7d78d666d28d504b87b"
+      },
+      "lib-dynload/_sqlite3.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 1514788,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "6ba787df9073ec03364ce0e31f77a51fe960a292479408f9a8ddba37e52a1ae7"
+      },
+      "lib-dynload/_ssl.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 1003868,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libluma_crypto.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "4b7fcc05e2adf44e701d6a91e83bbf8a9108113193bb0c55ab41fbf7b68027c2"
+      },
+      "lib-dynload/_statistics.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 4664,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "354ace1aecd5d2a2819cbd95ad1bbd0e4d12f58f0e19c8cb8211839f3aa9ca61"
+      },
+      "lib-dynload/_struct.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 34660,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "4b198ec27d5c8bd9f245fac159dfeaacc73c835f60a407b741ad73a64d945e3c"
+      },
+      "lib-dynload/_xxinterpchannels.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 23012,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "98011436bfb9546608ca9b5abb403321205fc548b67461f8e8b71d4f92af9651"
+      },
+      "lib-dynload/_xxsubinterpreters.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 12908,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "3a92d1098c9dd575e8773b37047dc58f0a46bd6308b8ccdf87feaa985bf34e90"
+      },
+      "lib-dynload/_zoneinfo.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 27268,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "e7432e54d92fb20679792db6faaacabcb23dfee91d68a15707a9bc83628e1c7b"
+      },
+      "lib-dynload/array.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 43060,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "4c7db333e7884c20ca32a100702cd6a8fa0cbb1cf484e509c9b38939d78c0b3a"
+      },
+      "lib-dynload/audioop.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 33996,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "9584bcab30324fbb00bd5145f928898fb6a1dd36b56f80b5126bde4f816f2a0b"
+      },
+      "lib-dynload/binascii.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 19468,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0",
+          "libz.so"
+        ],
+        "sha256": "b2eb4d32cf979193acbdcca85709450cba0f579e7939b20fee7490004041cfe8"
+      },
+      "lib-dynload/cmath.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 33724,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "ba42f5a24e8943851cf1ad47ab98824be350561d15b579704c60dde440b8d09d"
+      },
+      "lib-dynload/fcntl.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 13668,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "587eb79717cfbf72f4ad303467b054989d36a5e3ecb336c5dff209aae0292c4b"
+      },
+      "lib-dynload/grp.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 8556,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "26dbc2160a449e6c63d780cda45bd63a941df4375bbf579909db858c4890726d"
+      },
+      "lib-dynload/math.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 54920,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "3ab9ca2fa1cc94596e2f9bd7ea02e42c60f0a0b96cd46e69f3c6a1d7c685c47f"
+      },
+      "lib-dynload/mmap.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 19752,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "cb664e8f9b1e858351f41904a0d72ba58e6c6cc4bb2b4c98f6e433c95a1beab1"
+      },
+      "lib-dynload/ossaudiodev.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 24228,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "ec496071cc155e8adc6d7d5c0fdcd8624e1120e8d7ae6bb118f9f24b33c2bf9b"
+      },
+      "lib-dynload/pyexpat.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 193852,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "35ec78e8fb9e4b5e9938564c0783dfdf8986ceea18d5990a54d407c530ee710d"
+      },
+      "lib-dynload/resource.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 9764,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "809896f78817020f3bf2041cc5ff5234ef80a7984bcdff6bc94dd6ad698d6c45"
+      },
+      "lib-dynload/select.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 22500,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "d071d3ffd63808a62624cb049af6de8d26067f5e6dad0fb7ce9ab080ec41a400"
+      },
+      "lib-dynload/syslog.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 9652,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c25357da790fb70924b4499dd072b0acb3a671ad4ebc9cc2b6d4754a1d5f8324"
+      },
+      "lib-dynload/termios.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 17996,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "27d174a5fa90cd4c55a56ee75c40699b09dfcf1054a84f944f76c6a091a853d9"
+      },
+      "lib-dynload/unicodedata.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 1116204,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "7f5454e7a66448059b6a16043258d4c8190bf8a2b68509e11e696b752278702e"
+      },
+      "lib-dynload/xxlimited.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 6784,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "7548b27758e754e1c6e5c3318f1cbc74193985b1a5a49bf8bf7cdcdf3238364e"
+      },
+      "lib-dynload/xxlimited_35.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 6540,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "ac8b8c67e28bb183e7eca00d50c184ab3bbc99189fe2c97a252fb6d534bd2e86"
+      },
+      "lib-dynload/zlib.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 36768,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0",
+          "libz.so"
+        ],
+        "sha256": "0364728c051068872c833996bf016e6e5650bd9e6fb83dd9c17c62f47e2c6943"
+      },
+      "libluma_crypto.so": {
+        "alignment": 16384,
+        "bytes": 4077460,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "ef64aefa09a40d5a06b042ce4111954ddde77cbc2ad1ec6c5ae02711b7418257"
+      },
+      "libpython.so": {
+        "alignment": 16384,
+        "bytes": 2760,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "eb429704ff3a3a451e34c093a7640ab5664fb28aae801351cda90edc2d1ac1be"
+      },
+      "libpython3.12.so.1.0": {
+        "alignment": 16384,
+        "bytes": 4940320,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so"
+        ],
+        "sha256": "4d608133f1f3379447b050fde14a67c6c3d5f739ed937baca5bb666bd58a2955"
+      },
+      "libqjs.so": {
+        "alignment": 16384,
+        "bytes": 854424,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so"
+        ],
+        "sha256": "1c2ec174cc3aef8a124191c7bac593034f30d1a48b57621f8152ec826fc12851"
+      },
+      "site-packages/Cryptodome/Cipher/_ARC4.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4072,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "37e69234b5cc88c1514cd6853c674b07d5dedcd2fdf8ea9a657e1096ba6c0361"
+      },
+      "site-packages/Cryptodome/Cipher/_Salsa20.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4556,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "f80c8a2413e710085cf4e180d8d135de136ae34a0bd10fd0c912327bc5348bcc"
+      },
+      "site-packages/Cryptodome/Cipher/_chacha20.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5180,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "469f8d9fabafc1e3c074ad587fd85026eaf422651298cc252427be3b809fa856"
+      },
+      "site-packages/Cryptodome/Cipher/_pkcs1_decode.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5620,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "553847117d57f3b46529450b1de87ceaec712b561e10d017759e4f5c3f928d79"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_aes.abi3.so": {
+        "alignment": 16384,
+        "bytes": 22232,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "c3b556bff68ee19ed806de94e23c590d839ad056bf98ed46f77a0c1c699d63c6"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_arc2.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5284,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "bb312dbb5d2b3f25da845ba40e794332a656ced5e141bbb96b92c11050387879"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_blowfish.abi3.so": {
+        "alignment": 16384,
+        "bytes": 8948,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "f117fcbd5da30a23b5d24b063704f93e6e6b61b64bbfc097136f417bdc62ac57"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_cast.abi3.so": {
+        "alignment": 16384,
+        "bytes": 14744,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "30c8b9dc1ac4346360f1442e29134edbb8ddec4b1a1ac0be0bfa1e9671f455f7"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_cbc.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4100,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "656ff21e3d6e8fbd1b9ffcbf0fca7845166fb4d30910e8f09fdb98236e8ff4ea"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_cfb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4292,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "771609b31a14902841555a69dfd6161fffcbe99eca949b9bd05a757b0aac8ff7"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ctr.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6300,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "288ab5b2da73b11edddc7c08bb1dd9c77f94e41d7e6562c77eddda2e04a70d28"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_des.abi3.so": {
+        "alignment": 16384,
+        "bytes": 40420,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "7282392b4a0b95004b8e5c7d88aa7e36f27c42bb62cfb8403d6d857bc1178140"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_des3.abi3.so": {
+        "alignment": 16384,
+        "bytes": 40596,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "da10db926410595f70a4b91a35255c8dd4f0e1851327309502d7d4c1d7b9fc12"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ecb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 2848,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "7aa28d228e01287fb01b78580093281c7a92946d0bed404fabe6117b66429ebf"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_eksblowfish.abi3.so": {
+        "alignment": 16384,
+        "bytes": 10052,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "cc73ee3ccbdc4842d0e668d5bf93d28b6e2721e508ad2ac229f6e4b8d28598ff"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ocb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7656,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "676e6b645345418459788ffad662ddcb647ee9b53f65065499c51e6ce1536d0d"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ofb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 3604,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "a7f5b99e996e4e28a348d91a7b1a276ded9bbbd847eea322425dd6529b3af4cc"
+      },
+      "site-packages/Cryptodome/Hash/_BLAKE2b.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7192,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "6cbcfefe5014f110980dd3ac25a5040da77a51ef2f042718c08c2cb6e2fd4bfb"
+      },
+      "site-packages/Cryptodome/Hash/_BLAKE2s.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5352,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "340f84c5b4ff656bbcb998e2016473ab938df236cbfd52f1ea6e341c6082e649"
+      },
+      "site-packages/Cryptodome/Hash/_MD2.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4492,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "e5269a7ef7aa1810f86b23a213755993630924cf8b28b00ab46038572b0ef61e"
+      },
+      "site-packages/Cryptodome/Hash/_MD4.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5688,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "e9f033c6288b5faff3ec5b9bdd7522bd416f6acc545449a38bd578c064512fb8"
+      },
+      "site-packages/Cryptodome/Hash/_MD5.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7544,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "aa3c08978c6c346aa7796e2b2b47fb68f11f812a1f06c4bf6aab26057d0f78c4"
+      },
+      "site-packages/Cryptodome/Hash/_RIPEMD160.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5776,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "9fe3da7e81a72d32402ddc985ab0ef911d98b8af03d2d5571b891dac53641d30"
+      },
+      "site-packages/Cryptodome/Hash/_SHA1.abi3.so": {
+        "alignment": 16384,
+        "bytes": 10568,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "e1bb40cb376683b5cc1deee0048217e8ec8bf7a702f551c1e3022c7175ab9d3c"
+      },
+      "site-packages/Cryptodome/Hash/_SHA224.abi3.so": {
+        "alignment": 16384,
+        "bytes": 11692,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "8f4dd0c1419c1c34af48d7ed5cbcf9012860f9c3725221865c4559269599c1df"
+      },
+      "site-packages/Cryptodome/Hash/_SHA256.abi3.so": {
+        "alignment": 16384,
+        "bytes": 11692,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "56c4f31c553a7b9193878b4650243ed6ab03dbc7a16808801ac23a6cb016b624"
+      },
+      "site-packages/Cryptodome/Hash/_SHA384.abi3.so": {
+        "alignment": 16384,
+        "bytes": 33180,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "7e4046f344309bd0b087945d65fdb6b1f04bda7331d837c64a52fc6c4b6494c7"
+      },
+      "site-packages/Cryptodome/Hash/_SHA512.abi3.so": {
+        "alignment": 16384,
+        "bytes": 33340,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "5af12492ba9ecfe797dcfb866751631b4029b181135c08907bb46ae1ee903bc8"
+      },
+      "site-packages/Cryptodome/Hash/_ghash_portable.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4288,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "92fac82aa9b9f60b90ab8955fb9b94cb7500d70c272d1d789d676d5c5f1f4a89"
+      },
+      "site-packages/Cryptodome/Hash/_keccak.abi3.so": {
+        "alignment": 16384,
+        "bytes": 8812,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "e14937255cf98f3c592d3821bb000888cd68a30063661df8366f9529d5403a83"
+      },
+      "site-packages/Cryptodome/Hash/_poly1305.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5160,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "ddbb937e6ecb96a5bbb3874ff1064dae35d4d5171b8dd1861f39bb4443b6e699"
+      },
+      "site-packages/Cryptodome/Math/_modexp.abi3.so": {
+        "alignment": 16384,
+        "bytes": 32980,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "d7b8155750c44003c8af497a3b75aa3a261a3fadc79a62ecfea450ad6dd56ec3"
+      },
+      "site-packages/Cryptodome/Protocol/_scrypt.abi3.so": {
+        "alignment": 16384,
+        "bytes": 3920,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "e77bf045bd9b2736f7043e0df14bf7d80bb21e8e715687e3ce2c76772d0b2ced"
+      },
+      "site-packages/Cryptodome/PublicKey/_curve25519.abi3.so": {
+        "alignment": 16384,
+        "bytes": 16916,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "d0b0866b8ad15131e85e5fc02b98dc169088fef81413706a068289164bf2fe84"
+      },
+      "site-packages/Cryptodome/PublicKey/_curve448.abi3.so": {
+        "alignment": 16384,
+        "bytes": 34976,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "18bcf1bb28fb610452f290d838b6d8ce67baeaf33ed3a4839aa91049e2b9819a"
+      },
+      "site-packages/Cryptodome/PublicKey/_ec_ws.abi3.so": {
+        "alignment": 16384,
+        "bytes": 692840,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "1e1596666af17072f0c8cd6801a03ccb69ceab1a4213e99c06f4569d3870c0f3"
+      },
+      "site-packages/Cryptodome/PublicKey/_ed25519.abi3.so": {
+        "alignment": 16384,
+        "bytes": 22800,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "03e3e573ec7a41c24b0b83a52c9e7952fdcbfb8c76552ab9e50713dd84f6926f"
+      },
+      "site-packages/Cryptodome/PublicKey/_ed448.abi3.so": {
+        "alignment": 16384,
+        "bytes": 36568,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "4fde96e950e0db621cdef0fcf6318ac44622d99e0bd3b65342886b8f127ff348"
+      },
+      "site-packages/Cryptodome/Util/_cpuid_c.abi3.so": {
+        "alignment": 16384,
+        "bytes": 2640,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "cdc0c6d4fe4bab1c0f4d7e3d2df94897eb6d9dc66897acb11e1267da7da6b930"
+      },
+      "site-packages/Cryptodome/Util/_strxor.abi3.so": {
+        "alignment": 16384,
+        "bytes": 2896,
+        "machine": 40,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "ebe561463c7e05dd91b154194523cf177298b640b694c69e0426e394ca43432d"
+      }
+    },
+    "x86": {
+      "lib-dynload/_asyncio.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 54208,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "bb17276203f55e292d7f9da3ceef0f808d14144bd3bc93881a59a299f55bbbcc"
+      },
+      "lib-dynload/_bisect.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 11972,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "3c9ec03fa60f57214c3c4baf03cbf0ec69ba59d655757c50b7793d62873843a3"
+      },
+      "lib-dynload/_blake2.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 37028,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "bdb21a5b0f238524acc8fc0f17437d104228ad5d15fc007b08af11f5208b70d3"
+      },
+      "lib-dynload/_bz2.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 88772,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "79eb17b8ebde5e883df8caec81395a56223e800b996a3261bf1c4974271d0c7a"
+      },
+      "lib-dynload/_codecs_cn.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 128964,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "6421adc9b4978412bbd88445561a57e5716182647f790bdd80477f36af1d0fd3"
+      },
+      "lib-dynload/_codecs_hk.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 141960,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c3ca2b2b1d2ebfee6d02cc01c76dbd100d8467d8c2d94a74ac9d834a7e5ada07"
+      },
+      "lib-dynload/_codecs_iso2022.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 17596,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "77c25b354ae6c7358088ca1ca8b3696ad355956f2849fc29920206c643885dba"
+      },
+      "lib-dynload/_codecs_jp.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 223960,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "2f6401eaf5b79fa1ecbcfe2f923ad3450e7cfb6f31e5c5445a29099ae65b0e99"
+      },
+      "lib-dynload/_codecs_kr.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 120788,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "00e33aba652722d692de656e448b6be1f06f0e66d596966aa76920cdafe47f9a"
+      },
+      "lib-dynload/_codecs_tw.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 95908,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "91d292e2ebd747f88a569087fbff2890d613d9607fec8264d96066eb88486825"
+      },
+      "lib-dynload/_contextvars.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 3596,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "a74be52749086da898c69802a0823bfff0e016183ca580d313a1eb604bc126b6"
+      },
+      "lib-dynload/_csv.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 28400,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "99446b3c4ae0ce440c2b5a3658aef8fbcf240e1698833fb2a3196d039a5df3c3"
+      },
+      "lib-dynload/_ctypes.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 142916,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "19a4f71a1fe36bc79ae80ecbd0009ca52b04195ea29ac5e8e8d297d6a3aa5c93"
+      },
+      "lib-dynload/_datetime.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 87476,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "5cc7d8f33f602746068cc66997cbd29480ea2bef5bbf6c13fd297cd1b08e2abc"
+      },
+      "lib-dynload/_decimal.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 296860,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "8696c9f63a46e544d73b3fbe497e0b00d75506b2ec986a9513c4631aef362179"
+      },
+      "lib-dynload/_elementtree.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 58976,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "ebf9a3dd4ff0e2d252a7444a601bdb30b2087c8b80d10ab804c727a9e620973e"
+      },
+      "lib-dynload/_hashlib.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 40216,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libluma_crypto.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "cfab56d1f77544fbd28453d8022b47cc356dbbbfd6edc7fdcc6a4b586f9834aa"
+      },
+      "lib-dynload/_heapq.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 15272,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "895c1f2d428553b3ea45aed56a59be76dfad6b5a08e5c4ae0bd340441011d850"
+      },
+      "lib-dynload/_json.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 30600,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "6dda7d5f3157c0ca0ab02bd36c8fed88f1c3fb95decb357d1267afd7c8a15faf"
+      },
+      "lib-dynload/_lsprof.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 17836,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "46a3c1e8bf0cfea0224f4979b1aac44b05b6db82ad860385ead0b99124b2ff56"
+      },
+      "lib-dynload/_lzma.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 183056,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "44c8bf68d46ade8110b1293349ef8f0c607f7f2f3871ca27154aafd8e2f99fcb"
+      },
+      "lib-dynload/_md5.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 13444,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "68094eacb1c2305bfdc259f8eaa0d6c43d75d145c0da63950d3b8f57c168d1ce"
+      },
+      "lib-dynload/_multibytecodec.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 31556,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "0caf41f77be3861d11e5d72c4f6985e8288ad249dd7de6a3e9bdf9fd0f6617e2"
+      },
+      "lib-dynload/_multiprocessing.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 12544,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "4a3b282ac38be8bc77e294be1015c287abf584c6f02399333dc322f353f4a3e9"
+      },
+      "lib-dynload/_opcode.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 4856,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "85604e7e2d9914942946ad7f1abd9dc1f69da0322b3b0e567c9bb01421580649"
+      },
+      "lib-dynload/_pickle.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 100928,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "8d8f055618cbba599065a875c1de4f1d6fd1130e9083a46e3cfe63bde12ebe34"
+      },
+      "lib-dynload/_posixsubprocess.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 14756,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "0971604154cfdb23c1bc6c190ab823780a75f5dc0a3e1aadf69dbb79d2e7b566"
+      },
+      "lib-dynload/_queue.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 11452,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "eb1713663c9fa6450dced5877ecb31a86c7d00421b828a60d531ffc1c0aa8b3a"
+      },
+      "lib-dynload/_random.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 10664,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "ec4563e99ddfc5cfb9c74b1c5b4785ad6c8c7facf7d2eed9f7a87325e44dcb3c"
+      },
+      "lib-dynload/_sha1.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 12164,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "bf8eb735c1a6663de1e2e5a3f68c5875db2e514d7e59dee554b989507133ec05"
+      },
+      "lib-dynload/_sha2.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 71356,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "1baa61e52efc989be812c0026a3fd33acafb755f8a6e0f625430d750f42bb1b1"
+      },
+      "lib-dynload/_sha3.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 27632,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "d5e96da9eee933699fc0097c073a42df89e9316727175397ba29e77741f3c1c6"
+      },
+      "lib-dynload/_socket.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 89920,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "11547f9a28514c9a8ec3b34167ea893ef2a5897964e95d6b1d7bc3509f5c5468"
+      },
+      "lib-dynload/_sqlite3.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 1536088,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "8426dfad0c9e3411f19987e0450b61770511a0c0624656ca74e85f9866c4a5e7"
+      },
+      "lib-dynload/_ssl.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 1113832,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libluma_crypto.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "3fe56f05b3678059e07ea4252b497f82b765742986645f53e14f249599b0d2df"
+      },
+      "lib-dynload/_statistics.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 5304,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "b64a9aeae9741e0ca862834a31bcd841f0d93f3ebba5ff5e0bfebddce8724afd"
+      },
+      "lib-dynload/_struct.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 38880,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "13570019b6977c4772a4d159317c56a989b3bf5bd89ec9a5b877bed8124e375d"
+      },
+      "lib-dynload/_xxinterpchannels.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 24160,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "7a5b286a56ec2b7f6f3ad9f3d44c9a913f1670f0f0f0db861f2535737df25dd1"
+      },
+      "lib-dynload/_xxsubinterpreters.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 13576,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "754e2a55e75062df67e86c489ca096c332a989290d98689e4cdc1d4d219b1443"
+      },
+      "lib-dynload/_zoneinfo.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 27984,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "a4df986275025c2126f63fbb05cda78bc36a4b75e989fef56d1a5e3c97f3f9eb"
+      },
+      "lib-dynload/array.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 46952,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "9d1a079cb37d8d0f8f5be72c8eb7fdde37f2bbba6108111dc1b11bf7c216c9f1"
+      },
+      "lib-dynload/audioop.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 33812,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "df93e93679745763c6ed02c7de7b2ee2485e73f072d239aaef4282f9f690f429"
+      },
+      "lib-dynload/binascii.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 22020,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0",
+          "libz.so"
+        ],
+        "sha256": "c230247ed71d7930a322905a1a6b0033231cdca275e374057d7e96bf2c1eb750"
+      },
+      "lib-dynload/cmath.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 32324,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "d5025dc2f2ac1b7132db95e4e834da0ed45b7f29e66799f9f4624f6693a2f639"
+      },
+      "lib-dynload/fcntl.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 14128,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "5377bc21bec81d3a30fe11a98e51c5ee88f6f2fdf8ff77a24ca72626a1f5269c"
+      },
+      "lib-dynload/grp.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 9000,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "caef3b3fb0ca1376dd44135a527d0fd4506c333c49e7da3b30192aa1374a1895"
+      },
+      "lib-dynload/math.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 60004,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "aac451afbf7444bb561836d0d363217c70933bbde01f5e473c89c5ba24122bfb"
+      },
+      "lib-dynload/mmap.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 20852,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "93955b7d0f8c0c217df5c702ed196b1c0e8a9966561538321924f49ada8ccb82"
+      },
+      "lib-dynload/ossaudiodev.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 24492,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "fd6101f3c34e76aa782453ecec327371241235efc910c5c61a96fe77f9d374ec"
+      },
+      "lib-dynload/pyexpat.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 204600,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "ab7c469799aaeba1f374d32e68f794e6fe83260cc04d9718a418b3880a72b727"
+      },
+      "lib-dynload/resource.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 10128,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "eaec2477ee8f0f98b003caa428062cf282bab87a05bf2fd3718b9bde765b12d4"
+      },
+      "lib-dynload/select.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 23500,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "be857e2845ed5418bb490ca55ae7a05d78592b5fe4d448761387a768c50c42ea"
+      },
+      "lib-dynload/syslog.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 9888,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "f03fb8c62067265773102ed216f5aa11b0a897185e7432f1bc6e015eb64626ec"
+      },
+      "lib-dynload/termios.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 18628,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "4e2f0de8f3666be04aafa4c9f3937f0c0e1505f2226634ab707bd208b65fc71d"
+      },
+      "lib-dynload/unicodedata.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 1116628,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "85a3a67fe4c1f84aaccb9f85e8fef9932cb2e118c2021032f8480f1289fa138d"
+      },
+      "lib-dynload/xxlimited.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 7820,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "28c780f396b5078ee3b23e81921d62b504da9c4c57532534196391cc8dfc1fba"
+      },
+      "lib-dynload/xxlimited_35.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 7160,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "bc4fb809acd38782657c6f1cd54e5eb1cf84ba29e7082462b329371cc5ffe878"
+      },
+      "lib-dynload/zlib.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 36472,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0",
+          "libz.so"
+        ],
+        "sha256": "2cae3057b776864b4f48c5a8fc8438b2f0872a939b6da6de6211a7b4d22644b7"
+      },
+      "libluma_crypto.so": {
+        "alignment": 16384,
+        "bytes": 4788568,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "23e61a042a20ff7353e243e61fcbdfd149bae3bcf0705ec58e2fc4e3c50227aa"
+      },
+      "libpython.so": {
+        "alignment": 16384,
+        "bytes": 2924,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "da522dd78867b96e6b200f9a4cc45ffa174d24623398cc093b8d088df3ed810e"
+      },
+      "libpython3.12.so.1.0": {
+        "alignment": 16384,
+        "bytes": 5133196,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so"
+        ],
+        "sha256": "e6892b159232e318565ad0911c43619cfc4d7bed5d9d803cffdd573ee5db4bea"
+      },
+      "libqjs.so": {
+        "alignment": 16384,
+        "bytes": 928472,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so"
+        ],
+        "sha256": "15842e98a7f10db9fedc44ea41aa0938c1777a2ada7c5146bc029aa95649f4a3"
+      },
+      "site-packages/Cryptodome/Cipher/_ARC4.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4040,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "a2e9a6c960f906152f3baf00c0773cec63027a38eef165de1d9027fd5b6a5a4f"
+      },
+      "site-packages/Cryptodome/Cipher/_Salsa20.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5068,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "3c10b5413450817eeefef4b3339e453d58b255bd8d5f26b3dbd5a5d23ad941ff"
+      },
+      "site-packages/Cryptodome/Cipher/_chacha20.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5516,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "6b1223d46be30f48601c0cd0177a4e6946ca20bed4804953967706df5d41f2ee"
+      },
+      "site-packages/Cryptodome/Cipher/_pkcs1_decode.abi3.so": {
+        "alignment": 16384,
+        "bytes": 8164,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "e18e843119c0ee2af015f28fc383877dca0cc64e7e218d6d471e6b8a637913cd"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_aes.abi3.so": {
+        "alignment": 16384,
+        "bytes": 24396,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "fcb1d7b86222987d43673b11bd879e1314de8ee3d6a539f2272f8c3a88c08579"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_aesni.abi3.so": {
+        "alignment": 16384,
+        "bytes": 9724,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "55d2259f02b2b836d8d6b1c784eeb43cb5e99c4e70df90719a272f0c19976083"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_arc2.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6052,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "cf4ae94091fc2695b35feb4050c524e7eaa3192af189d54df13016fd3fed9af1"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_blowfish.abi3.so": {
+        "alignment": 16384,
+        "bytes": 9300,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "4db1d7199c3e43039c5d9614001980d8722564fa432b1067d083d9a6a49432d1"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_cast.abi3.so": {
+        "alignment": 16384,
+        "bytes": 15160,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "a37a7e33ae63e3f07a818aebaed00de56b32a6efb1fded2265c37753d22614d3"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_cbc.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4452,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "6edc36a70b65c0ee30663b59fd09ea50635de9674d3321be71c3875ce4ca2635"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_cfb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4932,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "a438fc9cfe3630eb94916ca7ce43572f1563d05b16bc14e92f2cac2b3f7af8f5"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ctr.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6796,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "4c145181eda0ddce6d3fe20075db9c092ec6810aef42e799c66eebd37bbd594d"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_des.abi3.so": {
+        "alignment": 16384,
+        "bytes": 41040,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "e8ff108cb3947dc7ef2add86bd73f14e5034696b7b5c50fdc0ab75d585f63627"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_des3.abi3.so": {
+        "alignment": 16384,
+        "bytes": 41232,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "9a29d87f1f13368850b328bd734eb46e76ad5eb60ef063e9b3c460a777fd478f"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ecb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 3344,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "5edc64f1833da144f358453950e3db0f79610269ddc9ec14c31d9305b9612ee2"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_eksblowfish.abi3.so": {
+        "alignment": 16384,
+        "bytes": 10372,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "363de2576fc9a1afafdd2d5cdc2f840eec142ba963d8e6730bda4ecaaaed25e2"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ocb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7176,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "0e3d870ef0ea28a53ec529aa00193d95935f1bc2f38e41a9bb3d796dadeae1b2"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ofb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4068,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "da141abb8ff9cb366b941886052849a773d03457cef12cb1aea2cb9e97bb637e"
+      },
+      "site-packages/Cryptodome/Hash/_BLAKE2b.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6376,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "c14c2900a6dc1cb1ac4e339c7907e4d4220b9c7d78b944e781e419e46fd7f767"
+      },
+      "site-packages/Cryptodome/Hash/_BLAKE2s.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6040,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "7142dba2670b9b65ce53dca83fa711158faaa1999219acd356267c94ef40f634"
+      },
+      "site-packages/Cryptodome/Hash/_MD2.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5176,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "8f97d8d1e8ba07d2dcbce15335fc38dca3a0f15ea2209d19dbcbd6fda0cf451c"
+      },
+      "site-packages/Cryptodome/Hash/_MD4.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5640,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "6aed0f9685fd48fff7b9ec4b522cfed605d96bae13dbe30ea7c62ab690c134b0"
+      },
+      "site-packages/Cryptodome/Hash/_MD5.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7208,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "8bce6ae8759f5c672d9347095dfa4c6951712826e7e6878b10631d1986578ad4"
+      },
+      "site-packages/Cryptodome/Hash/_RIPEMD160.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6176,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "23b2c05a315f68e5d92355417ce9f515377fe54a059a9cfda4c4f652e43b50a9"
+      },
+      "site-packages/Cryptodome/Hash/_SHA1.abi3.so": {
+        "alignment": 16384,
+        "bytes": 10344,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "39b1526d2836d47aa1b4b7f25a06d2f05eb35da97f21dced74a45698316dbec7"
+      },
+      "site-packages/Cryptodome/Hash/_SHA224.abi3.so": {
+        "alignment": 16384,
+        "bytes": 15116,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "cce61737f6ed756834e5ad3782f73b1c1b88e93a748fdc03b87912a1980e8116"
+      },
+      "site-packages/Cryptodome/Hash/_SHA256.abi3.so": {
+        "alignment": 16384,
+        "bytes": 15116,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "31e4d152e221bdb32473a8cb8c7ee16592a6c51bb3aa0f0b16ce1573f3e6b3bf"
+      },
+      "site-packages/Cryptodome/Hash/_SHA384.abi3.so": {
+        "alignment": 16384,
+        "bytes": 33084,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "6236dad105b43a167b0c7067299e3356fd1ee62aee37c80f591b2f91d0de4e09"
+      },
+      "site-packages/Cryptodome/Hash/_SHA512.abi3.so": {
+        "alignment": 16384,
+        "bytes": 33244,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "6186aee30f79f83b6942b6b6fa97ef4a8e8e5286f6df6c7db91411931454c47b"
+      },
+      "site-packages/Cryptodome/Hash/_ghash_clmul.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4828,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "dd2a152bb7b120fe75ef57190a67f63344da74595dec3e7855e57879ea4f03cb"
+      },
+      "site-packages/Cryptodome/Hash/_ghash_portable.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4400,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "d485b6be4217ec4255d3b6a133cdd7ef2db16296b516d14c1438a771c08ef6eb"
+      },
+      "site-packages/Cryptodome/Hash/_keccak.abi3.so": {
+        "alignment": 16384,
+        "bytes": 8652,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "20237cd412ec5728e1a14b03b0fc4d77e2713bd54b7ca3b6d501521bf2e033f7"
+      },
+      "site-packages/Cryptodome/Hash/_poly1305.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5768,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "cfc3e9e73561c38bca646ee93ef59f1759fba21b4f2609948306f641d552fbda"
+      },
+      "site-packages/Cryptodome/Math/_modexp.abi3.so": {
+        "alignment": 16384,
+        "bytes": 35028,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "7ced9f49fed9aa4209bf43c756ddad8feb1b49e58ae771171b14dc04f1cc857d"
+      },
+      "site-packages/Cryptodome/Protocol/_scrypt.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4368,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "5d7eb8ac93a8ebf15704890ff65877105ecb215fa36420f11c0f297e14da3572"
+      },
+      "site-packages/Cryptodome/PublicKey/_curve25519.abi3.so": {
+        "alignment": 16384,
+        "bytes": 19248,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "dcabc9d57204599a489a2218f0baac735bb18339aa6dafa0621edccc9272c988"
+      },
+      "site-packages/Cryptodome/PublicKey/_curve448.abi3.so": {
+        "alignment": 16384,
+        "bytes": 37088,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "b9bb83ec194a7544f926ea3494fcc607ba7f178d93450cfd8ab04ee3ba0a129e"
+      },
+      "site-packages/Cryptodome/PublicKey/_ec_ws.abi3.so": {
+        "alignment": 16384,
+        "bytes": 695048,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "412fbf9b0b6c2bc4ab4e3e42a4a10a0266d2695cbf79d3498b6012d32eb3e27d"
+      },
+      "site-packages/Cryptodome/PublicKey/_ed25519.abi3.so": {
+        "alignment": 16384,
+        "bytes": 26700,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "3bb4eee64d3b562100116e3708fddf3ac1e2d6a384fb40c70a5f379bc0d8ec34"
+      },
+      "site-packages/Cryptodome/PublicKey/_ed448.abi3.so": {
+        "alignment": 16384,
+        "bytes": 38888,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "c84af45b94efd4aeb146acc2ab6f5be8616d5cdda34f756550a93d30063349d8"
+      },
+      "site-packages/Cryptodome/Util/_cpuid_c.abi3.so": {
+        "alignment": 16384,
+        "bytes": 3072,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "56e49ef750810182e20213b6b5d77910ce493c6a1c3a602deea6fa1487f62a71"
+      },
+      "site-packages/Cryptodome/Util/_strxor.abi3.so": {
+        "alignment": 16384,
+        "bytes": 3712,
+        "machine": 3,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "3679c4a3456dc2f815a84a207221876b1ee551b2ca7207d093dfb6bd4296dedc"
+      }
+    },
+    "x86_64": {
+      "lib-dynload/_asyncio.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 65016,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "f7d1257fc3a05bd62b19b6dee9a04af9aeff30905c5da0d263581f0198d98072"
+      },
+      "lib-dynload/_bisect.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 14968,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "b6b00d68aa25931761ca086fb200019fdc64519b1c6ae2ca14b56158ed54f3f4"
+      },
+      "lib-dynload/_blake2.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 37608,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "164351863d57be92c30790bd78763a293bac547afdd05e7177419b46bf1ac5d3"
+      },
+      "lib-dynload/_bz2.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 93896,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "45386681bb1874c81467c32a16485357b79915458f06deb4d8f4baa6cc7feec0"
+      },
+      "lib-dynload/_codecs_cn.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 146776,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "89dac3bc3aa88838ad5dd5118f14dd1f7dd55505355bbda4151a3b0c7128de51"
+      },
+      "lib-dynload/_codecs_hk.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 155288,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "9381494180b1aca10f220750d2cc405a3e050472306071ba580b876cec499592"
+      },
+      "lib-dynload/_codecs_iso2022.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 20560,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "e749f3238b8dfe747951452fdbee6a245141682da65603ce93e665eb16c45e81"
+      },
+      "lib-dynload/_codecs_jp.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 262088,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "782c01939a7073599b8a0ec526d7105f7bfbb7928d360c421ba7fe6032225f1f"
+      },
+      "lib-dynload/_codecs_kr.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 133768,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c3203951d7bddf7223b4ee19284cb1ad574450d05f0984abdb56ca112429b967"
+      },
+      "lib-dynload/_codecs_tw.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 109032,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "870605c86f56de5700d2e6f99b838bcf59c62fceb0e23180d46e197f8935ae9c"
+      },
+      "lib-dynload/_contextvars.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 4968,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "f5fe04f35d48090ec7f2d47fb2dc34377c4469ebea2358a8de884563f54ac687"
+      },
+      "lib-dynload/_csv.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 33672,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c2b2cd7c66fd2d1b5484cef5b1e6bbdbf6619f7c9e1c63527a5d528c3e3e2ef7"
+      },
+      "lib-dynload/_ctypes.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 160496,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "960d262d5383eac9c2824562a083521a8806ca46cff0cd35bd2d46f07e73a40f"
+      },
+      "lib-dynload/_datetime.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 99504,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "a30307f2bb72c1445896e7ff4455a28f06a4443e8910a2f823633712444438ee"
+      },
+      "lib-dynload/_decimal.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 316072,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "8cb80ba3ce6e85c26b6f2702108d0ad48ac861d2b346ee18457af805e64b7f50"
+      },
+      "lib-dynload/_elementtree.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 67960,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "2336164539844e4bd65ff0b284fe0a96238d61bb4958fdb329fb905b3c82e139"
+      },
+      "lib-dynload/_hashlib.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 51480,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libluma_crypto.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c8cffef7ab8911b52c85b3bc0aeb5de6729edb24ecc2877e1a828ae250e7b3de"
+      },
+      "lib-dynload/_heapq.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 17208,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c554e8c9ac66000b1a8d796df233196c4fa6b40903b506937a2d0082929680e1"
+      },
+      "lib-dynload/_json.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 34904,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "d8c60631ef3fe87469fa9a0b7dfb45433b23742475c666bf2b96ef25ed7a8bdc"
+      },
+      "lib-dynload/_lsprof.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 21440,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "7f34d332f89877967707a39d942f82f7a185a81642db0167cb6c153490c2e028"
+      },
+      "lib-dynload/_lzma.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 185120,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "76d2ec474ac4cff927f8b5cd72d32eb8b215f9a008ad1c8d3e6f6ac4b6757b5b"
+      },
+      "lib-dynload/_md5.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 16488,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "099e28e5b5b29c60e383e9cf377dafb88e1d7cbecc523f68b95a60d5f9a464d3"
+      },
+      "lib-dynload/_multibytecodec.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 38008,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "4faf54e7686735dcf1e9b5864b7b9635257c9836d8f44aadc913ebbd559cb19c"
+      },
+      "lib-dynload/_multiprocessing.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 16344,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "bf6734c2a3178188d9c4e7682db3952883b0f7c8cc576a534b0f1f6a2acc2699"
+      },
+      "lib-dynload/_opcode.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 6640,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "9c27fb60835a892fd99ed68c29aeb8e5b0fd5782264d6236d598d5d7d4f2222a"
+      },
+      "lib-dynload/_pickle.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 111984,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "384c54a6a1901592fc4bb398708924c1dc5bf2254a74cda25edb71cd98acf813"
+      },
+      "lib-dynload/_posixsubprocess.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 17704,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "0146e5c6fcd7324cb9576f3db0cd561cbab1862ed704f4a9f9a7e778b603f20e"
+      },
+      "lib-dynload/_queue.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 14640,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "f52a91ca31399f10167a39f6deda159e23402517c2cfd97ffd2c7c927cc3e741"
+      },
+      "lib-dynload/_random.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 13384,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "c2114cc175e4fa7cc4680cb609dd1c578e5d1450f54e113eb7cd8a01ffc8b037"
+      },
+      "lib-dynload/_sha1.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 14808,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "0b2c227da5155d4f3a9c3f5c3b65809ac35c8ead0aec42d3f017136118769854"
+      },
+      "lib-dynload/_sha2.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 55544,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "e326d9cd1aa242227933bd7384d0ae7ef7896e8ec01aaced36f360ce7969aea4"
+      },
+      "lib-dynload/_sha3.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 32104,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "7561c64983163ec767b390c079b8dfd75266da23f0672936934bd35594080b1a"
+      },
+      "lib-dynload/_socket.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 99424,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "778a3b3bec23144316ecc4149dda1c2cbc426d8e0e2c444b25aae09c49023b78"
+      },
+      "lib-dynload/_sqlite3.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 1573784,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "412880a72fa56eeaf3583d54ed92fc5242e175d1db56071730188f7e1be77030"
+      },
+      "lib-dynload/_ssl.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 1215520,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libluma_crypto.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "b6256cd340df0139a6c7daaf450fd4539bd3edee19fa050b764fc79ffc622edd"
+      },
+      "lib-dynload/_statistics.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 6728,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "eed170676bd1296ba607447497ccdb4871201940a9ff85ceb3f80de15bf2b0f6"
+      },
+      "lib-dynload/_struct.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 45368,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "e9a88303e6b84ae51fe40f729a98c9b56c656c267ad20960f219c46fd7f548ce"
+      },
+      "lib-dynload/_xxinterpchannels.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 27608,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "51102448e2194a7f1c62037ea3dd2103df7cc4824a21a520e3aa16393a78497b"
+      },
+      "lib-dynload/_xxsubinterpreters.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 17096,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "88dc7efebb3016015288fc35d095f3563fb3157269cb9b4a047b1d0d912df86b"
+      },
+      "lib-dynload/_zoneinfo.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 31984,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "91d4c31f740cf167894839bf8cccc000a70a4fb19049cb679514ee37165f5e1e"
+      },
+      "lib-dynload/array.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 53896,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "85a69c751cdb4df5776319f4ad7482a98d5bfe26d8374aab879a29437859fc60"
+      },
+      "lib-dynload/audioop.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 38552,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "e00f13238a170011d1c88b4ede5a8a5457908924e40096a2a368eb57f0c71d6b"
+      },
+      "lib-dynload/binascii.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 25152,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0",
+          "libz.so"
+        ],
+        "sha256": "b98719811478812051c4bf22dde881132a4086803b8df259a497e85548292765"
+      },
+      "lib-dynload/cmath.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 33624,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "747e68846eadf0b5d7f1a9668039ee62602ee05c7f49463052fd94acb7e3a088"
+      },
+      "lib-dynload/fcntl.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 15976,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "fc8e86942d6ccfc915e0d06bd7132e188c50cda4889c6434799297bf51897a85"
+      },
+      "lib-dynload/grp.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 11576,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "aa620cd354b1edbbd08e8f4667ab904ddbb89d50e9877e7da4542553ecf042f9"
+      },
+      "lib-dynload/math.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 64064,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "8a3dcab2d10a7463dc0c655174cdc360371736d885ff44fa1e438a277bd923e4"
+      },
+      "lib-dynload/mmap.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 24448,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "102c59f2ec1e11c243f2a648b114d99a8b73af633bde2d9a1e793bd22033871f"
+      },
+      "lib-dynload/ossaudiodev.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 27888,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "60d1aa40b7567bc13440c4a388c97301495c0dfc85110a3e254b52ba07c5b0e1"
+      },
+      "lib-dynload/pyexpat.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 222280,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "b4cf2a891c186fdc26980e750e8bcd89a98d675f565f9f09ac8cd421890848c4"
+      },
+      "lib-dynload/resource.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 12936,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "df8cbabf23466546f4e0d87fb0ab62d7f33a1392a311cbe9e24a775174fa0a82"
+      },
+      "lib-dynload/select.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 28120,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "815ad18c214e7f6acff3cbd8f3abdf2aafc59452c897fcd7b753bddb0c93d058"
+      },
+      "lib-dynload/syslog.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 12344,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "d1b9a301cfccaee15b4036cfe08ea2fc880b6333d7a083f97583ed4bec624360"
+      },
+      "lib-dynload/termios.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 26808,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "cf92b132090ae0d7e4131f52215a5563a5d96a73254f2c896cc7546d5baa0c28"
+      },
+      "lib-dynload/unicodedata.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 1123784,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "dbe8b0ae3523e70c3d0b8832cac3578a1e949fec94c3a87044cece1b876c46a1"
+      },
+      "lib-dynload/xxlimited.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 10272,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "eaff39d4676c2973d73e69bf885891883f2e23d0f3c98d81b46a375f3fc52697"
+      },
+      "lib-dynload/xxlimited_35.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 9504,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "ad41a3d416469b6ffc9042f46d477a514fe9b6b9de65e0e5c9ba7b008764dfd1"
+      },
+      "lib-dynload/zlib.cpython-312.so": {
+        "alignment": 16384,
+        "bytes": 43960,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libpython3.12.so.1.0",
+          "libz.so"
+        ],
+        "sha256": "52990a85b584d7f8655c5faa0a3469fd4b20378de93d645a0152d763c64dd298"
+      },
+      "libluma_crypto.so": {
+        "alignment": 16384,
+        "bytes": 6371952,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "a55eacd448cb239edd96c114fe0c59de28f555abf1bd82d51bdf5450304b8bc7"
+      },
+      "libpython.so": {
+        "alignment": 16384,
+        "bytes": 3928,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so",
+          "libpython3.12.so.1.0"
+        ],
+        "sha256": "e424f027cb187930c3761010a782de004ea13d42c3c16fa014a4d0b8c19d02eb"
+      },
+      "libpython3.12.so.1.0": {
+        "alignment": 16384,
+        "bytes": 6496224,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so"
+        ],
+        "sha256": "c896be22e85e2b18d7dafa21fd6ede2a0aafa8700134583951f5b08870b9cc9a"
+      },
+      "libqjs.so": {
+        "alignment": 16384,
+        "bytes": 953688,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so"
+        ],
+        "sha256": "e83c1455a921aba99d815c3d1ad514691bd76b5fad3d2360bd2c6592d0de12f5"
+      },
+      "site-packages/Cryptodome/Cipher/_ARC4.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5040,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "f2181def72b95e98c5d985ca9a1887af52a32e1db10032e8cae266f6b3e003ce"
+      },
+      "site-packages/Cryptodome/Cipher/_Salsa20.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6000,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "1fbfd801550ac2044f3e2875cbecc3e61aaabbcbe653a6b927c7631118b323b6"
+      },
+      "site-packages/Cryptodome/Cipher/_chacha20.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6312,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "bfd3a1a1679f0ae0904771898c8d3d9d0afccf5a36b68011916f2e978d6bb2d5"
+      },
+      "site-packages/Cryptodome/Cipher/_pkcs1_decode.abi3.so": {
+        "alignment": 16384,
+        "bytes": 9736,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "2b3a6a123600062a7e13ba3a3a48b79e110b78a482ba4f2740e5555324282712"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_aes.abi3.so": {
+        "alignment": 16384,
+        "bytes": 24304,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "9723a66a94cc2e8f6be4c298f8b3fcb5e31b79419c211695040306bca702fc2e"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_aesni.abi3.so": {
+        "alignment": 16384,
+        "bytes": 9680,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "f49fe4e6b663b02c88c4fa159f0e35bf35621fe772c3d275af423d69e643dd4c"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_arc2.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7232,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "c9b97d5ba9a13f2fac93af5ca2ab9f81a3ba2a44fac4736d132237cb5fdad9e0"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_blowfish.abi3.so": {
+        "alignment": 16384,
+        "bytes": 10800,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "927f9b989775a6a2a61318fcd13038f082c4e7afe9c43c6d18e79a89cfa0b385"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_cast.abi3.so": {
+        "alignment": 16384,
+        "bytes": 16056,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "920f3c96b622e9427b58f15309a2bafa076695ba8d13a554c1a32ecb3d8e386b"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_cbc.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5584,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "bc5e22d194973c5220fd1ed9de68fd1c87fcbeb148c37d7aa661429e101e55f5"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_cfb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5944,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "d2ac8bc3e8d5a8bb9af69e9d5b39d511147e8aa2e9a9f14dcfa4a0ed53bff247"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ctr.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7784,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "0c0e566656ae7e82dbd692534e6bb30344197ee0fcff181a1f393204abf83119"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_des.abi3.so": {
+        "alignment": 16384,
+        "bytes": 42664,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "01b3bcec66d910d05b1de33036235e9b69f1191af488f3a1f1726bd198a567f4"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_des3.abi3.so": {
+        "alignment": 16384,
+        "bytes": 42872,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "46b436cead5d2f2294841a325d57aaa657dc05433f15c95fdf851950b9f03c1b"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ecb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4216,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "c1704f04cfd55887c9cf19290d3cf8fe4e842062a433a478a6fe0dd3523c99c5"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_eksblowfish.abi3.so": {
+        "alignment": 16384,
+        "bytes": 12192,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "06491408f19b2092dcbc62638caf9de3f89d78922886283a0f2ec1da916c8dd5"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ocb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 8064,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "f31f8319dbd1277190f35477f45d2d7883014a6688f94c35d11af264174d56a0"
+      },
+      "site-packages/Cryptodome/Cipher/_raw_ofb.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5184,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "5b3a9f50e26606eac9cdf5d95e1dadbde33c4ae717bff93c93fd02603e18a26a"
+      },
+      "site-packages/Cryptodome/Hash/_BLAKE2b.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7328,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "41a4ea360ef91e0e341a1bc2c93f2fc427ff2817f361f920df2bc33c03c601af"
+      },
+      "site-packages/Cryptodome/Hash/_BLAKE2s.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6976,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "3d55ab931445aeb9530c37007a50e1e60138241d20ff1a5721398eddb7d39239"
+      },
+      "site-packages/Cryptodome/Hash/_MD2.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6416,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "c4255b46b0a54a333735d5b5c2ce7f63dfd33e52a2f2f087780d29e03cbb46ec"
+      },
+      "site-packages/Cryptodome/Hash/_MD4.abi3.so": {
+        "alignment": 16384,
+        "bytes": 7000,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "61996c7f4e84973855a0747d2ed8499e1960c3da31fc80aaa31fac5eb8a39849"
+      },
+      "site-packages/Cryptodome/Hash/_MD5.abi3.so": {
+        "alignment": 16384,
+        "bytes": 8496,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "b83a1611d5bb493466625f068baa2cc1a8d66dc7fffa290807909d2e4e4f97bc"
+      },
+      "site-packages/Cryptodome/Hash/_RIPEMD160.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6832,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "19f9fb60c4b41e246ce3dd138afde0e248a96e6286bed769dae95bcd0945f161"
+      },
+      "site-packages/Cryptodome/Hash/_SHA1.abi3.so": {
+        "alignment": 16384,
+        "bytes": 12000,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "fbde11432b169446f496f855c69d6ab986823955f48d66a3e23a2b959f154f2a"
+      },
+      "site-packages/Cryptodome/Hash/_SHA224.abi3.so": {
+        "alignment": 16384,
+        "bytes": 14904,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "1aa76e57592e250ca7b1f2cf61d1ec68085f5802f609f62528a786d33b6e2ff5"
+      },
+      "site-packages/Cryptodome/Hash/_SHA256.abi3.so": {
+        "alignment": 16384,
+        "bytes": 14904,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "7d6d6548a9516baa7ac51a2d381d2c3c0d2aa84df077dc8180effc682c91822e"
+      },
+      "site-packages/Cryptodome/Hash/_SHA384.abi3.so": {
+        "alignment": 16384,
+        "bytes": 17752,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "e1204be60c85ac628106c0625f8f38bbe606e9a1c00826096d4815c96bcbba2f"
+      },
+      "site-packages/Cryptodome/Hash/_SHA512.abi3.so": {
+        "alignment": 16384,
+        "bytes": 17896,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "7d0ac47e5962b712f802b90c29cd40fbbeb061713ac926b798f1c2fdd1cf504b"
+      },
+      "site-packages/Cryptodome/Hash/_ghash_clmul.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5720,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "f74e6d27e4c0ca43c1e141424722508add14f153aaf2b50ef1f31e0ec0016b14"
+      },
+      "site-packages/Cryptodome/Hash/_ghash_portable.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5304,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "babba89efb4d79caecc6c7ae520b4c97cd64a29452cae1c8a44992500bb5394f"
+      },
+      "site-packages/Cryptodome/Hash/_keccak.abi3.so": {
+        "alignment": 16384,
+        "bytes": 8776,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "d5f4a4047353930cfa146da0d625a07031644093615115a162bc7b2dfca835a4"
+      },
+      "site-packages/Cryptodome/Hash/_poly1305.abi3.so": {
+        "alignment": 16384,
+        "bytes": 6576,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "3f9f26ece7927bf6cdbdcfeadee4cc6a41636bab2f3bafb8eceaee91ac8cf941"
+      },
+      "site-packages/Cryptodome/Math/_modexp.abi3.so": {
+        "alignment": 16384,
+        "bytes": 31784,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "3203b5cc68c7913898d0934b4a98fc7e97e6585ebf8afd2d2bdfaeba810011e6"
+      },
+      "site-packages/Cryptodome/Protocol/_scrypt.abi3.so": {
+        "alignment": 16384,
+        "bytes": 5728,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "5db4e22ff789dec7ff63201c00c20a8b1894ca2fb47a6d585fdeacec60a3f256"
+      },
+      "site-packages/Cryptodome/PublicKey/_curve25519.abi3.so": {
+        "alignment": 16384,
+        "bytes": 15408,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "c3681bcece1c262c6340eec8b15cfac762f8f2eb08cce56c79251f84e5d30fb9"
+      },
+      "site-packages/Cryptodome/PublicKey/_curve448.abi3.so": {
+        "alignment": 16384,
+        "bytes": 33408,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "b1649f176b7b68a1b1a385500cfd47b5b4fd44df7833f035c0b390253c24bc70"
+      },
+      "site-packages/Cryptodome/PublicKey/_ec_ws.abi3.so": {
+        "alignment": 16384,
+        "bytes": 693000,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "0e841d511cda9ffee50052f24abdaecbf29deb37ccfaf8679a8751a513876fd3"
+      },
+      "site-packages/Cryptodome/PublicKey/_ed25519.abi3.so": {
+        "alignment": 16384,
+        "bytes": 22088,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "bd2053ff9271b61b21629c75e778e400a29537f496a06edc1db03c6c6a3a37f2"
+      },
+      "site-packages/Cryptodome/PublicKey/_ed448.abi3.so": {
+        "alignment": 16384,
+        "bytes": 35360,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "e792984326c6939f8770db84d46592ad093aaaf5a61e73e22294e9a1b84d5412"
+      },
+      "site-packages/Cryptodome/Util/_cpuid_c.abi3.so": {
+        "alignment": 16384,
+        "bytes": 3992,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "def39c0bcd64e154c7eac9f692314d03cabd17b1ba3519ba01b3f24d8968596f"
+      },
+      "site-packages/Cryptodome/Util/_strxor.abi3.so": {
+        "alignment": 16384,
+        "bytes": 4696,
+        "machine": 62,
+        "needed": [
+          "libc.so",
+          "libdl.so"
+        ],
+        "sha256": "c360c59d7962b35e2e96ffeb87fb16354839bc5bcfd2d9fa330a083ee28860e1"
+      }
+    }
+  },
+  "identical_builds": 2
+}
