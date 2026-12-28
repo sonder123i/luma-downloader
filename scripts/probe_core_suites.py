@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -176,7 +177,28 @@ cwd = os.getcwd()
 if not sys.path or os.path.abspath(sys.path[0] or os.curdir) != cwd:
     sys.path.insert(0, cwd)
 
-result = unittest.TestResult()
+class ProbeResult(unittest.TestResult):
+    def _location(self, err):
+        # Report only project code locations, never exception messages or locals.
+        tb = err[2]
+        frames = []
+        while tb:
+            path = os.path.abspath(tb.tb_frame.f_code.co_filename)
+            if path.startswith(cwd + os.sep) and path[len(cwd)+1:].split(os.sep)[0] in ("tests", "link_downloader"):
+                frames.append(os.path.basename(path) + ":" + str(tb.tb_lineno))
+            tb = tb.tb_next
+        if frames:
+            print("@@PROBE_LOCATION@@" + err[0].__name__ + " " + " ".join(frames[-5:]))
+
+    def addError(self, test, err):
+        self._location(err)
+        super().addError(test, err)
+
+    def addFailure(self, test, err):
+        self._location(err)
+        super().addFailure(test, err)
+
+result = ProbeResult()
 try:
     suite = unittest.defaultTestLoader.loadTestsFromName(sys.argv[1])
     suite.run(result)
@@ -449,6 +471,12 @@ def run_one_module(
             int(completed.returncode),
             stdout_text=completed.stdout or "",
         )
+        if status == "FAIL" and os.environ.get("GITHUB_ACTIONS") == "true":
+            for trace in re.findall(
+                r"^@@PROBE_LOCATION@@([A-Za-z]{1,48}(?: [\w-]{1,80}\.py:\d{1,6}){1,5})$",
+                completed.stdout or "", re.MULTILINE | re.ASCII,
+            )[:5]:
+                print("Test location:", trace)
         return _result_record(
             spec,
             status=status,
