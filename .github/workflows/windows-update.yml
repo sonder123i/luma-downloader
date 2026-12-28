@@ -4,9 +4,9 @@ on:
     inputs:
       phase:
         type: choice
-        options: [verify, mirror]
+        options: [verify, restore]
         required: true
-        description: Verify live 0.1.0 upgrade or publish the signed 0.2.0 mirror
+        description: Check upgrade or restore the previous signed Windows channel
 permissions:
   contents: read
 concurrency:
@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   mirror:
-    if: github.ref == 'refs/heads/main' && inputs.phase == 'mirror'
+    if: github.ref == 'refs/heads/main' && inputs.phase == 'restore'
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -32,13 +32,14 @@ jobs:
           if ($LASTEXITCODE) { throw 'Dependency installation failed' }
           $latest = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
           if ($latest -ne 'v0.1.0') { throw 'Latest changed' }
-          gh release download v0.2.0 --pattern Luma-Setup.exe --dir build
+          gh release download v0.1.0 --pattern Luma-Setup.exe --pattern stable.json --dir build
           if ($LASTEXITCODE) { throw 'Missing existing release installer' }
-          $manifest = Get-Content docs/update/windows/v0.2.0.json -Raw | ConvertFrom-Json
+          if ((Get-FileHash build/stable.json).Hash -ne '98cb662c21092466d13f7d2cfad99fc71a022eedc23de6de7fca31f9f7f01f12') { throw 'Unexpected rollback manifest' }
+          $manifest = Get-Content build/stable.json -Raw | ConvertFrom-Json
           if ($manifest.sha256 -ne (Get-FileHash build/Luma-Setup.exe).Hash) { throw 'Installer digest mismatch' }
-          $base = $manifest.mirrors[0].url -replace '/v0.2.0/Luma-Setup.exe$', ''
+          $base = $manifest.mirrors[1].url -replace '/v0.1.0/Luma-Setup.exe$', ''
           $live = Invoke-RestMethod "$base/stable.json" -TimeoutSec 30
-          if ($live.versionCode -notin 100,200 -or ($live.versionCode -eq 200 -and $live.signature -ne $manifest.signature)) { throw 'R2 channel changed' }
+          if ($live.versionCode -notin 100,200 -or ($live.versionCode -eq 200 -and $live.sha256 -ne '04adc3bf403a3fc70f1b8c7695033064085fd883b3ef5d3206991bdb54619346')) { throw 'R2 channel changed' }
       - name: Verify signature and publish Windows mirror only
         id: upload
         env:
@@ -49,7 +50,7 @@ jobs:
           LUMA_R2_ACCESS_KEY_ID: ${{ secrets.LUMA_R2_ACCESS_KEY_ID }}
           LUMA_R2_SECRET_ACCESS_KEY: ${{ secrets.LUMA_R2_SECRET_ACCESS_KEY }}
         run: |
-          python scripts/publish_r2_mirror.py --artifact build/Luma-Setup.exe --manifest docs/update/windows/v0.2.0.json --tag v0.2.0 --channel stable --base-url "$env:LUMA_MIRROR_BASE_URL" --github-output "$env:GITHUB_OUTPUT"
+          python scripts/publish_r2_mirror.py --artifact build/Luma-Setup.exe --manifest build/stable.json --tag v0.1.0 --channel stable --base-url "$env:LUMA_MIRROR_BASE_URL" --github-output "$env:GITHUB_OUTPUT"
       - if: steps.upload.outputs.published != 'true'
         run: throw 'Mirror publication not confirmed'
   verify:
