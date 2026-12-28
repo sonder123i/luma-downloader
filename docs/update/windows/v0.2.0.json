@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 2,
+  "channel": "stable",
+  "keyId": "luma-update-2026-12",
+  "version": "0.2.0",
+  "versionCode": 200,
+  "size": 139007488,
+  "sha256": "04adc3bf403a3fc70f1b8c7695033064085fd883b3ef5d3206991bdb54619346",
+  "sourceSha": "4433fe946c3249d258d1a05cf212c8d0dac091ca",
+  "publishedAt": "2026-12-28T17:21:09Z",
+  "releaseNotes": "Windows v0.2.0 公开测试版，可选择是否升级。优化工作台、下载队列和资源库，改进失败重试与断点恢复。升级前请等待下载结束并备份重要数据。安装包未做 Authenticode 签名，Windows 可能提示未知发布者。",
+  "forceUpdate": false,
+  "mirrors": [
+    {
+      "id": "r2",
+      "name": "Cloudflare R2 镜像",
+      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/releases/v0.2.0/Luma-Setup.exe"
+    },
+    {
+      "id": "github",
+      "name": "GitHub Release",
+      "url": "https://github.com/sonder123i/luma-downloader/releases/download/v0.2.0/Luma-Setup.exe"
+    }
+  ],
+  "signature": "MEUCIFaVcT+Efz3uzv6RqsKsSofXEqoxSIAh/gACkEWMq2e3AiEAo4pOswLmM0YYfY0Ycgvs0quaw+EHpQLJy5tTHwO/6dk="
+}

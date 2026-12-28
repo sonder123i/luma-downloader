@@ -1,0 +1,93 @@
+name: Windows signed update (existing installers only)
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        type: choice
+        options: [verify, mirror]
+        required: true
+        description: Verify live 0.1.0 upgrade or publish the signed 0.2.0 mirror
+permissions:
+  contents: read
+concurrency:
+  group: windows-signed-update
+  cancel-in-progress: false
+jobs:
+  mirror:
+    if: github.ref == 'refs/heads/main' && inputs.phase == 'mirror'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch the existing installer and check the current release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install pycryptodomex==3.24.2
+          if ($LASTEXITCODE) { throw 'Dependency installation failed' }
+          $latest = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+          if ($latest -ne 'v0.1.0') { throw 'Latest changed' }
+          gh release download v0.2.0 --pattern Luma-Setup.exe --dir build
+          if ($LASTEXITCODE) { throw 'Missing existing release installer' }
+          $manifest = Get-Content docs/update/windows/v0.2.0.json -Raw | ConvertFrom-Json
+          if ($manifest.sha256 -ne (Get-FileHash build/Luma-Setup.exe).Hash) { throw 'Installer digest mismatch' }
+          $base = $manifest.mirrors[0].url -replace '/v0.2.0/Luma-Setup.exe$', ''
+          $live = Invoke-RestMethod "$base/stable.json" -TimeoutSec 30
+          if ($live.versionCode -notin 100,200 -or ($live.versionCode -eq 200 -and $live.signature -ne $manifest.signature)) { throw 'R2 channel changed' }
+      - name: Verify signature and publish Windows mirror only
+        id: upload
+        env:
+          LUMA_MIRROR_BASE_URL: ${{ vars.LUMA_MIRROR_BASE_URL }}
+          LUMA_R2_ENDPOINT: ${{ vars.LUMA_R2_ENDPOINT }}
+          LUMA_R2_BUCKET: ${{ vars.LUMA_R2_BUCKET }}
+          LUMA_R2_PREFIX: ${{ vars.LUMA_R2_PREFIX }}
+          LUMA_R2_ACCESS_KEY_ID: ${{ secrets.LUMA_R2_ACCESS_KEY_ID }}
+          LUMA_R2_SECRET_ACCESS_KEY: ${{ secrets.LUMA_R2_SECRET_ACCESS_KEY }}
+        run: |
+          python scripts/publish_r2_mirror.py --artifact build/Luma-Setup.exe --manifest docs/update/windows/v0.2.0.json --tag v0.2.0 --channel stable --base-url "$env:LUMA_MIRROR_BASE_URL" --github-output "$env:GITHUB_OUTPUT"
+      - if: steps.upload.outputs.published != 'true'
+        run: throw 'Mirror publication not confirmed'
+  verify:
+    if: github.ref == 'refs/heads/main' && inputs.phase == 'verify'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Retrieve the original installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.1.0 --pattern Luma-Setup.exe --dir build
+          if ($LASTEXITCODE -or (Get-FileHash build/Luma-Setup.exe).Hash -ne '7b839c62597bae58c7e9763981cd5fa72a98a7484b96488d2af0f50cd3b95c95') { throw 'Old installer mismatch' }
+      - name: Install, update via the installed bridge and verify automatic relaunch
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP LumaUpgrade
+          $setup = Start-Process build/Luma-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$root`"" -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { throw 'Old installation failed' }
+          $py = "$root\runtime\python\python.exe"
+          $data = Join-Path $env:LOCALAPPDATA LinkDownloadDesktop
+          New-Item -ItemType Directory -Force $data | Out-Null
+          $marker = Join-Path $data upgrade-check.txt
+          Set-Content $marker 'preserve'
+          & $py -E -s -B scripts/check_installed_update.py $root before
+          if ($LASTEXITCODE) { throw 'Updater failed' }
+          $deadline = (Get-Date).AddMinutes(5)
+          do {
+            Start-Sleep 3
+            $app = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object Path -eq "$root\runtime\python\pythonw.exe"
+          } until ($app -or (Get-Date) -gt $deadline)
+          if (!$app) { throw 'No auto-relaunch' }
+          Start-Sleep 8
+          if (!(Get-Process -Id $app.Id -ErrorAction SilentlyContinue)) { throw 'App exited after restart' }
+          if ((Get-Content $marker) -ne 'preserve') { throw 'Lost user data sentinel' }
+          if (!(Select-String -Path "$root\luma-install.ini" -Pattern 'version=0\.2\.0$' -Quiet)) { throw 'Unexpected install marker' }
+          & $py -E -s -B scripts/check_installed_update.py $root after
+          if ($LASTEXITCODE) { throw 'Post-update check failed' }
+          Write-Output 'PASS in-place 0.1.0 to 0.2.0, restart and data sentinel'
