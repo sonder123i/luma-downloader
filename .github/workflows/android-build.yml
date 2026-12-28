@@ -54,3 +54,12 @@ jobs:
         run: python -B android/tests/test_build_policy.py
       - name: Build debug and enforce lint baseline
         run: .\android\gradlew.bat -p android --no-daemon lintDebug assembleDebug runtimeInventory
+      - name: Identify lint failures without dumping source
+        if: failure() && hashFiles('android/build/reports/lint-results-debug.xml') != ''
+        shell: pwsh
+        run: |
+          $report = [xml](Get-Content -Raw android/build/reports/lint-results-debug.xml)
+          foreach ($issue in $report.issues.issue) {
+            $where = @($issue.location)[0]
+            Write-Host ("Lint issue {0} {1}:{2}" -f $issue.id, (Split-Path $where.file -Leaf), $where.line)
+          }
