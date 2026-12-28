@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <lint>
+    <!-- AGP is pinned in the catalog. Check newer versions during dependency review,
+         independently of whether this build can reach Google's Maven metadata. -->
+    <issue id="AndroidGradlePluginVersion">
+        <ignore path="gradle/libs.versions.toml" />
+    </issue>
     <!-- Adaptive icon XML belongs in mipmap-anydpi-v26 next to legacy PNGs; path-scoped minSdk nag only here. -->
     <issue id="ObsoleteSdkInt">
         <ignore path="res/mipmap-anydpi-v26" />

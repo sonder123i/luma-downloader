@@ -33,4 +33,30 @@
             column="17"/>
     </issue>
 
+    <!-- Frozen beta.3 updater only. Preserve synchronous checkpoints before service/settings handoff.
+         Review main-thread I/O and KTX migrations together after the freeze. -->
+    <issue id="ApplySharedPref" message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background" errorLine1="        prefs(app).edit().putString(KEY_MANIFEST, manifest.rawJson).commit()" errorLine2="                                                                    ~~~~~~~~">
+        <location file="compose/app/link/mobile/AndroidUpdateManager.kt" line="149" column="69" />
+    </issue>
+    <issue id="ApplySharedPref" message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background" errorLine1="                            .commit()" errorLine2="                             ~~~~~~~~">
+        <location file="compose/app/link/mobile/AndroidUpdateManager.kt" line="368" column="30" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="        prefs(app).edit().putString(KEY_MANIFEST, manifest.rawJson).commit()" errorLine2="        ~~~~~~~~~~~~~~~~~">
+        <location file="compose/app/link/mobile/AndroidUpdateManager.kt" line="149" column="9" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `String.toUri` instead?" errorLine1="                            Uri.parse(&quot;package:${app.packageName}&quot;)," errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location file="compose/app/link/mobile/AndroidUpdateManager.kt" line="371" column="29" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="                            prefs(app).edit().remove(KEY_INSTALL_ASKED_AT).apply()" errorLine2="                            ~~~~~~~~~~~~~~~~~">
+        <location file="compose/app/link/mobile/AndroidUpdateManager.kt" line="374" column="29" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `SharedPreferences.edit` instead?" errorLine1="        prefs(app).edit().remove(KEY_INSTALL_ASKED_AT).apply()" errorLine2="        ~~~~~~~~~~~~~~~~~">
+        <location file="compose/app/link/mobile/AndroidUpdateManager.kt" line="392" column="9" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `String.toUri` instead?" errorLine1="        val uri = Uri.parse(url)" errorLine2="                  ~~~~~~~~~~~~~~">
+        <location file="compose/app/link/mobile/AndroidUpdater.kt" line="107" column="19" />
+    </issue>
+    <issue id="UseKtx" message="Use the KTX extension function `String.toUri` instead?" errorLine1="        val uri = Uri.parse(url)" errorLine2="                  ~~~~~~~~~~~~~~">
+        <location file="compose/app/link/mobile/AndroidUpdater.kt" line="125" column="19" />
+    </issue>
 </issues>
