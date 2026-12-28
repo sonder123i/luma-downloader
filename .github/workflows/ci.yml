@@ -31,11 +31,11 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check --no-cache-dir "uv==0.13.13"
-          uv sync --locked --python (Get-Command python).Source
+          uv sync --locked --managed-python
           if ($LASTEXITCODE -ne 0) { throw "uv sync --locked failed" }
           $venvBin = Join-Path (Get-Location) '.venv\Scripts'
           $venvBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          & "$venvBin\python.exe" -c "import PySide6, yt_dlp; print('locked env ready')"
+          & "$venvBin\python.exe" -c "import PySide6, yt_dlp, sqlite3, sys; sqlite3.connect(':memory:').execute('CREATE VIRTUAL TABLE probe USING fts5(title, tokenize=trigram)'); print('locked env ready', sys.version, sqlite3.sqlite_version)"
 
       - name: Check Windows test inventory
         run: python -B scripts/windows_test_inventory.py --check
