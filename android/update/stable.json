@@ -2,25 +2,25 @@
   "schemaVersion": 2,
   "channel": "stable",
   "keyId": "luma-update-2026-12",
-  "version": "0.1.0-beta.2",
-  "versionCode": 13,
-  "size": 58556511,
-  "sha256": "48e739fbfcb41f2d17a001d2a959829fc38a643b8b53603bd2490e15d376e6da",
-  "sourceSha": "",
-  "publishedAt": "2026-12-27T17:09:16Z",
-  "releaseNotes": "应用内更新、R2 与 GitHub 线路切换、后台断点续传、安装包签名校验。",
+  "version": "0.1.0-beta.3",
+  "versionCode": 14,
+  "size": 58619231,
+  "sha256": "b4706f2fb2b65d781d4d66b005312365dd1f765e3ceeaba630a06db9eaafe961",
+  "sourceSha": "52542f7840ad779211cd85b7e4ce9047a3d382f5",
+  "publishedAt": "2026-12-28T17:10:08Z",
+  "releaseNotes": "优化首页、下载队列、资源库和小屏布局，修复普通文件断点恢复、任务清理及重复收录问题。建议等待当前下载完成后再安装。",
   "forceUpdate": false,
   "mirrors": [
     {
       "id": "r2",
       "name": "Cloudflare R2",
-      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.2/Luma-0.1.0-beta.2.apk"
+      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.3/Luma-0.1.0-beta.3.apk"
     },
     {
       "id": "github",
       "name": "GitHub Release",
-      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.2/Luma-0.1.0-beta.2.apk"
+      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.3/Luma-0.1.0-beta.3.apk"
     }
   ],
-  "signature": "MEQCIHBSWdkcBjpdSCCpby4Ks5XIstZ80a/ZW658xQoAxfD5AiArw41oEwVIyqIjCHdkqYGLaMoNXmdvgW2AQiwFAtwW4A=="
+  "signature": "MEYCIQDtJTNCy8lU5SB0Ds4xBTETbnsxnPtw4tLJZNS3CXgEZAIhAO/3Bxr+hzdczr9FAEM5YAOPxZNj829vDuGqQCm1NNBj"
 }
