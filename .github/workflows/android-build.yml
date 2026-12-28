@@ -52,8 +52,8 @@ jobs:
           "LUMA_PYTHON=$((Resolve-Path '.venv\Scripts\python.exe').Path)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Verify signing policy without signing credentials
         run: python -B android/tests/test_build_policy.py
-      - name: Build debug and enforce lint baseline
-        run: .\android\gradlew.bat -p android --no-daemon lintDebug assembleDebug runtimeInventory
+      - name: Enforce debug lint baseline
+        run: .\android\gradlew.bat -p android --no-daemon --max-workers=1 lintDebug
       - name: Identify lint failures without dumping source
         if: failure() && hashFiles('android/build/reports/lint-results-debug.xml') != ''
         shell: pwsh
@@ -63,3 +63,12 @@ jobs:
             $where = @($issue.location)[0]
             Write-Host ("Lint issue {0} {1}:{2}" -f $issue.id, (Split-Path $where.file -Leaf), $where.line)
           }
+      - name: Assemble debug and check runtime inventory in a fresh JVM
+        shell: pwsh
+        run: |
+          $memory = Get-CimInstance Win32_OperatingSystem
+          if ($memory.FreeVirtualMemory -lt 6MB) { throw 'Insufficient commit headroom for D8' }
+          # CIM reports KiB. Only raise the D8 heap with 4 GiB physical and 8 GiB virtual free.
+          $heap = if ($memory.FreePhysicalMemory -ge 4MB -and $memory.FreeVirtualMemory -ge 8MB) { 1536 } else { 1024 }
+          Write-Host "Debug assembly heap limit: $heap MiB"
+          .\android\gradlew.bat -p android --no-daemon --max-workers=1 "-Dorg.gradle.jvmargs=-Xmx${heap}m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8" "-Pkotlin.compiler.execution.strategy=in-process" assembleDebug runtimeInventory
