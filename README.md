@@ -10,7 +10,9 @@
 | --- | --- | --- |
 | Android 12 及以上 | `Luma-0.1.0-beta.2.apk` | 完整功能，约 55.84 MiB。无需判断处理器型号 |
 | Windows x64 | `Luma-Setup.exe` | 按用户安装，保留原安装目录升级 |
-| Windows x64 便携版 | `LumaDownloader-0.2.0-win64-portable.zip` | 解压到新目录，运行 `Luma.cmd` |
+| Windows x64 便携版 | `LumaDownloader-0.2.1-win64-portable.zip` | 解压到新目录，运行 `Luma.cmd` |
+
+Windows 安装版由 [build_inno_setup.py](scripts/build_inno_setup.py) 从便携版封装。卸载时请使用系统的「已安装的应用」或安装目录中的 `Luma-Uninstall.exe`。
 
 表中版本对应此源码快照。实际可下载版本以发布页为准。请下载附件中的应用文件，GitHub 自动生成的源码压缩包不能直接安装。
 

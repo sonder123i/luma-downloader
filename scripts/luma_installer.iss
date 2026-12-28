@@ -12,7 +12,7 @@
   #error "SourceDir must be defined (extracted portable bundle directory)."
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.2.1"
 #endif
 #ifndef CompressionMode
   #define CompressionMode "lzma2/max"

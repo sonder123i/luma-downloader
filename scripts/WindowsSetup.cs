@@ -35,7 +35,7 @@ class WindowsSetup {
     const string UpdateErrorLog = "update-error.txt";
     const string DesktopLinkName = Name + ".lnk";
     const string UninstallRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LumaDownloader";
-    const string AppVersion = "0.2.0";
+    const string AppVersion = "0.2.1";
     static readonly string[] ManagedLinks = new string[] {
         Name + ".lnk", ClassicName + ".lnk", OldWorkbenchName + ".lnk",
         LegacyName + ".lnk", LegacyWorkbench + ".lnk"

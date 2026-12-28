@@ -792,6 +792,19 @@ def check_workbench(root, work):
         return
     python = root / "runtime" / "python" / "python.exe"
     data = work / "workbench-data"
+    # Exercise the real Windows style selection. Offscreen + forced Basic can
+    # mask a missing QML module and let a broken shortcut pass verification.
+    native = run(
+        python_utf8(python, "-m", "link_downloader", "--next-ui", "--no-engine",
+                    "--data-dir", work / "workbench-native", "--quit-after-ms", "1500"),
+        cwd=root, env=clean_env(QT_QPA_PLATFORM="windows", QML_DISABLE_DISK_CACHE="1",
+                                QSG_RHI_DISABLE_DISK_CACHE="1", QT_DISABLE_SHADER_DISK_CACHE="1"),
+        timeout=60,
+    )
+    if native.returncode:
+        emit("FAIL", "workbench startup (native Windows)", (native.stderr or native.stdout or "")[-400:])
+    else:
+        emit("PASS", "workbench startup (native Windows)", "default controls style")
     shot = work / "workbench-grab.png"
     shot.unlink(missing_ok=True)
     environment = clean_env(

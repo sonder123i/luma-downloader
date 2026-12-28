@@ -1,6 +1,6 @@
 [project]
 name = "link-download-desktop"
-version = "0.2.0"
+version = "0.2.1"
 description = "Independent Windows download client"
 license = { text = "GPL-3.0-or-later" }
 requires-python = ">=3.12,<3.13"

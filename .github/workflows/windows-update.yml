@@ -4,9 +4,9 @@ on:
     inputs:
       phase:
         type: choice
-        options: [verify, restore]
+        options: [verify, promote]
         required: true
-        description: Check upgrade or restore the previous signed Windows channel
+        description: Verify staged Windows 0.2.1 upgrade or also mirror after success
 permissions:
   contents: read
 concurrency:
@@ -14,7 +14,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   mirror:
-    if: github.ref == 'refs/heads/main' && inputs.phase == 'restore'
+    needs: verify
+    if: github.ref == 'refs/heads/main' && inputs.phase == 'promote'
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -32,14 +33,14 @@ jobs:
           if ($LASTEXITCODE) { throw 'Dependency installation failed' }
           $latest = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
           if ($latest -ne 'v0.1.0') { throw 'Latest changed' }
-          gh release download v0.1.0 --pattern Luma-Setup.exe --pattern stable.json --dir build
+          gh release download v0.2.1 --pattern Luma-Setup.exe --pattern stable.json --dir build
           if ($LASTEXITCODE) { throw 'Missing existing release installer' }
-          if ((Get-FileHash build/stable.json).Hash -ne '98cb662c21092466d13f7d2cfad99fc71a022eedc23de6de7fca31f9f7f01f12') { throw 'Unexpected rollback manifest' }
+          if ((Get-FileHash build/Luma-Setup.exe).Hash -ne "${{ needs.verify.outputs.digest }}") { throw 'Installer changed after verification' }
           $manifest = Get-Content build/stable.json -Raw | ConvertFrom-Json
           if ($manifest.sha256 -ne (Get-FileHash build/Luma-Setup.exe).Hash) { throw 'Installer digest mismatch' }
-          $base = $manifest.mirrors[1].url -replace '/v0.1.0/Luma-Setup.exe$', ''
+          $base = $manifest.mirrors[1].url -replace '/v0.2.1/Luma-Setup.exe$', ''
           $live = Invoke-RestMethod "$base/stable.json" -TimeoutSec 30
-          if ($live.versionCode -notin 100,200 -or ($live.versionCode -eq 200 -and $live.sha256 -ne '04adc3bf403a3fc70f1b8c7695033064085fd883b3ef5d3206991bdb54619346')) { throw 'R2 channel changed' }
+          if ($live.versionCode -ne 100 -or $live.sha256 -ne '7b839c62597bae58c7e9763981cd5fa72a98a7484b96488d2af0f50cd3b95c95') { throw 'Channel changed' }
       - name: Verify signature and publish Windows mirror only
         id: upload
         env:
@@ -50,11 +51,13 @@ jobs:
           LUMA_R2_ACCESS_KEY_ID: ${{ secrets.LUMA_R2_ACCESS_KEY_ID }}
           LUMA_R2_SECRET_ACCESS_KEY: ${{ secrets.LUMA_R2_SECRET_ACCESS_KEY }}
         run: |
-          python scripts/publish_r2_mirror.py --artifact build/Luma-Setup.exe --manifest build/stable.json --tag v0.1.0 --channel stable --base-url "$env:LUMA_MIRROR_BASE_URL" --github-output "$env:GITHUB_OUTPUT"
+          python scripts/publish_r2_mirror.py --artifact build/Luma-Setup.exe --manifest build/stable.json --tag v0.2.1 --channel stable --base-url "$env:LUMA_MIRROR_BASE_URL" --github-output "$env:GITHUB_OUTPUT"
       - if: steps.upload.outputs.published != 'true'
         run: throw 'Mirror publication not confirmed'
   verify:
-    if: github.ref == 'refs/heads/main' && inputs.phase == 'verify'
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      digest: ${{ steps.upgrade.outputs.digest }}
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
@@ -68,6 +71,9 @@ jobs:
           gh release download v0.1.0 --pattern Luma-Setup.exe --dir build
           if ($LASTEXITCODE -or (Get-FileHash build/Luma-Setup.exe).Hash -ne '7b839c62597bae58c7e9763981cd5fa72a98a7484b96488d2af0f50cd3b95c95') { throw 'Old installer mismatch' }
       - name: Install, update via the installed bridge and verify automatic relaunch
+        id: upgrade
+        env:
+          LUMA_UPDATE_MANIFEST_URL: https://github.com/sonder123i/luma-downloader/releases/download/v0.2.1/stable.json
         run: |
           $root = Join-Path $env:RUNNER_TEMP LumaUpgrade
           $setup = Start-Process build/Luma-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$root`"" -PassThru -Wait
@@ -88,10 +94,10 @@ jobs:
           Start-Sleep 8
           $running = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object Path -eq "$root\runtime\python\pythonw.exe"
           if ((Get-Content $marker) -ne 'preserve') { throw 'Lost user data sentinel' }
-          if (!(Select-String -Path "$root\luma-install.ini" -Pattern 'version=0\.2\.0$' -Quiet)) { throw 'Unexpected install marker' }
+          if (!(Select-String -Path "$root\luma-install.ini" -Pattern 'version=0\.2\.1$' -Quiet)) { throw 'Unexpected install marker' }
           & $py -E -s -B scripts/check_installed_update.py $root after
           if ($LASTEXITCODE) { throw 'Post-update check failed' }
-          if (!$running) {
+          if (!$running -or !(Get-Process -Id $running.Id -ErrorAction SilentlyContinue)) {
             Write-Output "Relaunch exited with $($app.ExitCode). Running bounded startup diagnostics."
             Push-Location $root
             try {
@@ -103,4 +109,4 @@ jobs:
             } finally { Pop-Location }
             throw 'App exited after restart'
           }
-          Write-Output 'PASS in-place 0.1.0 to 0.2.0, restart and data sentinel'
+          Write-Output 'PASS in-place 0.1.0 to 0.2.1, restart and data sentinel'

@@ -205,7 +205,9 @@ def run_next_ui(argv: list[str] | None = None) -> int:
     parser.add_argument("--quit-after-ms", type=int, default=0)
     args = parser.parse_args(argv)
 
-    if os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen" and not os.environ.get("QT_QUICK_CONTROLS_STYLE"):
+    # The Windows bundle ships Controls.Basic, not Qt's native Windows style.
+    # Select it before QApplication and QML imports, including shortcut launches.
+    if (sys.platform == "win32" or os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen") and not os.environ.get("QT_QUICK_CONTROLS_STYLE"):
         os.environ["QT_QUICK_CONTROLS_STYLE"] = "Basic"
 
     app = QApplication.instance() or QApplication(sys.argv[:1])

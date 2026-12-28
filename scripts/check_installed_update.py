@@ -22,16 +22,18 @@ def main():
     offered = bridge.check_now_sync()
     print("Channel check", bridge.status, bridge.version, flush=True)
     if sys.argv[2] == "after":
-        assert bridge.currentVersion == "0.2.0" and not offered and bridge.status == "up_to_date"
+        assert bridge.currentVersion == "0.2.1" and not offered and bridge.status == "up_to_date"
         return
     assert sys.argv[2] == "before" and bridge.currentVersion == "0.1.0"
-    assert offered and bridge.version == "0.2.0"
+    assert offered and bridge.version == "0.2.1"
     if not bridge.download_now_sync() or not bridge.canInstall:
         raise RuntimeError(bridge.message)
     with bridge._downloaded_path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    if digest != "04adc3bf403a3fc70f1b8c7695033064085fd883b3ef5d3206991bdb54619346":
+    if digest != bridge._info.sha256:
         raise RuntimeError("Unexpected installer")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf8") as output:
+        print(f"digest={digest}", file=output)
     print("Verified downloaded installer", digest, flush=True)
     if not bridge.installUpdate():
         raise RuntimeError(bridge.message)
