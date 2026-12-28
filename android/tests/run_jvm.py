@@ -39,26 +39,26 @@ SUITE_CONFIG = {
     "a09": {
         "script": "android/tests/check_a09.py",
         "timeout": 180.0,
-        "description": "A08/A09 六组纯 Java 套件（参考 257 项断言）",
+        "description": "A08/A09 六组纯 Java 套件（参考 269 项断言）",
     },
     "range": {
         "script": "android/tests/check_range.py",
         "timeout": 180.0,
-        "description": "续传/拒绝拼接 14 个场景（JVM + 127.0.0.1 回环，固定最后运行）",
+        "description": "续传/拒绝拼接 19 个场景（JVM + 127.0.0.1 回环，固定最后运行）",
     },
 }
 
 PARSER_REFERENCE = (10, 6)
-RANGE_REFERENCE = 14
+RANGE_REFERENCE = 19
 A09_SUITE_REFERENCE = (
     ("core", 51),
     ("batch", 33),
-    ("queue", 113),
-    ("index", 14),
+    ("queue", 123),
+    ("index", 16),
     ("exit", 27),
     ("document", 19),
 )
-A09_TOTAL_REFERENCE = 257
+A09_TOTAL_REFERENCE = 269
 A09_OUTPUT_LABELS = {
     "core": "A09 core checks",
     "batch": "batch selection checks",
@@ -74,6 +74,10 @@ A09_EXPECTED_LINES = {
 
 RANGE_MODE_PATTERN = re.compile(r"^PASS mode ([0-7]) \[.*\]$")
 RANGE_SCENARIO_PATTERNS = (
+    ("retry after", re.compile(r"^PASS Retry-After integer/HTTP-date/invalid parsing$")),
+    ("429 fallback", re.compile(r"^PASS 429 HTTP-date and invalid Retry-After parsing/fallback$")),
+    ("416 recovery", re.compile(
+        r"^PASS 416 complete verification, oversize stale reset and ETag-change redownload$")),
     ("crash snapshot", re.compile(
         r"^PASS crash snapshot, cancel verification and reuse \[.*\]$")),
     ("65 MiB checkpoint spacing", re.compile(
@@ -83,12 +87,16 @@ RANGE_SCENARIO_PATTERNS = (
         r"^PASS redirect keeps Range and checkpointProgress \[.*\]$")),
     ("dangerous redirect rejected", re.compile(
         r"^PASS redirect downgrade and userinfo rejected$")),
+    ("signed URL change", re.compile(
+        r"^PASS stable representation identity resumes across signed URL change \[.*\]$")),
+    ("socket timeout", re.compile(
+        r"^PASS SocketTimeout retries and probe timeout single-stream fallback$")),
     ("transient vs non-retry", re.compile(
         r"^PASS transient 503 retry vs non-retry 403/404/LowSpace$")),
 )
 RANGE_EXPECTED_ORDER = (
-    tuple(f"mode {index}" for index in range(8))
-    + tuple(label for label, _pattern in RANGE_SCENARIO_PATTERNS)
+    ("retry after",) + tuple(f"mode {index}" for index in range(8))
+    + tuple(label for label, _pattern in RANGE_SCENARIO_PATTERNS[1:])
 )
 
 WRAPPER_FILES = (
@@ -694,7 +702,7 @@ def analyze_range_output(returncode: int, stdout: str, stderr: str,
     actual = [_range_scenario_id(line) for line in lines]
     if any(item is None for item in actual):
         return "FAIL", (
-            "异常：存在未识别的场景输出行（参考为 8 个模式与 6 项固定场景）"
+            "异常：存在未识别的场景输出行（参考为 8 个模式与 11 项固定场景）"
         ), ""
     if len(lines) != RANGE_REFERENCE:
         return "FAIL", (
@@ -703,8 +711,8 @@ def analyze_range_output(returncode: int, stdout: str, stderr: str,
     if tuple(actual) != RANGE_EXPECTED_ORDER:
         return "FAIL", (
             "异常：场景标识或顺序不符（每项应恰好出现一次，"
-            "按 mode 0..7、崩溃快照、65 MiB 间距、暂停、重定向续传、"
-            "拒绝危险重定向、暂时错误与不可重试错误顺序）"
+            "按 Retry-After、mode 0..7、429、416、崩溃快照、65 MiB 间距、暂停、重定向续传、"
+            "拒绝危险重定向、签名地址变化、超时、暂时错误与不可重试错误顺序）"
         ), ""
     return "PASS", f"{len(pass_lines)} 个场景（脚本摘要）", ""
 

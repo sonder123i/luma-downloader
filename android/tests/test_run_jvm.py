@@ -22,16 +22,20 @@ PARSER_OK_LINE = "PASS shared 10-line fixture and 6 routing cases"
 
 
 def range_ok_output():
-    lines = [
+    lines = ["PASS Retry-After integer/HTTP-date/invalid parsing"] + [
         f'PASS mode {index} [full, bytes={300000 + index * 17}- "fixture-v1"]'
         for index in range(8)
     ]
     lines.extend([
+        'PASS 429 HTTP-date and invalid Retry-After parsing/fallback',
+        'PASS 416 complete verification, oversize stale reset and ETag-change redownload',
         'PASS crash snapshot, cancel verification and reuse [full, bytes=1234567- "fixture-v1"]',
         'PASS 65 MiB checkpoint spacing, largest gap 16777216',
         'PASS pause is not retried [full, bytes=300000- "fixture-v1"]',
         'PASS redirect keeps Range and checkpointProgress [full, bytes=300000- "fixture-v1", redir, bytes=300000- "fixture-v1"]',
         'PASS redirect downgrade and userinfo rejected',
+        'PASS stable representation identity resumes across signed URL change [full, bytes=300000-]',
+        'PASS SocketTimeout retries and probe timeout single-stream fallback',
         'PASS transient 503 retry vs non-retry 403/404/LowSpace',
     ])
     return "\n".join(lines) + "\n"
@@ -41,8 +45,8 @@ RANGE_OK = range_ok_output()
 A09_SUITES = (
     ("core", 51, "PASS 51 A09 core checks"),
     ("batch", 33, "PASS 33 batch selection checks"),
-    ("queue", 113, "PASS 113 queue state checks"),
-    ("index", 14, "PASS 14 task index clearing checks"),
+    ("queue", 123, "PASS 123 queue state checks"),
+    ("index", 16, "PASS 16 task index clearing checks"),
     ("exit", 27, "PASS 27 service exit checks"),
     ("document", 19, "PASS 19 document checks"),
 )
@@ -520,19 +524,19 @@ class RunJvmTest(unittest.TestCase):
     # -- rework counterexamples -----------------------------------------
 
     def test_range_requires_unique_ordered_scenario_identifiers(self):
-        repeated = "PASS mode 0 []\n" * 14
+        repeated = "PASS mode 0 []\n" * 19
         lines = RANGE_OK.splitlines()
         cases = {
             "repeated_mode_0": repeated,
             "legacy_fake_loopback": "".join(
-                f"PASS scenario {i} fake-loopback\n" for i in range(1, 15)),
+                f"PASS scenario {i} fake-loopback\n" for i in range(1, 20)),
             "duplicate_mode": "\n".join(
-                [lines[0], lines[0], *lines[2:]]) + "\n",
+                [lines[0], lines[1], lines[1], *lines[3:]]) + "\n",
             "mode_10_not_mode_1": RANGE_OK.replace("PASS mode 1 ", "PASS mode 10 ", 1),
-            "missing_one_duplicate_another": "\n".join([*lines[:13], lines[0]]) + "\n",
+            "missing_one_duplicate_another": "\n".join([*lines[:-1], lines[0]]) + "\n",
             "reordered": "\n".join(list(reversed(lines))) + "\n",
-            "unknown_line": "\n".join([*lines[:13], "PASS scenario 14 fake-loopback"]) + "\n",
-            "missing_one": "\n".join(lines[:13]) + "\n",
+            "unknown_line": "\n".join([*lines[:-1], "PASS scenario 19 fake-loopback"]) + "\n",
+            "missing_one": "\n".join(lines[:-1]) + "\n",
         }
         for label, text in cases.items():
             with self.subTest(case=label):
@@ -558,7 +562,7 @@ class RunJvmTest(unittest.TestCase):
         wrong_group = a09_ok_payload()
         wrong_group["suites"][2]["suite"] = "queueX"
         unknown_output = a09_ok_payload()
-        unknown_output["suites"][3]["output"] = "PASS 14 task index clearing checks extra"
+        unknown_output["suites"][3]["output"] = "PASS 16 task index clearing checks extra"
         unknown_status = a09_ok_payload()
         unknown_status["suites"][3]["status"] = "skipped"
         wrong_count_label = a09_ok_payload()

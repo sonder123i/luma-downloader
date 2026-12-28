@@ -26,7 +26,30 @@ jobs:
           python-version: "3.12"
       - name: Install SDK platform and build tools
         shell: pwsh
-        run: '& "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-37" "build-tools;36.0.0"'
+        run: |
+          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-37.2" "build-tools;36.0.0"
+          if ($LASTEXITCODE -ne 0) { throw 'SDK installation failed' }
+          if (!(Test-Path "$env:ANDROID_HOME\platforms\android-37.2\android.jar")) { throw 'Missing API 37.2' }
+      - name: Fetch and verify pinned full Android runtime
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $aar = (Get-Content android/native-runtime/manifest.json -Raw | ConvertFrom-Json).source_aar
+          $folder = 'build/android-0.1.0-beta.1/native-linux'
+          New-Item -ItemType Directory -Force -Path $folder | Out-Null
+          gh release download android-v0.1.0-beta.2 --repo sonder123i/luma-downloader --pattern luma-ndk-r2.aar --dir $folder
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash "$folder/luma-ndk-r2.aar").Hash -ne $aar.sha256) {
+            throw 'Pinned runtime missing or digest mismatch'
+          }
+      - name: Install locked extractor dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "uv==0.13.13"
+          if ($LASTEXITCODE -ne 0) { throw 'uv installation failed' }
+          uv sync --locked --python (Get-Command python).Source
+          if ($LASTEXITCODE -ne 0) { throw 'Locked Python setup failed' }
+          "LUMA_PYTHON=$((Resolve-Path '.venv\Scripts\python.exe').Path)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Verify signing policy without signing credentials
         run: python -B android/tests/test_build_policy.py
       - name: Build debug and enforce lint baseline
