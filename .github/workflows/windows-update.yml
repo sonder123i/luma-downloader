@@ -85,9 +85,21 @@ jobs:
           } until ($app -or (Get-Date) -gt $deadline)
           if (!$app) { throw 'No auto-relaunch' }
           Start-Sleep 8
-          if (!(Get-Process -Id $app.Id -ErrorAction SilentlyContinue)) { throw 'App exited after restart' }
+          $running = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object Path -eq "$root\runtime\python\pythonw.exe"
           if ((Get-Content $marker) -ne 'preserve') { throw 'Lost user data sentinel' }
           if (!(Select-String -Path "$root\luma-install.ini" -Pattern 'version=0\.2\.0$' -Quiet)) { throw 'Unexpected install marker' }
           & $py -E -s -B scripts/check_installed_update.py $root after
           if ($LASTEXITCODE) { throw 'Post-update check failed' }
+          if (!$running) {
+            Write-Output "Relaunch exited with $($app.ExitCode). Running bounded startup diagnostics."
+            Push-Location $root
+            try {
+              & $py -E -s -B -m link_downloader --next-ui --quit-after-ms 3000
+              Write-Output "Startup exit: $LASTEXITCODE"
+              Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000;StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue |
+                Where-Object { $_.Properties[0].Value -eq 'pythonw.exe' } |
+                ForEach-Object { Write-Output "Fault module: $($_.Properties[3].Value)" }
+            } finally { Pop-Location }
+            throw 'App exited after restart'
+          }
           Write-Output 'PASS in-place 0.1.0 to 0.2.0, restart and data sentinel'
