@@ -418,6 +418,36 @@ class ControllerOutputConfirmTest(unittest.TestCase):
         self.ctrl.shutdown()
         self.queue.shutdown()
 
+    def test_pending_size_and_skipped_outputs(self):
+        label = self.ctrl._output_confirm_size_label
+        self.assertEqual(label({"knownBytes": 0, "unknownCount": 2}), "待定")
+        self.assertIn("2 项待定", label({"knownBytes": 1024, "unknownCount": 2, "unknown": True}))
+        self.assertIn("跳过", label({"items": [{"skipped": True}]}))
+
+    @patch("link_downloader.next_ui.controller.QDesktopServices")
+    def test_history_open_after_move_and_system_refusal(self, desktop):
+        from datetime import datetime
+        from types import SimpleNamespace
+        from link_downloader.history import HistoryFile
+
+        path = self.out_dir / "movie.mp4"
+        path.write_bytes(b"video")
+        self.ctrl._private_history_entries["h"] = SimpleNamespace(files=[HistoryFile("t", path, datetime.now())])
+        messages = []
+        self.ctrl.toast.connect(lambda text, level: messages.append((text, level)))
+        desktop.openUrl.return_value = False
+        self.ctrl.historyOpenFile("h", "t")
+        self.assertIn("默认应用", messages[-1][0])
+        path.rename(path.with_suffix(".moved"))
+        self.ctrl.historyOpenFile("h", "t")
+        self.assertIn("重新关联", messages[-1][0])
+        self.assertTrue(self.ctrl._history_debounce.isActive())
+        desktop.openUrl.assert_called_once()
+        desktop.openUrl.return_value = True
+        self.ctrl.historyOpenFolder("h", "t")
+        self.assertEqual(desktop.openUrl.call_count, 2)
+        self.assertEqual([level for _, level in messages], ["warning", "warning"])
+
     def test_open_sanitizes_urls_and_double_submit_only_enqueues_once(self):
         self.ctrl.updateParams({
             "outputMode": "video",

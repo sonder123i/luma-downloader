@@ -60,7 +60,7 @@ internal fun LinkDialogsAndSheets(
     discardTarget: Pair<String, String>?,
     resetCheckTarget: ResetTarget?,
     forgetTarget: Pair<String, Boolean>?,
-    showRemoveIdleConfirm: Boolean,
+    removeIdleCount: Int,
     biliPickerModal: BiliPickerModal?,
     onDismissBatchModal: (cancelled: Boolean) -> Unit,
     onConfirmBatchQueue: (List<DirectBatch.Item>) -> Unit,
@@ -204,11 +204,11 @@ internal fun LinkDialogsAndSheets(
         )
     }
 
-    if (showRemoveIdleConfirm) {
+    if (removeIdleCount > 0) {
         LumaAlertDialog(
             onDismissRequest = { onConfirmRemoveIdle(false) },
-            title = "移除排队中与已暂停任务？",
-            text = "只清除未开始或已暂停的任务及其临时文件。已完成的文件、传输中的任务和旧版系统下载不受影响。",
+            title = "移除当前列表的 $removeIdleCount 项任务？",
+            text = "将清除选定的排队或暂停任务及临时文件，已下载进度无法恢复。已完成的文件、传输中的任务和旧版系统下载不受影响。",
             dismissButton = {
                 LumaDialogAction(text = "取消", onClick = { onConfirmRemoveIdle(false) })
             },
@@ -221,11 +221,13 @@ internal fun LinkDialogsAndSheets(
     biliMultiConfirm?.let { dlg ->
         LumaAlertDialog(
             onDismissRequest = { onConfirmBiliMultiDialog(false) },
-            title = "加入 ${dlg.labels.size} 集到下载队列？",
-            text = "将下载：${dlg.labels.joinToString("、")}\n" +
+            title = "本批加入 ${dlg.preview.labels.size} 集？",
+            text = (if (dlg.preview.triedBefore.isNotEmpty()) "先提交尚未尝试的分集，前批未加入的仍保留勾选。\n" else "") +
+                "本批分集 ${dlg.preview.labels.joinToString("、")}\n" +
+                (if (dlg.preview.deferred() > 0) "另有 ${dlg.preview.deferred()} 集保留勾选，可在下一批提交。\n" else "") +
                 "目标画质：${dlg.qualityLabel}\n" +
                 (if (dlg.wifiOnly) "仅使用 Wi-Fi\n\n" else "\n") +
-                "每个分集作为独立任务排队下载；已在队列或已完成的会自动跳过。点取消不会发起解析或下载。",
+                "每集独立排队，已有任务会跳过。未加入的分集保留勾选。取消不会发起解析或下载。",
             scrollableText = true,
             dismissButton = {
                 LumaDialogAction(text = "取消", onClick = { onConfirmBiliMultiDialog(false) })
@@ -418,7 +420,7 @@ internal fun LinkDialogsAndSheets(
                             )
                             Button(
                                 onClick = { onConfirmBiliMulti(biliPickerModal.rowKey) },
-                                enabled = sum.selectedCount > 0,
+                                enabled = sum.selectedCount > 0 && curCard?.video === biliPickerModal.video && !curCard.batchBusy,
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
@@ -428,9 +430,7 @@ internal fun LinkDialogsAndSheets(
                                 modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                             ) {
                                 Text(
-                                    if (sum.hiddenSelectedCount > 0)
-                                        "下载全部已选 ${sum.selectedCount} 集（含隐藏 ${sum.hiddenSelectedCount} 集）"
-                                    else "下载已选 ${sum.selectedCount} 集",
+                                    sum.actionLabel(selected, curCard?.attemptedPartCids.orEmpty()),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center,

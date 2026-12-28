@@ -30,10 +30,14 @@ final class GeneralFilePlan {
     static final List<String> AUDIO = Arrays.asList("mp3", "flac", "wav", "m4a", "aac", "ogg", "opus");
     static final List<String> VIDEO = Arrays.asList("mp4", "mkv", "webm", "mov", "avi", "flv", "ts");
 
+    /** A display name is not a URL. Preserve Unicode, spaces and '#' in the stem. */
+    static String extension(String filename) {
+        int dot = filename == null ? -1 : filename.lastIndexOf('.');
+        return dot < 0 ? "" : filename.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
     static String category(String filename, String mime) {
-        String ext = "";
-        int dot = filename != null ? filename.lastIndexOf('.') : -1;
-        if (dot >= 0 && filename != null) ext = filename.substring(dot + 1).toLowerCase(Locale.ROOT);
+        String ext = extension(filename);
         if (ARCHIVE.contains(ext)) return "archive";
         if (SOFTWARE.contains(ext)) return "software";
         if (DOCUMENT.contains(ext)) return "document";
@@ -180,6 +184,8 @@ final class GeneralFilePlan {
         }
     }
 
+    private static final Pattern BATCH_URL = Pattern.compile("https?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
+
     /** Parse batch text: deduplicates while preserving query parameters. */
     static List<String[]> parseBatch(String text, Set<String> existingUrls) {
         List<String[]> out = new ArrayList<>();
@@ -191,10 +197,17 @@ final class GeneralFilePlan {
             String s = line.trim();
             if (s.isEmpty() || s.startsWith("#")) continue;
             String url = s;
-            if (!(url.startsWith("http://") || url.startsWith("https://"))) {
-                Matcher m = Pattern.compile("https?://[^\\s<>\"']+").matcher(s);
-                if (m.find()) url = m.group();
-                else { out.add(new String[]{"invalid", s.length() > 60 ? s.substring(0, 60) : s, "不是有效的 http/https 链接"}); continue; }
+            if (!s.regionMatches(true, 0, "http://", 0, 7) && !s.regionMatches(true, 0, "https://", 0, 8)) {
+                Matcher m = BATCH_URL.matcher(s);
+                if (!m.find()) {
+                    out.add(new String[]{"invalid", s.length() > 60 ? s.substring(0, 60) : s, "不是有效的 http/https 链接"});
+                    continue;
+                }
+                url = m.group();
+                if (m.find()) {
+                    out.add(new String[]{"invalid", "", "请将多个链接分行粘贴"});
+                    continue;
+                }
             }
             try {
                 URI u = URI.create(url);

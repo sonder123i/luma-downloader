@@ -8,6 +8,7 @@ MoyerZhang-Claude/link-downloader (subtle badge -> release notes + mirror pick
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 import http.client
 import json
 import os
@@ -303,6 +304,7 @@ def _default_download(
 
     part = _part_path(dest)
     meta_path = _meta_path(dest)
+    other_mirror = False
     meta = _read_meta(meta_path) if part.exists() else None
     if not part.exists() and meta_path.exists():
         _discard_partial(part, meta_path)
@@ -314,11 +316,17 @@ def _default_download(
             offset = 0
         valid_meta = (
             isinstance(meta, dict)
-            and meta.get("url") == url
+            and isinstance(meta.get("url"), str)
             and meta.get("expected_size") == expected_size
         )
         if not valid_meta or (expected_size > 0 and offset > expected_size):
             _discard_partial(part, meta_path)
+            meta = None
+            offset = 0
+        elif meta["url"] != url:
+            # Keep the previous mirror's bytes until this one sends data.
+            # Never forward its validators or append across URLs.
+            other_mirror = True
             meta = None
             offset = 0
         elif expected_size > 0 and offset == expected_size:
@@ -349,7 +357,7 @@ def _default_download(
     last_error: BaseException | None = None
     while attempt < attempts_limit:
         attempt += 1
-        offset = part.stat().st_size if part.exists() else 0
+        offset = part.stat().st_size if not other_mirror and part.exists() else 0
         if expected_size > 0 and offset > expected_size:
             _discard_partial(part, meta_path)
             meta = None
@@ -488,15 +496,15 @@ def _default_download(
                     if offset > 0:
                         last_pct = -1
                         emit(0)
-                meta = {
+                response_meta = {
                     "url": url,
                     "expected_size": expected_size,
                     "etag": etag or "",
                     "last_modified": last_mod or "",
                 }
-                _write_meta(meta_path, meta)
                 oversize = False
-                with open(part, mode) as out:
+                with ExitStack() as stack:
+                    out = None
                     while True:
                         try:
                             chunk = resp.read(128 * 1024)
@@ -508,6 +516,13 @@ def _default_download(
                             raise
                         if not chunk:
                             break
+                        if out is None:
+                            out = stack.enter_context(open(part, mode))
+                            if other_mirror:
+                                meta_path.unlink(missing_ok=True)
+                                other_mirror = False
+                            meta = response_meta
+                            _write_meta(meta_path, meta)
                         out.write(chunk)
                         written += len(chunk)
                         if expected_size > 0 and written > expected_size:
@@ -521,7 +536,7 @@ def _default_download(
                     )
                 if should_retry:
                     pass
-                elif expected_size <= 0 or written == expected_size:
+                elif out is not None and (expected_size <= 0 or written == expected_size):
                     os.replace(part, dest)
                     _discard_partial(part, meta_path)
                     on_progress(100)
@@ -542,6 +557,7 @@ def _default_download(
 
 class UpdaterBridge(QObject):
     stateChanged = Signal()
+    _verificationDone = Signal(object, bool)
 
     def __init__(
         self,
@@ -584,6 +600,7 @@ class UpdaterBridge(QObject):
         self._skip_version_setter = skip_version_setter
         self._quit_fn = quit_fn
 
+        self._verificationDone.connect(self._on_verification_done)
         self._status = "idle"
         self._message = ""
         self._info: update_manifest.UpdateInfo | None = None
@@ -628,7 +645,7 @@ class UpdaterBridge(QObject):
 
     @Slot(result=bool)
     def skipCurrentUpdate(self) -> bool:
-        if not self._info:
+        if self._busy or not self._info:
             return False
         ver = self._info.version
         if self._skip_version_setter is not None:
@@ -686,7 +703,7 @@ class UpdaterBridge(QObject):
 
     @Slot(int)
     def selectMirror(self, index: int) -> None:
-        if not self._info:
+        if self._busy or not self._info:
             return
         if 0 <= index < len(self._info.mirrors) and index != self._selected_mirror:
             self._selected_mirror = index
@@ -751,11 +768,39 @@ class UpdaterBridge(QObject):
         self._set_state("error", f"检查更新失败：{last_exc}")
         return False
 
+    @property
+    def _busy(self) -> bool:
+        return self._status in ("checking", "downloading", "verifying", "installing")
+
+    def _start_update_task(self, status: str, message: str, name: str, work: Callable[[], bool]) -> None:
+        # Reserve the operation in the GUI slot before another click can arrive.
+        self._confirm_install_pending = False
+        self._progress = 0
+        self._downloaded_path = None
+        self._set_state(status, message)
+
+        def run() -> None:
+            try:
+                work()
+            except Exception:
+                # Unexpected setup errors can include local paths or proxy details.
+                if status == "checking":
+                    self._info = None
+                    self._set_state("error", "无法完成更新检查，请检查更新配置后重试。")
+                else:
+                    self._set_state("error", "无法完成更新包下载，请重试。")
+
+        try:
+            threading.Thread(target=run, daemon=True, name=name).start()
+        except (RuntimeError, OSError):
+            self._set_state("error", "无法启动更新任务，请稍后重试。")
+
     @Slot()
     def checkForUpdates(self) -> None:
-        if self._status in ("checking", "downloading"):
+        if self._busy:
             return
-        threading.Thread(target=self.check_now_sync, daemon=True, name="luma-update-check").start()
+        self._info = None
+        self._start_update_task("checking", "正在检查更新…", "luma-update-check", self.check_now_sync)
 
     def _mirror_attempt_order(self, info: update_manifest.UpdateInfo) -> list[update_manifest.UpdateMirror]:
         """Selected mirror first, then GitHub fallback, then any remaining mirrors."""
@@ -781,7 +826,11 @@ class UpdaterBridge(QObject):
             return False
         info = self._info
         candidates = self._mirror_attempt_order(info)
-        self._download_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self._download_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            self._set_state("error", "无法创建更新目录，请检查磁盘空间和写入权限后重试。")
+            return False
         target = self._download_dir / f"Luma-Setup-{info.version}.exe"
         errors: list[str] = []
         for index, mirror in enumerate(candidates):
@@ -838,9 +887,9 @@ class UpdaterBridge(QObject):
 
     @Slot()
     def downloadUpdate(self) -> None:
-        if self._status in ("checking", "downloading") or not self._info:
+        if self._busy or not self._info:
             return
-        threading.Thread(target=self.download_now_sync, daemon=True, name="luma-update-dl").start()
+        self._start_update_task("downloading", "正在准备下载更新包…", "luma-update-dl", self.download_now_sync)
 
     def _resolve_install_target(self, app_dir: Path | None = None) -> tuple[Path, Path] | None:
         """Return (install_root, start_menu_dir) only for real hash16 installs."""
@@ -896,11 +945,73 @@ class UpdaterBridge(QObject):
             ]
         return None
 
-    @Slot(result=bool)
+    @Slot()
+    def requestInstall(self) -> None:
+        self._begin_install(background=True)
+
     def installUpdate(self) -> bool:
-        if not self.canInstall or self._downloaded_path is None:
-            self._set_state("error", "请先完成更新包下载与校验。")
+        return self._begin_install(background=False)
+
+    def _begin_install(self, *, background: bool) -> bool:
+        if self._busy:
             return False
+        if not self.canInstall or self._downloaded_path is None or self._info is None:
+            self._confirm_install_pending = False
+            self._downloaded_path = None
+            self._set_state("error", "更新包不可用，请重新下载。")
+            return False
+        confirmed = self._confirm_install_pending
+        if not confirmed and self._needs_confirmation():
+            return False
+        self._confirm_install_pending = False
+        path, info = self._downloaded_path, self._info
+        if not background:
+            return self._finish_install(self._verified_stamp(path, info), confirmed)
+
+        def verify() -> None:
+            self._verificationDone.emit(self._verified_stamp(path, info), confirmed)
+
+        self._set_state("verifying", "正在复核安装包，请稍候…")
+        try:
+            threading.Thread(target=verify, daemon=True, name="luma-install-verify").start()
+        except (RuntimeError, OSError):
+            self._set_state("ready", "无法启动安装包校验，请稍后重试。")
+        return False
+
+    @staticmethod
+    def _file_stamp(path: Path) -> tuple[int, ...]:
+        stat = path.stat()
+        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+    @classmethod
+    def _verified_stamp(cls, path: Path, info: update_manifest.UpdateInfo) -> tuple[int, ...] | None:
+        try:
+            stamp = cls._file_stamp(path)
+            update_manifest.verify_artifact_file(path, info)
+            return stamp
+        except Exception:
+            return None
+
+    @Slot(object, bool)
+    def _on_verification_done(self, stamp, confirmed: bool) -> None:
+        if self._status == "verifying":
+            self._finish_install(stamp, confirmed)
+
+    def _finish_install(self, stamp, confirmed: bool) -> bool:
+        # The Qt event queue can delay launch after hashing finishes.
+        try:
+            unchanged = self._downloaded_path is not None and stamp == self._file_stamp(self._downloaded_path)
+        except OSError:
+            unchanged = False
+        if not unchanged:
+            self._downloaded_path = None
+            self._set_state("error", "无法读取更新包或文件已变化，已停止安装。请重新下载。")
+            return False
+        if not confirmed and self._status == "verifying" and self._needs_confirmation():
+            return False
+        return self._launch_install()
+
+    def _needs_confirmation(self) -> bool:
         active = 0
         count_known = True
         if self._active_task_count is not None:
@@ -912,7 +1023,7 @@ class UpdaterBridge(QObject):
                     active = raw_count
             except Exception:
                 count_known = False
-        if (not count_known or active > 0) and not self._confirm_install_pending:
+        if not count_known or active > 0:
             self._confirm_install_pending = True
             detail = (f"还有 {active} 个任务正在下载，" if count_known
                       else "暂时无法确认后台任务数量，")
@@ -920,18 +1031,20 @@ class UpdaterBridge(QObject):
                 "ready",
                 f"{detail}再次点击「确认安装」将退出并安装更新（进行中的任务会安全暂停并保留断点）。",
             )
-            return False
-        self._confirm_install_pending = False
+            return True
+        return False
+
+    def _launch_install(self) -> bool:
         cmd = self._resolve_install_command(self._downloaded_path)
         if cmd is None:
             self._set_state("ready", "当前为源码或便携版目录，请手动运行已校验的安装包完成升级。")
             return False
         try:
             self._launcher(cmd)
-        except Exception as exc:
-            self._set_state("error", f"启动更新安装器失败：{exc}")
+        except Exception:
+            self._set_state("ready", "未能启动安装器，请检查运行权限后重试安装。")
             return False
-        self._set_state("ready", "已启动静默更新程序，应用即将退出以完成安装并自动重启…")
+        self._set_state("installing", "已启动静默更新程序，应用即将退出以完成安装并自动重启…")
         # Let the current process release queue locks and worker files; app.py
         # wires quit_fn to desktop parity's bounded shutdown which pauses tasks.
         if self._quit_fn is not None:

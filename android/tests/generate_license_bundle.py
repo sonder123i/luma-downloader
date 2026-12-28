@@ -304,6 +304,7 @@ def main():
         parts.insert(0, "INTERNAL RELEASE CANDIDATE | 精简版 · 仅供内部核验，未公开发布")
     elif args.internal_candidate:
         parts.insert(0, "INTERNAL RELEASE CANDIDATE | 内部候选（已通过可核验许可与摘要检查；未公开发行）")
+        parts.insert(2, "项目发布页 " + plan_obj.get("repository_url", "") + "/releases")
     if not args.draft and not args.internal_candidate:
         notice = plan_obj.get("release_notice", "")
         if (not plan_obj.get("repository_url") or not plan_obj.get("release_tag")

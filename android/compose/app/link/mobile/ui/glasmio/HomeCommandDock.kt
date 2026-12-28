@@ -206,9 +206,9 @@ internal fun HomeCommandDock(
                             focus.clearFocus()
                             if (empty) onPaste() else onIdentify()
                         }
-                        .widthIn(min = 104.dp)
+                        .widthIn(min = 96.dp)
                         .heightIn(min = 44.dp)
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(
@@ -258,7 +258,10 @@ internal fun HomeCommandDock(
                 if (dark) Color.White.copy(alpha = 0.12f) else ink.copy(alpha = 0.08f),
             )
             Row(
-                modifier = Modifier.padding(top = 2.dp),
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Surface(
@@ -277,7 +280,7 @@ internal fun HomeCommandDock(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(Icons.Rounded.ContentPaste, null, Modifier.size(16.dp), tint = muted)
-                        Text("从剪贴板粘贴", color = ink.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("从剪贴板粘贴", color = ink.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                     }
                 }
                 Surface(
@@ -296,7 +299,7 @@ internal fun HomeCommandDock(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(Icons.Rounded.FolderOpen, null, Modifier.size(17.dp), tint = muted)
-                        Text("导入文件", color = ink.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("导入文件", color = ink.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                     }
                 }
             }

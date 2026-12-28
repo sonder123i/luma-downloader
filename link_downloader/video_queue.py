@@ -339,6 +339,18 @@ class VideoQueue(QObject):
                 self.tasks[task["id"]] = task
                 if "pendingPublish" in task or "stage" in task:
                     private_records[task["id"]] = task
+            # Older bundles only marked the parent. Resolve after loading all
+            # rows so order is irrelevant, without forcing a migration write.
+            for child in self.tasks.values():
+                parent_id = child.get("parent_id")
+                if not isinstance(parent_id, str) or child.get("operation") not in (
+                        "download_cover", "download_subtitle", "download_danmaku", "download_original_audio"):
+                    continue
+                parent = self.tasks.get(parent_id)
+                if (parent and parent.get("authRequired") is True and not parent.get("parent_id")
+                        and parent.get("operation", "download") == "download"
+                        and parent["url"] and parent["url"] == child["url"]):
+                    child["authRequired"] = True
             if (interrupted or migrated) and self.writable:
                 self.save()
         except ValueError:
@@ -943,7 +955,9 @@ class VideoQueue(QObject):
             # Never repurpose an attachment, a completed job or a live capture.
             # Two URLs that only differ in private authorization must not be
             # merged just because their persisted canonical form is equal.
-            fields = ("site_video", "height", "height_limit", "video_codec", "policy", "output",
+            # After restart both private URLs may be absent from memory. A
+            # stripped placeholder still differs from a usable public URL.
+            fields = ("authRequired", "site_video", "height", "height_limit", "video_codec", "policy", "output",
                       "output_stem", "expected_size", "skip_existing", "area", "subtitle_track", "clip_range",
                       "audio_format_id")
             for old in self.tasks.values():
@@ -970,6 +984,8 @@ class VideoQueue(QObject):
                 child = dict(id=uuid4().hex, provider="video", url=url, name=f"{name}（{labels[kind]}）",
                              saveDir=directory, height=None, status="queued", percent=0,
                              operation=kind, parent_id=task["id"])
+                if task.get("authRequired"):
+                    child["authRequired"] = True
                 if kind == "download_subtitle":
                     track = bili_batch.preference(value, url) or subtitle_download.normalize_track(value)
                     if track is None:
@@ -1444,6 +1460,10 @@ class VideoQueue(QObject):
                 # Held/pending stages use the single-item recovery decision
                 # instead of becoming a new download in bulk.
                 reconcile.append(key)
+                continue
+            # Batch selections can outlive the in-memory link. Keep the task
+            # and its error intact until the user provides a usable locator.
+            if resume and task.get("authRequired") and key not in self.private_urls:
                 continue
             previous[key] = task
         if not previous and not reconcile:

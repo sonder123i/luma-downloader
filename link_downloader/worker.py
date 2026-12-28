@@ -1668,8 +1668,10 @@ def _run(request):
         raise UserError("无法找到下载完成的视频文件。")
     verify_selected_output(request, saved, height=request.get("height"), metadata=metadata)
     send("progress", text="正在核对成品画质与音轨…", percent=None)
-    audio = isinstance(metadata, dict) and metadata.get("acodec") not in (None, "none")
-    expected = metadata.get("duration") if isinstance(metadata, dict) else None
+    info = metadata if isinstance(metadata, dict) else {}
+    audio = info.get("acodec") not in (None, "none") or any(
+        isinstance(f, dict) and f.get("acodec") not in (None, "none") for f in info.get("requested_formats") or [])
+    expected = None if info.get("is_live") else info.get("duration")
     details = product_check.inspect(saved, ENGINE_DIR, request, audio=audio, expected_duration=expected)
     send("result", filename=saved.name, media=details)
 

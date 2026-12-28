@@ -86,7 +86,7 @@ internal fun TasksSurface(
     modifier: Modifier = Modifier,
 ) {
     val p = LumaTheme.palette
-    val filterNames = listOf("全部", "未完成", "已完成")
+    val filterNames = app.link.mobile.taskFilters
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -123,7 +123,7 @@ internal fun TasksSurface(
                 onSelect = onSelectFilter,
             )
 
-            val showQueueBar = (uiState.runningCount + uiState.queuedCount + uiState.pausedCount) > 0
+            val showQueueBar = uiState.batchTargets.isNotEmpty()
             val showBulkRestore = uiState.restorableSealedCount > 1
             val showRetry = uiState.failedResumableCount > 0
             if (showQueueBar || showBulkRestore || showRetry) {
@@ -143,17 +143,17 @@ internal fun TasksSurface(
                                 horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                if (uiState.runningCount + uiState.queuedCount > 0) {
+                                if (uiState.pauseCount > 0) {
                                     TextButton(
                                         onClick = onPauseAll,
                                         modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                                    ) { Text("全部暂停", color = p.textPrimary) }
+                                    ) { Text("暂停 ${uiState.pauseCount} 项", color = p.textPrimary) }
                                 }
-                                if (uiState.pausedCount > 0) {
+                                if (uiState.resumeCount > 0) {
                                     TextButton(
                                         onClick = onResumeAll,
                                         modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                                    ) { Text("全部继续", color = p.accent) }
+                                    ) { Text("继续 ${uiState.resumeCount} 项", color = p.accent) }
                                 }
                                 if (uiState.failedAttachments.isNotEmpty()) {
                                     TextButton(
@@ -169,11 +169,11 @@ internal fun TasksSurface(
                                         modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                                     ) { Text("重试失败 ${uiState.failedResumableCount} 项", color = p.accent) }
                                 }
-                                if (uiState.queuedCount > 0 || uiState.pausedCount > 0) {
+                                if (uiState.removalCount > 0) {
                                     TextButton(
                                         onClick = onRemoveIdle,
                                         modifier = Modifier.defaultMinSize(minHeight = 44.dp),
-                                    ) { Text("移除空闲任务", color = p.textSecondary) }
+                                    ) { Text("移除排队或暂停项 (${uiState.removalCount})", color = p.textSecondary) }
                                 }
                             }
                         }

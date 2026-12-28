@@ -41,10 +41,38 @@ public final class GeneralDownloadManager {
         public volatile String status = ST_QUEUED;
         public volatile int priority = 1;
         public volatile long size = -1, done = 0, speedBps = 0;
-        // Cold-start display only. Never use these values for Range, validation or publication.
+        // Checkpoint display only. Never use these values for Range, validation or publication.
         private volatile long savedOffset, savedTotal;
-        public long displayDone() { return ST_PAUSED.equals(status) && savedOffset > 0 ? savedOffset : done; }
-        public long displaySize() { return ST_PAUSED.equals(status) && savedOffset > 0 ? savedTotal : size; }
+        private volatile boolean missingOriginal;
+        public boolean requiresOriginalLink() {
+            return missingOriginal && needsLink() && previewable();
+        }
+        private boolean previewable() { return ST_PAUSED.equals(status) || ST_FAILED.equals(status); }
+        private boolean hasPreview() { return previewable() && savedOffset > 0; }
+        public long displayDone() { return hasPreview() ? savedOffset : done; }
+        public long displaySize() { return hasPreview() ? savedTotal : size; }
+
+        private static final String NEED_LINK = "请重新提交原链接以核对并继续下载。";
+        private static final String NEED_LINK_WITH_PART = "已找到断点，请重新提交原链接以核对进度。";
+        private static final String CHECK_PART = "已找到断点，继续时将核对文件和来源。";
+
+        private void recoveryHint() {
+            missingOriginal = needsLink() && sourceHash.matches("[A-Za-z0-9_-]{43}");
+            String hint = needsLink() ? (hasPreview() ? NEED_LINK_WITH_PART : NEED_LINK)
+                    : hasPreview() ? CHECK_PART : "";
+            if (!ST_FAILED.equals(status)) {
+                if (!hint.isEmpty()) message = hint;
+                return;
+            }
+            // A settings change can persist the decorated message. Replace an old
+            // suffix when the checkpoint disappears or the user repeats Resume.
+            for (String prior : new String[]{NEED_LINK, NEED_LINK_WITH_PART, CHECK_PART}) {
+                if (message.equals(prior)) message = "";
+                else if (message.endsWith(" · " + prior))
+                    message = message.substring(0, message.length() - (" · " + prior).length());
+            }
+            if (!hint.isEmpty()) message = message.isEmpty() ? hint : message + " · " + hint;
+        }
         public volatile String message = "", errorCode = "", sha256 = "";
         public volatile String productUri = "";
         public volatile long createdAt = System.currentTimeMillis();
@@ -309,9 +337,6 @@ public final class GeneralDownloadManager {
                     t.message = "应用重启，点击继续以核对进度。";
                 }
                 if (ST_DONE.equals(t.status)) t.sealed = "";
-                if (t.needsLink() && !Publication.journal(d).exists()) {
-                    t.message = "请重新提交原链接以核对并继续下载。";
-                }
                 if (p.containsKey("url") || new File(d, "task.properties.tmp").exists()
                         || (t.sealed.isEmpty() && p.containsKey("sealed"))) saveMeta(t);
                 File[] checkpoints = d.listFiles((dir, name) -> name.equals("primary.gen-meta")
@@ -323,32 +348,47 @@ public final class GeneralDownloadManager {
                         if (!obsolete) try (DataInputStream in = new DataInputStream(new FileInputStream(checkpoint))) {
                             String source = in.readUTF();
                             obsolete = source.contains("://");
-                            if (!obsolete && ST_PAUSED.equals(t.status) && t.actualSha256.isEmpty()
-                                    && checkpoint.length() < 4096 && source.equals(t.sourceHash)
-                                    && source.matches("[A-Za-z0-9_-]{43}")) {
-                                String tag = in.readUTF();
-                                long total = in.readLong(), offset = in.readLong();
-                                String target = in.readUTF(), prefix = in.readUTF();
-                                File part = new File(d, "primary");
-                                if (offset > 0 && total > offset && part.isFile() && part.length() >= offset
-                                        && (t.size <= 0 || t.size == total) && in.available() == 0
-                                        && !GeneralFilePlan.strongTag(tag).isEmpty()
-                                        && target.matches("[A-Za-z0-9_-]{43}") && prefix.matches("[A-Za-z0-9+/]{43}=")) {
-                                    t.savedTotal = total;
-                                    t.savedOffset = offset;
-                                    t.message = t.needsLink() ? "已找到断点，请重新提交原链接以核对进度。"
-                                            : "已找到断点，继续时将核对文件和来源。";
-                                }
-                            }
+                            if (!obsolete) readPreview(t, checkpoint, in, source);
                         }
                         if (obsolete) java.nio.file.Files.deleteIfExists(checkpoint.toPath());
                     } catch (IOException invalid) { lastPersistenceError = "旧断点需要重新核对。"; }
                 }
+                if (!Publication.journal(d).exists()) t.recoveryHint();
                 tasks.put(t.id, t);
             } catch (IOException | IllegalArgumentException corrupt) {
                 // Keep the task folder for recovery; one malformed row must not crash app startup.
                 lastPersistenceError = "有任务记录损坏，已保留原始文件，其他任务可继续使用。";
             }
+        }
+    }
+
+    private static void readPreview(Task t, File checkpoint, DataInputStream in, String source) throws IOException {
+        if (t.previewable() && t.actualSha256.isEmpty()
+                && checkpoint.length() < 4096 && source.equals(t.sourceHash)
+                && source.matches("[A-Za-z0-9_-]{43}")) {
+            String tag = in.readUTF();
+            long total = in.readLong(), offset = in.readLong();
+            String target = in.readUTF(), prefix = in.readUTF();
+            File part = new File(checkpoint.getParentFile(), "primary");
+            if (offset > 0 && total > offset && part.isFile() && part.length() >= offset
+                    && (t.size <= 0 || t.size == total) && in.available() == 0
+                    && !GeneralFilePlan.strongTag(tag).isEmpty()
+                    && target.matches("[A-Za-z0-9_-]{43}") && prefix.matches("[A-Za-z0-9+/]{43}=")) {
+                t.savedTotal = total;
+                t.savedOffset = offset;
+            }
+        }
+    }
+
+    private void refreshPreview(Task t) {
+        try {
+            File checkpoint = new File(folderFor(t.id), "primary.gen-meta");
+            if (!checkpoint.isFile() || checkpoint.length() >= 4096) return;
+            try (DataInputStream in = new DataInputStream(new FileInputStream(checkpoint))) {
+                readPreview(t, checkpoint, in, in.readUTF());
+            }
+        } catch (IOException | SecurityException ignored) {
+            // Display only. A preview failure must not alter the transfer outcome.
         }
     }
 
@@ -430,18 +470,49 @@ public final class GeneralDownloadManager {
                             || (bytes[0] == 100 && (bytes[1] & 0xc0) == 64)))) return false;
             }
             return true;
-        } catch (IllegalArgumentException | java.net.UnknownHostException invalid) {
+        } catch (IllegalArgumentException | SecurityException | java.net.UnknownHostException invalid) {
             return false;
         }
     }
 
     /** Create a task from a user-confirmed URL. HTTP cleartext is disabled on Android for security. */
-    public synchronized String create(String url, String filename, int priority, String expectedSha256) throws IOException {
+    public String create(String url, String filename, int priority, String expectedSha256) throws IOException {
+        String u = url == null ? "" : url.trim();
+        Uri parsed = validateSource(u, expectedSha256);
+        synchronized (this) {
+            return createLocked(u, parsed, filename, priority, expectedSha256, false);
+        }
+    }
+
+    /** Require a fresh task. Never reconfigure an unfinished download from the same source. */
+    public String createVerifiedCopy(String id, String digest, String url) throws IOException {
+        Task confirmed;
+        synchronized (this) { confirmed = checkedProduct(id, digest); }
+        String u = url == null ? "" : url.trim();
+        Uri parsed = validateSource(u, digest);
+        synchronized (this) {
+            Task original = checkedProduct(id, digest);
+            if (original != confirmed) throw new IOException("原记录已变化，请重新核对。");
+            return createLocked(u, parsed, original.filename, 1, original.actualSha256, true);
+        }
+    }
+
+    private Task checkedProduct(String id, String digest) throws IOException {
+        Task original = id == null ? null : tasks.get(id);
+        if (original == null || !ST_DONE.equals(original.status) || digest == null
+                || !digest.matches("[a-fA-F0-9]{64}") || !digest.equalsIgnoreCase(original.actualSha256))
+            throw new IOException("原记录已变化或缺少有效校验值，请重新核对。");
+        return original;
+    }
+
+    // DNS may block. Allow transfer callbacks and foreground service control while validating.
+    private Uri validateSource(String u, String expectedSha256) throws IOException {
         if (shutdown || !enabled) throw new IOException("通用下载已关闭。");
         if (expectedSha256 != null && !expectedSha256.trim().isEmpty()
                 && !expectedSha256.trim().matches("[a-fA-F0-9]{64}")) throw new IOException("SHA-256 应为 64 位十六进制字符。");
-        String u = url == null ? "" : url.trim();
-        Uri parsed = Uri.parse(u);
+        Uri parsed;
+        try { parsed = Uri.parse(u); }
+        catch (IllegalArgumentException invalid) { throw new IOException("请输入有效的 https 文件链接。"); }
         String scheme = parsed.getScheme();
         if ("http".equalsIgnoreCase(scheme)) {
             throw new IOException("Android 端默认禁止明文 HTTP，请使用 https:// 链接。");
@@ -452,6 +523,12 @@ public final class GeneralDownloadManager {
         if (!publicDestination(u)) {
             throw new IOException("通用下载仅允许公网 HTTPS 地址，请检查链接。");
         }
+        return parsed;
+    }
+
+    private String createLocked(String u, Uri parsed, String filename, int priority, String expectedSha256,
+                                boolean freshOnly) throws IOException {
+        if (shutdown || !enabled) throw new IOException("通用下载已关闭。");
         String sourceHash = RangeFile.hash(u);
         String dedupKey = GeneralFilePlan.dedupKey(u);
         String sha = expectedSha256 == null ? "" : expectedSha256.trim();
@@ -460,16 +537,17 @@ public final class GeneralDownloadManager {
             boolean sameSource = sourceHash.equals(old.sourceHash)
                     || (old.url != null && !old.url.isEmpty()
                         && dedupKey.equals(GeneralFilePlan.dedupKey(old.url)));
-            if (!sameSource || Publication.journal(folderFor(old.id)).exists()) continue;
+            if (!sameSource) continue;
+            if (freshOnly) throw new IOException("该链接已有未完成任务，请先在文件任务中核对。");
+            if (Publication.journal(folderFor(old.id)).exists()) continue;
 
+            // Validate before any cleanup, including rejoining cancelled work.
+            if (!sha.isEmpty() && !old.sha256.isEmpty() && !old.sha256.equalsIgnoreCase(sha))
+                throw new IOException("与原任务校验值冲突，请先核对。");
             if (ST_CANCELLED.equals(old.status) && old.reserved) {
                 // Worker is still unwinding cancellation. Reuse resumePending so release()
                 // discards partial data before queuing the same task once.
-                if (!sha.isEmpty()) {
-                    if (!old.sha256.isEmpty() && !old.sha256.equalsIgnoreCase(sha))
-                        throw new IOException("与原任务校验值冲突，请先核对。");
-                    old.sha256 = sha;
-                }
+                if (!sha.isEmpty()) old.sha256 = sha;
                 remember(old, u);
                 old.url = u;
                 old.sourceHash = sourceHash;
@@ -484,15 +562,13 @@ public final class GeneralDownloadManager {
                     || ST_WAITING.equals(old.status) || ST_SAVING.equals(old.status);
             boolean needsLink = old.needsLink();
             if (active && !needsLink) {
-                // Idempotent submit: never reset status or rewrite metadata of a live task.
+                // An active worker may already have captured its verification policy.
+                if (!sha.isEmpty() && old.sha256.isEmpty())
+                    throw new IOException("原任务未设置校验值，无法在执行中追加。请先暂停任务再提交。");
                 return old.id;
             }
 
-            if (!sha.isEmpty()) {
-                if (!old.sha256.isEmpty() && !old.sha256.equalsIgnoreCase(sha))
-                    throw new IOException("与原任务校验值冲突，请先核对。");
-                old.sha256 = sha;
-            }
+            if (!sha.isEmpty()) old.sha256 = sha;
             remember(old, u);
             if (filename != null && !filename.trim().isEmpty()) {
                 old.filename = GeneralFilePlan.sanitizeFilename(filename);
@@ -551,7 +627,7 @@ public final class GeneralDownloadManager {
     }
 
     public static final class ImportResult {
-        public int added, skipped;
+        public int added, skipped, recoveryDrafts;
         public String remaining;
     }
 
@@ -560,10 +636,14 @@ public final class GeneralDownloadManager {
         List<String> remaining = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         Set<String> seenHashes = new HashSet<>();
+        Set<String> missingLinks = new HashSet<>();
         for (Task t : new ArrayList<>(tasks.values())) {
             if (ST_CANCELLED.equals(t.status)) continue;
             if (t.url != null && !t.url.isEmpty()) seen.add(GeneralFilePlan.dedupKey(t.url));
-            if (t.sourceHash != null && !t.sourceHash.isEmpty()) seenHashes.add(t.sourceHash);
+            if (t.sourceHash != null && !t.sourceHash.isEmpty()) {
+                seenHashes.add(t.sourceHash);
+                if (t.needsLink() && t.previewable()) missingLinks.add(t.sourceHash);
+            }
         }
         for (String line : text.split("\\R")) {
             List<String[]> rows = GeneralFilePlan.parseBatch(line, null);
@@ -572,7 +652,16 @@ public final class GeneralDownloadManager {
             if ("valid".equals(row[0])) {
                 String key = GeneralFilePlan.dedupKey(row[1]);
                 String hash = RangeFile.hash(row[1]);
-                if (seen.contains(key) || seenHashes.contains(hash)) { result.skipped++; continue; }
+                if (seen.contains(key) || seenHashes.contains(hash)) {
+                    // Keep one draft for explicit recovery. A batch must not silently
+                    // restart paused work or consume the only copy of a private URL.
+                    if (missingLinks.remove(hash)) {
+                        remaining.add(line);
+                        result.recoveryDrafts++;
+                    }
+                    result.skipped++;
+                    continue;
+                }
                 try {
                     create(row[1], null, 1, "");
                     seen.add(key);
@@ -640,6 +729,10 @@ public final class GeneralDownloadManager {
                     // Pause is expressed via status (not runToken++): runToken++ would trip hooks.cancelled()
                     // and skip checkpointPause. Bump the run token only when a NEW worker is dispatched.
                     t.netHeld = false;
+                    if (ST_WAITING.equals(t.status)) {
+                        t.message = "已手动暂停，点击继续后再检查网络。";
+                        t.errorCode = "";
+                    }
                     t.status = ST_PAUSED;
                     saveMeta(t);
                     HttpURLConnection c = activeConns.get(id);
@@ -650,6 +743,32 @@ public final class GeneralDownloadManager {
             }
         }
         pump();
+    }
+
+    /** Reattach only the exact source for this row. Never create a different task. */
+    public void resumeWithOriginalLink(String id, String input) throws IOException {
+        String url = input == null ? "" : input.trim();
+        String source = RangeFile.hash(url);
+        synchronized (this) { checkOriginal(id, source); }
+        // DNS can block. Do not hold the scheduler lock while checking the address.
+        if (!publicDestination(url)) throw new IOException("请检查网络和原 HTTPS 链接。");
+        synchronized (this) {
+            Task task = checkOriginal(id, source);
+            remember(task, url);
+            task.url = url;
+            task.missingOriginal = false;
+            resume(Collections.singletonList(id));
+        }
+    }
+
+    private Task checkOriginal(String id, String source) throws IOException {
+        Task task = tasks.get(id);
+        if (!enabled || shutdown || task == null || task.reserved || !task.requiresOriginalLink()
+                || Publication.journal(folderFor(id)).exists())
+            throw new IOException("任务状态已改变，请刷新后重试。");
+        if (!source.equals(task.sourceHash))
+            throw new IOException("与原链接不一致，请核对完整链接和参数。原任务未变更。");
+        return task;
     }
 
     public void resume(Collection<String> ids) {
@@ -666,7 +785,7 @@ public final class GeneralDownloadManager {
                     // A process may have died after persisting cancellation but before release().
                     if (ST_CANCELLED.equals(t.status) && !discardCancelled(t)) continue;
                     if (t.needsLink() && !Publication.journal(folderFor(t.id)).exists()) {
-                        t.message = "请重新提交原链接以继续下载。";
+                        t.recoveryHint();
                         continue;
                     }
                     t.netHeld = false;
@@ -678,6 +797,19 @@ public final class GeneralDownloadManager {
             }
         }
         pump();
+    }
+
+    /** Recheck the confirmed batch against live workers, not just the last UI poll. */
+    public synchronized boolean cancelIfUnchanged(Map<String, String> confirmed) {
+        if (shutdown || confirmed.isEmpty()) return false;
+        for (Map.Entry<String, String> entry : confirmed.entrySet()) {
+            Task t = tasks.get(entry.getKey());
+            if (t == null || !entry.getValue().equals(t.status)
+                    || ST_DONE.equals(t.status) || ST_SAVING.equals(t.status)
+                    || ST_CANCELLED.equals(t.status)) return false;
+        }
+        cancel(confirmed.keySet());
+        return true;
     }
 
     public void cancel(Collection<String> ids) {
@@ -709,6 +841,7 @@ public final class GeneralDownloadManager {
             if (GeneralFileTransfer.discardPartial(new File(dir, "primary"),
                     !t.actualSha256.isEmpty() || !t.productUri.isEmpty() || Publication.journal(dir).exists()
                             || !prefs.getString("pub." + t.id + ".uri", "").isEmpty())) {
+                t.savedOffset = t.savedTotal = 0;
                 t.done = t.speedBps = 0;
                 t.message = t.errorCode = "";
             }
@@ -718,6 +851,21 @@ public final class GeneralDownloadManager {
             t.resumePending = false;
             return false;
         }
+    }
+
+    /** Single-row confirmations bind the displayed name and status to the same live task. */
+    public synchronized boolean cancelOneIfUnchanged(String id, String status, String filename) {
+        Task task = tasks.get(id);
+        return task != null && task.filename.equals(filename) && task.status.equals(status)
+                && cancelIfUnchanged(Collections.singletonMap(id, status));
+    }
+
+    public synchronized boolean removeRecordIfUnchanged(String id, String status, String filename) {
+        Task task = tasks.get(id);
+        if (shutdown || task == null || !task.filename.equals(filename) || !task.status.equals(status)
+                || ST_RUNNING.equals(status) || ST_SAVING.equals(status)) return false;
+        remove(id, false);
+        return !tasks.containsKey(id);
     }
 
     public synchronized void remove(String id, boolean deleteProduct) {
@@ -927,7 +1075,7 @@ public final class GeneralDownloadManager {
                 synchronized (this) {
                     if (ST_RUNNING.equals(t.status)) {
                         t.status = ST_PAUSED;
-                        t.message = "请重新提交原链接以继续下载。";
+                        t.recoveryHint();
                     }
                 }
                 return;
@@ -990,6 +1138,7 @@ public final class GeneralDownloadManager {
         t.rateControl = null;
         t.speedBps = 0;
         activeConns.remove(t.id);
+        if (t.previewable() && !t.resumePending && t.actualSha256.isEmpty()) refreshPreview(t);
         t.worker = null;
         t.localOnly = false;
         t.reserved = false;

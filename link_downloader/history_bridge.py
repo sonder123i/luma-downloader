@@ -181,11 +181,12 @@ class HistoryBridge(QObject):
             self._fail(str(error))
         return False
 
-    def relocate(self, entry: HistoryEntry, file: HistoryFile, target: Path, *, confirmed=False) -> bool:
+    def relocate(self, entry: HistoryEntry, file: HistoryFile, target: Path, *, confirmed=False,
+                 expected_stamp=None) -> bool:
         if self.store is None:
             return False
         try:
-            if not self.store.relocate(entry, file, Path(target), confirmed=confirmed):
+            if not self.store.relocate(entry, file, Path(target), confirmed=confirmed, expected_stamp=expected_stamp):
                 return False
         except (HistoryStorageError, OSError, ValueError, TypeError):
             return False

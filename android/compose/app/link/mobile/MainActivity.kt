@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
                 GlasmioPreviewApp(viewModel = viewModel)
+                ShareReplacementDialog(viewModel)
             }
             return
         }
@@ -224,6 +225,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                ShareReplacementDialog(viewModel)
                 LinkAppShell(
                     uiState = uiState,
                     viewModel = viewModel,
@@ -246,6 +248,25 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
     }
 
+    @Composable
+    private fun ShareReplacementDialog(model: LinkViewModel) {
+        val request by model.incomingShare.collectAsStateWithLifecycle()
+        val pending = request ?: return
+        androidx.compose.runtime.key(pending) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { model.resolveShare(pending, false) },
+                title = { Text("解析新分享？") },
+                text = { Text("将替换首页输入和解析结果，已加入下载的任务不受影响。") },
+                confirmButton = {
+                    TextButton(onClick = { model.resolveShare(pending, true) }) { Text("替换并解析") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { model.resolveShare(pending, false) }) { Text("保留当前内容") }
+                },
+            )
+        }
+    }
+
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         if (intent.action == "app.link.FILES") {
@@ -260,7 +281,7 @@ class MainActivity : ComponentActivity() {
             AndroidUpdateManager.requestOpenDialog()
             return
         }
-        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+        if (intent.action == Intent.ACTION_SEND && intent.type?.substringBefore(';')?.trim().equals("text/plain", ignoreCase = true)) {
             intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.let { shared ->
                 viewModel.handleIncomingShareText(shared)
             }
@@ -762,7 +783,7 @@ private fun LinkAppShell(
             discardTarget = uiState.discardTarget,
             resetCheckTarget = uiState.resetCheckTarget,
             forgetTarget = uiState.forgetTarget,
-            showRemoveIdleConfirm = uiState.showRemoveIdleConfirm,
+            removeIdleCount = uiState.pendingRemoval.size,
             biliPickerModal = uiState.biliPickerModal,
             onDismissBatchModal = viewModel::dismissBatchModal,
             onConfirmBatchQueue = viewModel::confirmBatchQueue,

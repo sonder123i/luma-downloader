@@ -4,6 +4,7 @@
 
 | 任务 | 入口 |
 | --- | --- |
+| 商业级质量与发布 | [双端计划](plans/LUMA-QUALITY.md) · [M1～M8 任务与验收](plans/LUMA-MILESTONES.md) · [Q0 基线](history/LUMA-Q0-20261228.md) · [选集与调度](plans/LUMA-Q1-DISPATCH.md) · [断点与原链接](plans/LUMA-Q1-RECOVERY.md) · [文件、成品与整理](plans/LUMA-Q1-FILES.md) |
 | Android 分阶段对齐 | [S01～S18 路线图、开工提示词和验收标准](plans/android-alignment/README.md) · [从下载稳定性开始](plans/android-alignment/S01.md) |
 | Android 国内平台 | [抖音、小红书、快手解析与下载开发提示词](plans/ANDROID-CN-MEDIA-START.md) |
 | Android | [B4 真机收尾](history/ANDROID-B4-STATUS-20261226.md) · [首版封版收尾报告](plans/android-release-closeout/CLOSEOUT.md) · [A12B–A18 分阶段提示词](plans/android-next/README.md) · [开源项目调研与首版建议](plans/ANDROID-OSS-RESEARCH.md) · [A11 原型与历史验收](../android/README.md) · [P0 与站点离线报告 20261227](history/ANDROID-P0-SITES-OFFLINE-20261227.md) |

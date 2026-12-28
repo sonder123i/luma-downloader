@@ -53,14 +53,14 @@ _RANGE_TOKEN = re.compile(r"^(\d+)(?:\s*[-–—]\s*(\d+))?$")
 _SKIP_COLLECTIONS = {"collection", "space", "favorites", "playlist", "douyin_series"}
 
 
-def parse_number_ranges(text: Any, limit: int) -> tuple[int, ...]:
+def parse_number_ranges(text: Any, limit: int, *, available: Iterable[int] | None = None) -> tuple[int, ...]:
     """Validate ``1-3,5,8`` against ``limit``; any bad token rejects all."""
     raw = str(text or "").strip()
     if not raw:
         raise ValueError("请输入序号范围，例如 1-3,5,8")
     if limit < 1:
         raise ValueError("当前没有可选择的条目")
-    numbers: set[int] = set()
+    intervals = []
     for part in raw.replace("，", ",").split(","):
         token = part.strip()
         if not token:
@@ -76,8 +76,26 @@ def parse_number_ranges(text: Any, limit: int) -> tuple[int, ...]:
             raise ValueError(f"范围倒序：“{token}”")
         if end > limit:
             raise ValueError(f"序号超出范围：“{token}”（当前最大 {limit}）")
-        numbers.update(range(start, end + 1))
-    return tuple(sorted(numbers))
+        intervals.append((start, end))
+    merged = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    if available is None:
+        return tuple(n for start, end in merged for n in range(start, end + 1))
+    # Sparse episode numbers can span far more values than the visible rows.
+    result = []
+    index = 0
+    for number in sorted(set(available)):
+        while index < len(merged) and merged[index][1] < number:
+            index += 1
+        if index == len(merged):
+            break
+        if merged[index][0] <= number:
+            result.append(number)
+    return tuple(result)
 
 
 def filter_episodes(items: Iterable[Any], query: str = "", hide_selected: bool = False) -> list[dict[str, Any]]:

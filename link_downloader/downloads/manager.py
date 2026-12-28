@@ -13,9 +13,10 @@ from .context import OpToken, TaskContext
 from .engine_select import EngineRegistry, select_engine
 from .errors import DownloadError
 from .models import PERSISTENT_TASK_FIELDS, DownloadRequest, make_plan
-from .. import queue_publish, queue_privacy
+from .. import queue_publish, queue_privacy, stage_cleanup
+from ..file_guard import remove_verified
 from .native_engine import NativeEngine
-from .persist import atomic_write_json, read_json
+from .persist import atomic_write_json, read_json, source_id
 from .probe import probe_resource, categorize, safe_filename
 from .ratelimit import TokenBucket, DualPacer
 
@@ -67,6 +68,10 @@ class DownloadManager:
                 if not isinstance(item, dict) or not isinstance(item.get("taskId"), str):
                     continue
                 clean = {k: v for k, v in item.items() if k in PERSISTENT_TASK_FIELDS}
+                if "expectedSha256" not in clean:
+                    # Old failed jobs could have overwritten the supplied digest with bad bytes.
+                    clean["expectedSha256"] = (None if clean.get("errorCode") == "checksum_mismatch"
+                                               else clean.get("sha256") or "")
                 clean.setdefault("createdAt", time.time())
                 clean.setdefault("updatedAt", clean["createdAt"])
                 binding = item.get("_binding")
@@ -82,7 +87,12 @@ class DownloadManager:
                     clean["status"] = "scheduled"
                 # Private/signed URLs are never persisted; after restart the task
                 # requires the user to paste the full link again.
-                if clean.get("authRequired"):
+                if clean.get("authRequired") and not clean.get("sourceId"):
+                    self._migrate_source(clean)
+                if clean["expectedSha256"] is None:
+                    clean.update(status="failed", errorCode="checksum_mismatch",
+                                 errorMessage="旧任务缺少原始校验值，请用原校验值新建下载。", errorAction="check_url")
+                elif clean.get("authRequired") and clean.get("status") != "completed":
                     clean["status"] = "paused"
                     clean["errorCode"] = "auth_required"
                     clean["errorMessage"] = queue_privacy.REPASTE_ERROR
@@ -162,6 +172,7 @@ class DownloadManager:
                     if t.get("status") in ("running", "probing", "queued", "scheduled"):
                         ctx = self._ops.get(t["taskId"])
                         if ctx is not None:
+                            ctx.resume_after_pause = False
                             ctx.op.pause()
                         else:
                             t["status"] = "paused"
@@ -241,7 +252,11 @@ class DownloadManager:
             for tid in running:
                 ctx = self._ops.get(tid)
                 if ctx is not None:
-                    ctx.op.cancel()
+                    # Closing the application must not discard a resumable native stage.
+                    ctx.resume_after_pause = False
+                    ctx.op.pause()
+                elif self._tasks[tid]["status"] == "probing":
+                    self._tasks[tid]["status"] = "paused"
         if self.aria2 is not None:
             self.aria2.shutdown()
         if self._scheduler_thread is not None:
@@ -323,13 +338,14 @@ class DownloadManager:
                 }
                 # _binding is runtime + persisted separately in allowed fields? Persist stage binding safely:
                 task["_binding"] = binding
+                task["expectedSha256"] = task["sha256"]
                 self._tasks[task_id] = task
                 self._task_buckets[task_id] = TokenBucket(task["speedLimitBps"])
                 if item.get("headers"):
                     self._headers[task_id] = dict(item["headers"])
-                if privacy.auth_required:
-                    task["authRequired"] = True
                 if privacy.raw is not None:
+                    task["authRequired"] = True
+                    task["sourceId"] = source_id(task_id, url)
                     self._raw_urls[task_id] = privacy.raw
                 existing_norm.add(normalize_for_dedup(url))
                 ids.append(task_id)
@@ -378,6 +394,7 @@ class DownloadManager:
                     continue
                 ctx = self._ops.get(tid)
                 if ctx is not None:
+                    ctx.resume_after_pause = False
                     ctx.op.pause()
                 if t["status"] in ("queued", "scheduled", "probing", "failed"):
                     t["status"] = "paused"
@@ -386,13 +403,71 @@ class DownloadManager:
             self._wake_event.set()
         self._notify_changed()
 
+    @staticmethod
+    def _migrate_source(task: dict) -> None:
+        binding = task.get("_binding")
+        if not binding or not task.get("saveDir"):
+            return
+        parent = Path(task["saveDir"])
+        stage = parent / binding["name"]
+        if not stage_cleanup.stage_owned(stage, binding["token"], parent=parent):
+            return
+        path = stage / "segments.json"
+        meta = read_json(path)
+        if not isinstance(meta, dict):
+            return
+        raw = meta.get("url")
+        if isinstance(raw, str):
+            try:
+                if queue_privacy.stored_url(raw) != task.get("url"):
+                    return
+            except ValueError:
+                return
+            meta.pop("url")
+            meta.update(version=2, sourceId=source_id(task["taskId"], raw))
+            try:
+                atomic_write_json(path, meta)
+            except OSError:
+                return
+        if meta.get("version") == 2 and isinstance(meta.get("sourceId"), str):
+            task["sourceId"] = meta["sourceId"]
+
+    def resume_with_original_link(self, tid: str, url: str) -> bool:
+        url = url.strip()
+        with self._lock:
+            task = self._tasks.get(tid)
+            if (not task or task.get("status") != "paused" or not task.get("authRequired")
+                    or tid in self._active or tid in self._raw_urls or not url
+                    or task.get("sourceId") != source_id(tid, url)):
+                return False
+            old = task.copy()
+            task.update(status="queued", errorCode="", errorMessage="", errorAction="",
+                        scheduleStart=0, updatedAt=time.time())
+            try:
+                self._persist_locked()
+            except OSError:
+                task.clear()
+                task.update(old)
+                return False
+            self._raw_urls[tid] = url
+        self._wake_event.set()
+        self._notify_changed()
+        return True
+
     def resume(self, task_ids: list[str] | str, *, fresh: bool = False) -> None:
         for tid in self._as_list(task_ids):
             with self._lock:
                 t = self._tasks.get(tid)
                 if not t:
                     continue
+                ctx = self._ops.get(tid)
+                if t["status"] == "running" and ctx and ctx.is_paused() and not fresh:
+                    # Let the writer commit its checkpoint before scheduling a new attempt.
+                    ctx.resume_after_pause = True
+                    continue
                 if t["status"] not in ("paused", "failed", "cancelled", "scheduled"):
+                    continue
+                if t.get("expectedSha256", "") is None or (t.get("authRequired") and tid not in self._raw_urls):
                     continue
                 t["status"] = "queued"
                 t["errorCode"] = t["errorMessage"] = t["errorAction"] = ""
@@ -419,13 +494,16 @@ class DownloadManager:
             self._wake_event.set()
         self._notify_changed()
 
-    def retry(self, task_ids: list[str] | str, *, fresh: bool = False) -> None:
+    def retry(self, task_ids: list[str] | str, *, fresh: bool = False) -> int:
+        accepted = 0
         for tid in self._as_list(task_ids):
             with self._lock:
                 t = self._tasks.get(tid)
-                if not t:
+                if not t or tid in self._active:
                     continue
                 if t["status"] not in ("failed", "cancelled", "paused"):
+                    continue
+                if t.get("expectedSha256", "") is None or (t.get("authRequired") and tid not in self._raw_urls):
                     continue
                 t["status"] = "queued"
                 t["retryCount"] = int(t.get("retryCount") or 0) + 1
@@ -434,24 +512,24 @@ class DownloadManager:
                     t["_force_fresh"] = True
                 t["updatedAt"] = time.time()
                 self._persist_locked()
+                accepted += 1
             self._wake_event.set()
         self._notify_changed()
+        return accepted
 
     def remove(self, task_ids: list[str] | str, *, delete_file: bool = False) -> None:
         """Remove task records. delete_file only ever deletes verified published files when explicitly requested."""
+        products = []
         for tid in self._as_list(task_ids):
             with self._lock:
                 t = self._tasks.get(tid)
-                if not t or t["status"] in ("running", "probing"):
+                if not t or tid in self._active or t["status"] in ("running", "probing"):
                     continue
-                if delete_file and t.get("status") == "completed":
-                    p = Path(t["saveDir"]) / t["filename"]
-                    # Never delete if file replaced since completion (mtime/size mismatch unknown -> skip)
-                    if p.is_file() and not p.is_symlink() and (t.get("size") is None or p.stat().st_size == t["size"]):
-                        try:
-                            p.unlink()
-                        except OSError:
-                            pass
+                if delete_file and t.get("status") == "completed" and t.get("publishedIdentity"):
+                    name = t["filename"]
+                    if Path(name).name == name and ":" not in name:
+                        products.append((Path(t["saveDir"]) / name, t["publishedIdentity"],
+                                         t.get("size"), t.get("sha256")))
                 binding = t.get("_binding")
                 if isinstance(binding, dict) and binding.get("name") and binding.get("token"):
                     try:
@@ -463,7 +541,9 @@ class DownloadManager:
                 self._task_buckets.pop(tid, None)
                 self._headers.pop(tid, None)
                 self._raw_urls.pop(tid, None)
-            self._persist_locked()
+                self._persist_locked()
+        for product in products:
+            remove_verified(*product)
         self._notify_changed()
         self._wake_event.set()
 
@@ -506,7 +586,7 @@ class DownloadManager:
                       missed_policy: str = "run_now") -> None:
         with self._lock:
             t = self._tasks.get(task_id)
-            if not t:
+            if not t or t.get("expectedSha256", "") is None or (t.get("authRequired") and task_id not in self._raw_urls):
                 return
             t["scheduleStart"] = float(start_at or 0)
             t["scheduleEnd"] = float(end_at or 0)
@@ -541,11 +621,14 @@ class DownloadManager:
         now = time.time()
         to_start = []
         with self._lock:
+            if self._stop_event.is_set():
+                return
             for tid, t in list(self._tasks.items()):
                 # Schedule end window
                 if t["status"] == "running" and t.get("scheduleEnd") and now >= t["scheduleEnd"]:
                     ctx = self._ops.get(tid)
                     if ctx is not None:
+                        ctx.resume_after_pause = False
                         ctx.op.pause()
                     continue
                 if t["status"] != "scheduled":
@@ -603,9 +686,8 @@ class DownloadManager:
         try:
             with self._lock:
                 t = self._tasks.get(tid)
-                if not t or t["status"] not in ("probing", "queued"):
+                if not t or t["status"] != "probing":
                     return
-                t["status"] = "running"
                 t["updatedAt"] = time.time()
                 raw_url = self._raw_urls.get(tid)
                 if t.get("authRequired") and not raw_url:
@@ -621,19 +703,16 @@ class DownloadManager:
                 conn_want = t.get("_planned_conns", int(t["connections"]))
                 t_size = t.get("size")
                 range_sup = bool(t.get("rangeSupported"))
-                etag = t.get("etag") or ""
                 # Size only known after probe: if unknown, probe first unless explicit known.
-            if t_size is None or not t.get("_probed"):
+            if t_size is None or not t.get("_probed") or t.get("_force_fresh"):
                 try:
                     info = probe_resource(url, headers=headers, timeout=12.0, resolver=self._resolver)
                     with self._lock:
                         t = self._tasks.get(tid)
-                        if not t:
+                        if not t or t["status"] != "probing":
                             return
                         t["size"] = info.size if info.size is not None else t.get("size")
-                        if not etag:
-                            t["etag"] = info.etag
-                            etag = info.etag
+                        t["etag"] = info.etag
                         t["rangeSupported"] = bool(info.range_supported and info.size is not None)
                         range_sup = t["rangeSupported"]
                         t["resumeSupported"] = info.resume_supported
@@ -644,8 +723,6 @@ class DownloadManager:
                             raise DownloadError("not_a_file")
                         t["_probed"] = True
                         self._persist_locked()
-                        if t["status"] == "paused":
-                            return
                 except DownloadError as exc:
                     self._finish(tid, status="failed", error_code=exc.code,
                                  error_message=exc.message, error_action=exc.action, started=started)
@@ -664,8 +741,7 @@ class DownloadManager:
 
             with self._lock:
                 t = self._tasks.get(tid)
-                if not t or t["status"] == "cancelled":
-                    self._release_slot(tid, origin, t.get("_planned_conns", 1) if t else 1)
+                if not t or t["status"] != "probing":
                     return
                 t["engineUsed"] = engine_id
                 plan = make_plan(
@@ -695,22 +771,24 @@ class DownloadManager:
                 headers=headers, size=t.get("size"), etag=t.get("etag") or "",
                 last_modified=t.get("lastModified") or "", mime_type=t.get("mimeType") or "",
                 range_supported=range_sup, resume_supported=bool(t.get("resumeSupported")),
-                expected_sha256=t.get("sha256") if t.get("sha256") and len(str(t.get("sha256"))) == 64 else "",
+                expected_sha256=t.get("expectedSha256") or "",
                 connections=plan.connections,
                 speed_limit_bps=int(t.get("speedLimitBps") or 0),
                 engine_preference=pref, conflict_policy=t.get("conflictPolicy") or "rename",
                 category=t.get("category") or "other", part_name=t.get("partName") or "payload.part",
-                force_fresh=bool(t.pop("_force_fresh", False)),
+                force_fresh=bool(t.get("_force_fresh", False)),
             )
             op = OpToken()
             with self._lock:
-                if t["status"] == "cancelled" or tid not in self._active:
+                if t["status"] != "probing" or tid not in self._active:
                     return
+                t.pop("_force_fresh", None)
+                t["status"] = "running"
                 ctx = TaskContext(
                     task_id=tid, attempt=int(t.get("retryCount", 0)) + 1,
                     binding=t["_binding"],
                     pacer=DualPacer(self.global_bucket, self._task_buckets.setdefault(tid, TokenBucket(t["speedLimitBps"]))),
-                    op=op, emit_progress=lambda p, tid=tid: self._on_progress(tid, p),
+                    op=op, emit_progress=lambda p: self._on_progress(tid, op, p),
                     auto_retries=int(t.get("autoRetries", 3)), total_ref=[t.get("size")],
                 )
                 self._ops[tid] = ctx
@@ -723,36 +801,41 @@ class DownloadManager:
             except Exception:
                 pass
 
-            result = engine.run(request, plan, ctx)
+            try:
+                result = engine.run(request, plan, ctx)
+            except DownloadError as exc:
+                self._finish(tid, status="failed", started=started, engine_used=engine_id,
+                             error_code=exc.code, error_message=exc.message, error_action=exc.action)
+                return
+            except Exception:
+                # The executor does not surface worker exceptions to the UI.
+                # Never include engine exception text (it can contain a signed URL).
+                self._finish(tid, status="failed", started=started, engine_used=engine_id,
+                             error_code="engine_crashed", error_message="下载引擎异常停止，请核对文件后重试。",
+                             error_action="retry")
+                return
             with self._lock:
                 current = self._tasks.get(tid)
-                cancelled_after = current is None or (current["status"] == "cancelled" and result.status != "cancelled")
-            # Late callback protection: a cancelled or superseded task never overwrites status.
-            if cancelled_after:
-                if result.status == "completed" and result.path:
-                    # Keep finished file on disk (never delete user files), mark cancelled honestly.
-                    pass
-                return
+                if current is None or current["status"] != "running":
+                    return
 
             if result.status == "completed":
                 self._finish(tid, status="completed", path=result.path, size=result.size,
+                             published_identity="" if result.skipped else result.published_identity,
                              sha256=result.sha256, checksum_verified=result.checksum_verified,
                              engine_used=engine_id, started=started, error_message="同名文件已存在，已跳过。" if result.skipped else "")
             elif result.status == "paused":
                 self._finish(tid, status="paused", size=result.size or None,
-                             engine_used=engine_id, started=started, error_message="已暂停，断点已保留。")
+                             engine_used=engine_id, started=started, error_message=result.error_message or "已暂停。")
             elif result.status == "cancelled":
                 self._finish(tid, status="cancelled", started=started, error_message="已取消。")
             else:
                 # If aria2 failed before producing output and user chose auto, retry on native.
                 if engine_id == "aria2" and pref == "auto" and result.error_code in ("engine_unavailable", "engine_crashed", "rpc_lost"):
                     with self._lock:
-                        if tid in self._tasks and self._tasks[tid]["status"] != "cancelled":
-                            self._tasks[tid]["engineRequested"] = "native"
-                    # Requeue for native fallback.
-                    with self._lock:
                         cur = self._tasks.get(tid)
-                        if cur:
+                        if cur and cur["status"] == "running":
+                            cur["engineRequested"] = "native"
                             cur["status"] = "queued"
                             cur["errorMessage"] = "aria2 不可用，已自动回退原生引擎。"
                             self._persist_locked()
@@ -761,7 +844,8 @@ class DownloadManager:
                              error_message=result.error_message or "下载失败。",
                              error_action=result.error_action or "retry",
                              size=result.size if result.size else None,
-                             sha256=result.sha256 or None, engine_used=engine_id, started=started)
+                             checksum_verified=False if result.error_code == "checksum_mismatch" else None,
+                             engine_used=engine_id, started=started)
         finally:
             with self._lock:
                 t = self._tasks.get(tid)
@@ -783,10 +867,11 @@ class DownloadManager:
             self._conn_used = max(0, self._conn_used - held_conns)
         self._wake_event.set()
 
-    def _on_progress(self, tid: str, p) -> None:
+    def _on_progress(self, tid: str, op: OpToken, p) -> None:
         with self._lock:
             t = self._tasks.get(tid)
-            if not t or t["status"] in ("completed", "failed", "cancelled"):
+            ctx = self._ops.get(tid)
+            if not t or t["status"] != "running" or ctx is None or ctx.op is not op:
                 return
             if p.status in ("paused", "cancelled"):
                 return
@@ -802,15 +887,20 @@ class DownloadManager:
         self._notify_changed()
 
     def _finish(self, tid: str, *, status: str, started: float, path: str = "", size: int | None = None,
+                published_identity: str = "",
                 sha256: str = "", checksum_verified=None, engine_used: str = "",
                 error_code: str = "", error_message: str = "", error_action: str = "") -> None:
         with self._lock:
             t = self._tasks.get(tid)
             if not t:
                 return
-            # Never overwrite a user cancellation with a late completion.
-            if t["status"] == "cancelled" and status != "cancelled":
+            # A pause, cancellation or requeue while probing supersedes that attempt.
+            if t["status"] not in ("probing", "running"):
                 return
+            ctx = self._ops.get(tid)
+            if status == "paused" and ctx and ctx.resume_after_pause:
+                status = "queued"
+                error_message = ""
             t["status"] = status
             if path:
                 t["filename"] = Path(path).name
@@ -831,6 +921,7 @@ class DownloadManager:
             t["elapsedSec"] = round(max(0.01, time.monotonic() - started), 3) if status in ("completed", "failed") else t.get("elapsedSec", 0)
             t["updatedAt"] = now
             if status == "completed":
+                t["publishedIdentity"] = published_identity
                 t["completedAt"] = now
             self._persist_locked()
         self._notify_changed()

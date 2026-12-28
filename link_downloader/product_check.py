@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 from fractions import Fraction
 from .output_plan import stem
+from .output_verify import check_duration
 from .source_choice import dynamic
 
 
@@ -42,11 +43,12 @@ def inspect_probe(raw, request=None, *, audio=False, expected_duration=None):
         fps=float(Fraction(v["avg_frame_rate"]))
         if min(width,height)<=0 or not math.isfinite(duration) or duration<=0 or not 0<fps<10000:
             raise ValueError
-        if (type(expected_duration) in (int,float) and expected_duration>0
-                and abs(duration-expected_duration)>max(4,expected_duration*.025)):
-            raise OutputError("成品时长与源视频明显不符，请重新解析。")
         codec=v["codec_name"]
         tracks=[s for s in streams if s["codec_type"]=="audio"]
+        try:
+            check_duration(expected_duration, duration, [v, *tracks])
+        except ValueError:
+            raise OutputError("成品或音视频轨时长与源视频不符，请重新解析。") from None
         if audio and not tracks:
             raise OutputError("成品缺少预期音轨。")
         for s in [v,*tracks]:

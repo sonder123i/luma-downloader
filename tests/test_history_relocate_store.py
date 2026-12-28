@@ -22,6 +22,17 @@ class RelocationTest(unittest.TestCase):
         self.entry, = self.store.search()
         self.file, = self.entry.files
 
+    def test_same_size_replacement_after_confirmation_is_not_bound(self):
+        from link_downloader.library import local_info
+        stamp = local_info(self.new)[1]
+        kept = self.new.with_suffix(".original")
+        self.new.rename(kept)
+        self.new.write_bytes(b"alt")
+        self.assertFalse(self.store.relocate(self.entry, self.file, self.new, confirmed=True, expected_stamp=stamp))
+        self.assertEqual(self.store.page(product=("video", "t"))[1][0].files[0].path, self.old)
+        self.assertEqual(self.store.page(product=("quark", "t"))[0], 0)
+        self.assertEqual((kept.read_bytes(), self.new.read_bytes()), (b"new", b"alt"))
+
     def test_reopen_and_stale_completion(self):
         self.assertTrue(self.store.relocate(self.entry, self.file, self.new))
         self.assertEqual(self.store.record_completed(source="video", task_id="t", file_path=self.old), "conflict")

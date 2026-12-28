@@ -33,6 +33,7 @@ class TaskContext:
     emit_progress: object
     auto_retries: int = 3
     total_ref: list | None = None
+    resume_after_pause: bool = False
 
     def is_cancelled(self) -> bool:
         return self.op.cancelled.is_set()

@@ -21,11 +21,11 @@ PERSISTENT_TASK_FIELDS = frozenset({
     "size", "downloadedBytes", "transferredBytes", "status", "priority",
     "engineRequested", "engineUsed", "engineExternalId", "connections",
     "etag", "lastModified", "mimeType", "rangeSupported", "resumeSupported",
-    "sha256", "checksumVerified", "errorCode", "errorMessage", "errorAction",
+    "sha256", "expectedSha256", "checksumVerified", "errorCode", "errorMessage", "errorAction",
     "retryCount", "autoRetries", "speedLimitBps", "globalEnabled",
     "scheduleStart", "scheduleEnd", "scheduleMissedPolicy", "createdAt", "updatedAt",
     "completedAt", "elapsedSec", "avgSpeedBps", "peakSpeedBps", "partName", "segments",
-    "conflictPolicy", "schedulePolicyEnabled", "authRequired",
+    "conflictPolicy", "schedulePolicyEnabled", "authRequired", "sourceId", "publishedIdentity",
 })
 
 # Only session-memory fields on a live request.
@@ -134,6 +134,7 @@ class DownloadResult:
     error_message: str = ""
     error_action: str = ""
     skipped: bool = False
+    published_identity: str = ""
 
 
 @dataclass

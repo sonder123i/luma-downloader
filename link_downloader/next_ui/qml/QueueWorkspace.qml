@@ -19,6 +19,34 @@ Item {
     readonly property var groups: ({"attention":"需处理", "running":"进行中", "queued":"等待中", "paused":"已暂停",
                                     "completed":"已完成", "failed":"失败", "ended":"已结束"})
     property string expandedKey: ""
+    T.Popup {
+        id: productConfirm
+        readonly property var pending: queueRoot.stage.pendingRelocate || ({})
+        visible: queueRoot.visible && Boolean(pending.fromQueue && pending.active)
+        modal: true; focus: true
+        anchors.centerIn: parent
+        width: Math.min(420, queueRoot.width - 24)
+        height: productPrompt.implicitHeight + 32
+        padding: 16
+        background: Rectangle { color: tokens.cardSurface; radius: tokens.radiusContent; border.width: 1; border.color: tokens.borderHairline }
+        onClosed: if (pending.fromQueue) queueRoot.stage.cancelHistoryRelocate()
+        contentItem: Column {
+            id: productPrompt
+            spacing: 12
+            Label { width: parent.width; text: productConfirm.pending.fileName || ""; font.bold: true; elide: Text.ElideMiddle }
+            Label { width: parent.width; text: productConfirm.pending.message || ""; wrapMode: Text.Wrap; maximumLineCount: 8 }
+            Row {
+                anchors.right: parent.right
+                spacing: 8
+                Action { text: "取消"; onClicked: queueRoot.stage.cancelHistoryRelocate() }
+                Action {
+                    objectName: "confirmQueueProduct"
+                    text: "确认关联"; primary: true
+                    onClicked: queueRoot.stage.confirmHistoryRelocate()
+                }
+            }
+        }
+    }
     PanRecoveryPanel {
         tokens: queueRoot.tokens
         bridge: queueRoot.stage.panRecovery || null
@@ -309,10 +337,10 @@ Item {
                     spacing: 4
                     Action {
                         objectName: "queueClearCompleted"
-                        visible: queueRoot.summary.completed > 0
-                        soft: true; text: "清除已完成"
-                        Accessible.name: "清除已完成任务记录，不删除硬盘文件"
-                        onClicked: stage.clearCompletedTasks()
+                        visible: qModel.visibleCompletedCount > 0
+                        soft: true; text: "清除已完成 (" + qModel.visibleCompletedCount + ")"
+                        Accessible.name: "清除当前筛选下已完成任务记录，不删除硬盘文件"
+                        onClicked: stage.clearVisibleCompleted()
                     }
                     Action {
                         objectName: "queueSelect"

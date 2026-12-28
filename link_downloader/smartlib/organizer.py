@@ -20,6 +20,7 @@ import time
 import uuid
 from pathlib import Path
 
+from ..file_guard import file_identity, locked_read, remove_verified
 from .files import sha256_of
 from .store import SmartLibraryStore, is_temporary_file
 from .templates import OutputPlanItem, fields_from_resource, is_within_base, plan_output
@@ -34,7 +35,7 @@ class CrossVolumeNeeded(OSError):
 def preview_organize(store: SmartLibraryStore, resource_ids: list[str], *,
                      template: str, base_dir: str | Path = "",
                      category: str = "none", custom_dir_template: str = "",
-                     conflict: str = "rename", now=None) -> dict:
+                     conflict: str = "rename", now=None, defer_checks=False) -> dict:
     """Build an explicit operation list without touching disk or DB."""
     items = []
     reserved: set[str] = set()
@@ -78,50 +79,113 @@ def preview_organize(store: SmartLibraryStore, resource_ids: list[str], *,
             "missingFields": po.missing_fields, "warnings": po.warnings,
             "error": "" if (po.ok and changed) else (po.error or "文件无需移动"),
         })
-    return {"ok": True, "items": items, "actionable": sum(1 for i in items if i.get("ok")),
-            "errors": errors, "baseDir": str(base) if base else ""}
+    preview = {"ok": True, "items": items, "actionable": sum(1 for i in items if i.get("ok")),
+               "errors": errors, "baseDir": str(base) if base else ""}
+    return preview if defer_checks else check_sources(preview)
 
 
-def _move_verified(src: Path, dst: Path) -> str:
-    """Move a file safely; return 'rename' (same volume) or 'copy_verified' (cross)."""
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    # Refuse symlink targets on the chain above the final parent.
+def check_sources(preview: dict) -> dict:
+    """Capture an execution precondition for every file shown in the preview."""
+    for item in preview["items"]:
+        if not item.get("ok"):
+            continue
+        try:
+            src = Path(item["src"])
+            st = src.lstat()
+            identity = file_identity(st)
+            if not identity or src.resolve(strict=True) != src or is_temporary_file(str(src)):
+                raise ValueError
+            digest = sha256_of(src)
+            if file_identity(src.lstat()) != identity:
+                raise ValueError
+            item.update(sourceIdentity=identity, sourceSha256=digest, size=st.st_size)
+        except (OSError, ValueError, RuntimeError):
+            item.update(ok=False, error="无法核对源文件或文件已变化，请重新预览")
+            preview["errors"] += 1
+            preview["actionable"] -= 1
+    return preview
+
+
+def _move_verified(src: Path, dst: Path, identity: str, digest: str) -> tuple[str, str]:
+    """Return the move method and the identity of the published file."""
+    if not identity or not digest or src.resolve(strict=True) != src or dst.resolve() != dst:
+        raise PermissionError("无法核实文件身份或目录发生变化")
+    st = src.lstat()
+    if (file_identity(st) != identity or sha256_of(src) != digest
+            or file_identity(src.lstat()) != identity):
+        raise ValueError("文件自上次确认后已变化，请重新预览")
     if os.path.lexists(str(dst)):
         raise FileExistsError(f"目标已存在，拒绝覆盖：{dst.name}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.resolve() != dst or file_identity(src.lstat()) != identity:
+        raise PermissionError("移动前文件或目录已变化")
     try:
         os.rename(str(src), str(dst))
-        return "rename"
+        if file_identity(dst.lstat()) != identity:
+            raise IOError("移动后文件身份变化，请检查原位置与目标位置")
+        return "rename", identity
     except OSError as exc:
         if getattr(exc, "errno", None) not in (CROSS_VOLUME_EXDEV, 18) and getattr(exc, "winerror", None) not in (17,):
             raise
-    src_size = src.stat().st_size
-    src_hash = sha256_of(src)
-    tmp_dst = dst.with_name(f".smartlib-move-{uuid.uuid4().hex[:8]}.part")
+    src_size = st.st_size
+    tmp_dst = dst.with_name(f".smartlib-move-{uuid.uuid4().hex}.part")
+    copy_id = ""
     try:
-        shutil.copyfile(str(src), str(tmp_dst))
-        if tmp_dst.stat().st_size != src_size or sha256_of(tmp_dst) != src_hash:
+        with src.open("rb") as source, tmp_dst.open("xb") as target:
+            if file_identity(os.fstat(source.fileno())) != identity:
+                raise IOError("复制前源文件已变化")
+            shutil.copyfileobj(source, target, 1024 * 1024)
+        copy_id = file_identity(tmp_dst.lstat())
+        if not copy_id or tmp_dst.stat().st_size != src_size or sha256_of(tmp_dst) != digest:
             raise IOError("跨磁盘复制校验不一致，源文件未删除")
         os.rename(str(tmp_dst), str(dst))
-        # Re-verify final target before removing source. If the final target is
-        # unreadable/corrupt, remove our own copy (dst did not exist before this
-        # call) so a retry is not blocked by a bad destination file.
+        # Keep the verified destination locked until the original is retired.
+        # Never clean up a different file that appeared at the same path.
         try:
-            if dst.stat().st_size != src_size or sha256_of(dst) != src_hash:
-                raise IOError("目标落盘后校验不一致，源文件保留")
+            with locked_read(dst) as target:
+                if (file_identity(os.fstat(target.fileno())) != copy_id or dst.stat().st_size != src_size
+                        or sha256_of(dst) != digest or file_identity(dst.lstat()) != copy_id):
+                    raise IOError("目标落盘后校验不一致，源文件保留")
+                removed = remove_verified(src, identity, src_size, digest)
         except Exception:
-            try:
-                dst.unlink()
-            except OSError:
-                pass
+            if src.exists() and file_identity(src.lstat()) == identity and sha256_of(src) == digest:
+                remove_verified(dst, copy_id, src_size, digest)
             raise
-        src.unlink()
-        return "copy_verified"
+        if not removed:
+            raise IOError("源文件变化或被占用，保留两处文件，请核对")
+        return "copy_verified", copy_id
     finally:
-        if tmp_dst.exists():
-            try:
-                tmp_dst.unlink()
-            except OSError:
-                pass
+        if copy_id and tmp_dst.exists():
+            remove_verified(tmp_dst, copy_id, src_size, digest)
+
+
+def _move_indexed(store, entry, src, dst, identity, digest):
+    rid, aid = entry["resourceId"], entry["artifactId"]
+    resource = store.get_resource(rid)
+    if not resource or not any(a.artifact_id == aid and a.locator == str(src) for a in resource.artifacts):
+        raise ValueError("资源库位置已经变化，请重新预览")
+    method, published_id = _move_verified(src, dst, identity, digest)
+    try:
+        st = dst.lstat()
+        if file_identity(st) != published_id:
+            raise IOError("移动后的文件已变化")
+        with store.tx() as db:
+            updated = db.execute(
+                """UPDATE artifacts SET locator=?, rel_dir=?, file_state='ok', stamp_size=?, stamp_mtime_ns=?,
+                   file_id=?, last_checked=? WHERE artifact_id=? AND resource_id=? AND locator=?""",
+                (str(dst), str(dst.parent), st.st_size, st.st_mtime_ns,
+                 f"{st.st_dev}:{st.st_ino}", time.time(), aid, rid, str(src)))
+            if updated.rowcount != 1:
+                raise ValueError("整理时资源索引发生变化")
+            db.execute("UPDATE resources SET updated_at=? WHERE resource_id=?", (time.time(), rid))
+    except Exception:
+        # Roll back the disk move only if we still own the result and the old path is free.
+        try:
+            _move_verified(dst, src, published_id, digest)
+        except Exception as recovery:
+            raise IOError("索引写入失败且无法安全恢复，请核对两处文件") from recovery
+        raise
+    return method, st
 
 
 def execute_organize(store: SmartLibraryStore, preview: dict, *, confirmed: bool,
@@ -157,22 +221,9 @@ def execute_organize(store: SmartLibraryStore, preview: dict, *, confirmed: bool
             # Refuse if source parent chain suddenly became a symlink.
             if src.is_symlink():
                 raise PermissionError("拒绝整理符号链接")
-            method = _move_verified(src, dst)
-            st = dst.stat()
-            new_sha = ""
-            # Keep integrity stamp in sync with new inode/mtime.
-            with store.tx() as db:
-                db.execute(
-                    """UPDATE artifacts SET locator=?, rel_dir=?, file_state='ok', stamp_size=?, stamp_mtime_ns=?,
-                       file_id=?, last_checked=? WHERE artifact_id=?""",
-                    (str(dst), str(dst.parent), st.st_size, st.st_mtime_ns,
-                     f"{st.st_dev}:{st.st_ino}" if st.st_ino else "", time.time(), it["artifactId"]),
-                )
-                # Keep original receipt linkage (resource_id unchanged).
-                db.execute("UPDATE resources SET updated_at=? WHERE resource_id=?",
-                           (time.time(), it["resourceId"]))
+            method, st = _move_indexed(store, it, src, dst, it.get("sourceIdentity"), it.get("sourceSha256"))
             entry.update(status="moved", method=method, postSize=st.st_size,
-                         postMtimeNs=st.st_mtime_ns, postSha256=sha256_of(dst) if st.st_size <= 128 * 1024 * 1024 else "")
+                         postMtimeNs=st.st_mtime_ns, postIdentity=file_identity(st), postSha256=it["sourceSha256"])
             moved_ok += 1
         except Exception as exc:  # noqa: BLE001 - record per-item failure without aborting batch
             entry.update(status="failed", error=str(exc)[:200])
@@ -224,21 +275,7 @@ def undo_organize(store: SmartLibraryStore, run_id: str, *, confirmed: bool) -> 
             st = cur_target.stat()
             if st.st_size != e.get("postSize"):
                 raise ValueError("文件大小在整理后发生变化，拒绝盲目撤销")
-            if e.get("postSha256") and st.st_size <= 128 * 1024 * 1024:
-                if sha256_of(cur_target) != e["postSha256"]:
-                    raise ValueError("文件内容在整理后发生变化，拒绝盲目撤销")
-            _move_verified(cur_target, orig_src)
-            # Cross-volume undo copies the file (new mtime/inode), so stamp the
-            # restored file from its actual post-move stat rather than the old target.
-            restored_st = orig_src.stat()
-            with store.tx() as db:
-                db.execute(
-                    """UPDATE artifacts SET locator=?, rel_dir=?, file_state='ok', stamp_size=?,
-                       stamp_mtime_ns=?, file_id=?, last_checked=? WHERE artifact_id=?""",
-                    (str(orig_src), str(orig_src.parent), restored_st.st_size, restored_st.st_mtime_ns,
-                     f"{restored_st.st_dev}:{restored_st.st_ino}" if restored_st.st_ino else "",
-                     time.time(), e["artifactId"]),
-                )
+            _move_indexed(store, e, cur_target, orig_src, e.get("postIdentity"), e.get("postSha256"))
             item_res["status"] = "restored"
             undone += 1
         except Exception as exc:  # noqa: BLE001

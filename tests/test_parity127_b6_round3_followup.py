@@ -173,6 +173,85 @@ class Round3QmlAndSafetyTest(unittest.TestCase):
             engine.deleteLater()
             ctrl.shutdown()
 
+    def test_queue_partial_retry_and_relocate_outside_library_filter(self):
+        engine, ctrl, win, _, warnings = create_production_engine(
+            data_dir=self.root, start_engine=False, enable_preview_jobs=False)
+        try:
+            ctrl.navigate("queue")
+            q = ctrl._video_queue
+            q.schedule = lambda: None
+            path = self.root / "clip.mp4"
+            path.write_bytes(b"good")
+            hid = ctrl._history_bridge.record_parsed("video", BV_P1, "Clip")
+            self.assertTrue(ctrl._history_bridge.bind(hid, "ok"))
+            base = dict(provider="video", url=BV_P1, saveDir=str(self.root), height=None, percent=0)
+            self.assertTrue(q.commit_task(dict(base, id="ok", name=path.name, status="completed",
+                                               filePath=str(path), percent=100)))
+            for tid, error in (("net", "HTTP 503"), ("busy", "[WinError 32] timeout")):
+                self.assertTrue(q.commit_task(dict(base, id=tid, name=tid + ".mp4", status="failed", error=error)))
+            ctrl.queueBatch("retry")
+            self.assertEqual([q.tasks[k]["status"] for k in ("ok", "net", "busy")], ["completed", "queued", "failed"])
+            ctrl.recoverTask("video:busy")
+            self.assertEqual(q.tasks["busy"]["status"], "queued")
+            self.assertEqual(path.read_bytes(), b"good")
+            ctrl.historyArchiveModel.query = "nonmatching"
+            ctrl._reload_history_now()
+            self.assertEqual(ctrl.historyArchiveModel.visibleCount, 0)
+            moved = self.root / "updated.mp4"
+            path.rename(moved)
+            def queue_button(name):
+                from PySide6.QtTest import QTest
+                for _ in range(20):
+                    QTest.qWait(20)
+                    items = [win.contentItem()]
+                    while items:
+                        item = items.pop()
+                        if item.objectName() == name and item.isVisible():
+                            return item
+                        items.extend(item.childItems())
+                self.fail("Missing visible queue action " + name)
+
+            self.assertTrue(q.commit_task(dict(base, id="partial", name="partial.mp4", status="paused")))
+            queue_button("queueMore-video:partial").clicked.emit()
+            detail = queue_button("queueDetailRemove-video:partial")
+            detail.clicked.emit()
+            self.assertIn("partial", q.tasks)
+            self.assertEqual(detail.property("text"), "确认清理？")
+            self.assertTrue(q.commit_task(dict(q.tasks["partial"], status="failed", error="HTTP 503")))
+            _APP.processEvents()
+            self.assertEqual(queue_button("queueRemove-video:partial").property("text"), "移除并清理")
+            queue_button("queueMore-video:ok").clicked.emit()
+            with mock.patch("link_downloader.next_ui.controller.QFileDialog.getOpenFileName", return_value=(str(moved), "")):
+                queue_button("queueProduct-video:ok").clicked.emit()
+            self.assertEqual(ctrl._queue_product("video:ok").files[0].path, moved)
+            target = self.root / "other" / moved.name
+            target.parent.mkdir()
+            target.write_bytes(b"same")
+            moved.rename(self.root / "original.mp4")
+            with mock.patch("link_downloader.next_ui.controller.QFileDialog.getOpenFileName", return_value=(str(target), "")):
+                ctrl.relinkTask("video:ok")
+                _APP.processEvents()
+                confirm = win.findChild(object, "confirmQueueProduct")
+                self.assertTrue(confirm.property("visible"))
+                target.write_bytes(b"changed")
+                confirm.clicked.emit()
+                self.assertEqual(ctrl._queue_product("video:ok").files[0].path, moved)
+                ctrl.relinkTask("video:ok")
+                _APP.processEvents()
+                confirm.clicked.emit()
+            with mock.patch("link_downloader.next_ui.controller.QDesktopServices") as desktop:
+                ctrl.relinkTask("video:ok")
+                ctrl.openSaveLocation("video:ok")
+                self.assertEqual([Path(call.args[0].toLocalFile()) for call in desktop.openUrl.call_args_list],
+                                 [target, target.parent])
+            self.assertEqual(ctrl.historyArchiveModel.query, "nonmatching")
+            self.assertEqual((self.root / "original.mp4").read_bytes(), b"good")
+            self.assertEqual(target.read_bytes(), b"changed")
+            self.assertEqual(warnings, [])
+        finally:
+            engine.deleteLater()
+            ctrl.shutdown()
+
     def test_l43_qml_relocate_confirm_cancel_and_target_stamp_expiry(self):
         db = self.root / "history.sqlite3"
         missing = self.root / "old" / "clip.mp4"

@@ -35,6 +35,18 @@ $zip = 'build/portable/LumaDownloader-0.2.0-win64-portable.zip'
 
 从 Android 发行页取得 `luma-ndk-r2.aar`，放入 `build/android-0.1.0-beta.1/native-linux/`。该目录是固定运行库版本的构建输入路径，不随应用 beta 版本改变。Gradle 配置阶段会检查文件是否存在。构建脚本按 android/native-runtime/manifest.json 核对摘要，不会自动下载或重编。需要从源代码重建时，将 native-source-review 压缩包内的 native-review 解压到 `build/android-0.1.0-beta.1/native-review/`，按 [Linux 配方](android/native-runtime/linux/README.md) 准备 NDK r28c。
 
+### 离线预检解析器输入
+
+在根目录运行以下命令可以先核对 AAR、四个架构的 12 个原生库、链接清单路径，以及 Python 包的固定版本、入口和许可文件。预检只读取本地输入，不启动 Gradle、不联网、不生成构建文件。
+
+```powershell
+.\.venv\Scripts\python.exe -B android/engine/prepare.py build/android-0.1.0-beta.1/native-linux/luma-ndk-r2.aar --manifest android/native-runtime/manifest.json --check-only
+```
+
+看到 `Engine inputs OK` 后再继续。若提示 AAR 摘要不符，请核对发行附件和固定清单。若 Python 依赖缺失或版本不符，请按上节恢复锁定依赖。预检不检查 SDK、签名、设备兼容性或磁盘写入。正常构建会先把资源和报告写入输出目录旁的临时目录，备份已有目标文件后逐个替换，最后替换报告。请为一份新资源和一份旧资源预留空间，不要让多个构建同时写入同一目录。
+
+替换出错时脚本会尝试还原。若出现 `Recovery files kept`，请暂停构建，保留提示中的 `.engine-restore-*` 目录。其 `generated/` 对应原输出目录，`report.json` 对应原报告。按错误中列出的路径核对仍需恢复的文件，解除占用后再恢复或重新构建。此流程不保证断电或强制结束进程时自动还原。
+
 ### 构建独立调试包
 
 ```powershell
@@ -54,4 +66,4 @@ $env:LUMA_PYTHON = (Resolve-Path .\.venv\Scripts\python.exe).Path
 .\android\gradlew.bat -p android -PstageRelease=true assembleRelease
 ```
 
-也可以由维护者脚本完成同样的签名、权限、包身份和许可核验：`python android/build.py --variant Release --offline --stage-release`。默认构建包含四种架构，不要开启按架构拆包或精简版参数。输出目录为 `android/build/outputs/apk/release/`，脚本核验后的文件位于 `build/android-0.1.0-beta.2/release/`。公开发行仍须核对同版源码供应与发布门禁。不同环境生成的包不保证逐字节相同。
+也可以由维护者脚本完成同样的签名、权限、包身份和许可核验：`python android/build.py --variant Release --offline --stage-release`。默认构建包含四种架构，不要开启按架构拆包或精简版参数。输出目录为 `android/build/outputs/apk/release/`，脚本核验后的文件位于 `build/android-0.1.0-beta.3/release/`。公开发行仍须核对同版源码供应与发布门禁。不同环境生成的包不保证逐字节相同。

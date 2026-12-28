@@ -76,6 +76,65 @@ public final class GeneralDownloadChecks {
         if (!ok) throw new AssertionError("FAILED: " + label);
     }
 
+    private static void checkRestart(File dir, int first, int last, String body) throws Exception {
+        String url = "https://fixture.invalid/file";
+        File part = new File(dir, "restart-" + first + "-" + last + "-" + body.length());
+        File meta = new File(part + ".gen-meta");
+        byte[] old = "abc".getBytes(StandardCharsets.UTF_8);
+        Files.write(part.toPath(), old);
+        try (DataOutputStream out = new DataOutputStream(new FileOutputStream(meta))) {
+            out.writeUTF(RangeFile.hash(url));
+            out.writeUTF("\"old\"");
+            out.writeLong(6);
+            out.writeLong(3);
+            out.writeUTF(RangeFile.hash(url));
+            out.writeUTF(RangeFile.snapshot(RangeFile.prefix(part,3,null),part,3));
+        }
+        byte[] saved = Files.readAllBytes(meta.toPath());
+        List<String> ranges = new ArrayList<>();
+        GeneralFileTransfer.Hooks hooks = new GeneralFileTransfer.Hooks() {
+            public boolean cancelled() { return false; }
+            public boolean paused() { return false; }
+            public boolean wifiAllowed() { return true; }
+            public void progress(long done,long total,long speed) {}
+            public java.net.HttpURLConnection open(java.net.URL u) {
+                int status = ranges.isEmpty() ? first : last;
+                return new java.net.HttpURLConnection(u) {
+                    boolean seen;
+                    public void connect() {}
+                    public void disconnect() {}
+                    public boolean usingProxy() { return false; }
+                    public int getResponseCode() {
+                        if (!seen) ranges.add(getRequestProperty("Range"));
+                        seen = true;
+                        return status;
+                    }
+                    public long getContentLengthLong() { return status == 206 ? 3 : 6; }
+                    public String getHeaderField(String key) {
+                        if ("ETag".equalsIgnoreCase(key)) return "\"new\"";
+                        if (status == 206 && "Content-Range".equalsIgnoreCase(key)) return "bytes 3-5/6";
+                        return null;
+                    }
+                    public InputStream getInputStream() {
+                        return new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8));
+                    }
+                };
+            }
+        };
+        var result = GeneralFileTransfer.run(url,part,6,"",new GeneralFileTransfer.RateLimitControl(0),hooks);
+        String label = first + " -> " + last;
+        check(ranges.equals(first == 200 ? List.of("bytes=3-") : Arrays.asList("bytes=3-",null)),label+" request order");
+        if (body.isEmpty()) {
+            check("failed".equals(result.status),label+" no publication");
+            if (last >= 400) check(result.code.equals("http_"+last) && result.message.contains("链接"),label+" actionable failure");
+            check(Arrays.equals(old,Files.readAllBytes(part.toPath())),label+" preserve bytes");
+            check(meta.isFile() && Arrays.equals(saved,Files.readAllBytes(meta.toPath())),label+" preserve checkpoint");
+        } else {
+            check("completed".equals(result.status),label+" full restart");
+            check(body.equals(Files.readString(part.toPath())),label+" never append old bytes");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         String fixturePath = args[0];
         String runDirPath = args.length > 1 ? args[1] : ".tmp/general-jvm";
@@ -136,6 +195,12 @@ public final class GeneralDownloadChecks {
         Map<String, Object> batchFx = castMap(fx.get("batch"));
         String exact="https://example.org/a.zip?sig=abc).";
         check(exact.equals(GeneralFilePlan.parseBatch(exact,null).get(0)[1]), "preserve signed suffix");
+        String upper = "HTTPS://EXAMPLE.ORG:443/a.zip?sig=abc).";
+        List<String[]> mixedCase = GeneralFilePlan.parseBatch("link: " + upper + "\n" + exact, null);
+        check("valid".equals(mixedCase.get(0)[0]) && upper.equals(mixedCase.get(0)[1]), "preserve mixed-case URL");
+        check("duplicate".equals(mixedCase.get(1)[0]), "mixed-case duplicate");
+        check("invalid".equals(GeneralFilePlan.parseBatch("files: " + exact + " " + upper, null).get(0)[0]),
+                "ambiguous share line must not lose the second link");
         List<String[]> bRes = GeneralFilePlan.parseBatch((String) batchFx.get("text"), null);
         List<Object> expectedStatuses = (List<Object>) batchFx.get("statuses");
         check(bRes.size() == expectedStatuses.size(), "batch size " + bRes.size());
@@ -188,6 +253,11 @@ public final class GeneralDownloadChecks {
         bucket.setRate(0);
         check(bucket.rate() == 0, "rate unlimited");
 
+        checkRestart(new File(runDirPath),200,200,"");
+        checkRestart(new File(runDirPath),416,403,"");
+        checkRestart(new File(runDirPath),416,416,"");
+        checkRestart(new File(runDirPath),206,410,"");
+        for (int first : new int[]{200,206,416}) checkRestart(new File(runDirPath),first,200,"uvwxyz");
         System.out.println("GeneralDownloadChecks PASS checks=" + checks);
     }
 

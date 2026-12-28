@@ -118,7 +118,8 @@ internal fun SmartLibraryScreen(
             clearSelection = { controller.clearSelection() },
             toggleFavoriteForSelected = { controller.toggleFavoriteForSelected() },
             applyTagToSelected = { controller.applyTagToSelected(it) },
-            removeSelectedFromLibrary = { controller.removeSelectedFromLibrary() },
+            removeSelectedFromLibrary = controller::removeSelectedFromLibrary,
+            keepVisible = controller::keepVisibleSelection,
             showDetail = { controller.showDetail(it) },
             closeDetail = { controller.closeDetail() },
             openResource = { controller.openResource(it) },
@@ -150,7 +151,8 @@ private class SmartLibraryActions(
     val clearSelection: () -> Unit = {},
     val toggleFavoriteForSelected: () -> Unit = {},
     val applyTagToSelected: (String) -> Unit = {},
-    val removeSelectedFromLibrary: () -> Unit = {},
+    val removeSelectedFromLibrary: (Set<String>) -> Unit = {},
+    val keepVisible: () -> Unit = {},
     val showDetail: (String) -> Unit = {},
     val closeDetail: () -> Unit = {},
     val openResource: (String) -> Unit = {},
@@ -271,7 +273,7 @@ private fun SmartLibraryScreenContent(
         }
     }
 
-    var showRemoveConfirm by remember { mutableStateOf(false) }
+    var removal by remember { mutableStateOf(emptySet<String>()) }
     var showAutoEnableConfirm by remember { mutableStateOf(false) }
     var tagDialogOpen by remember { mutableStateOf(false) }
     var addSubDialogOpen by remember { mutableStateOf(false) }
@@ -309,7 +311,7 @@ private fun SmartLibraryScreenContent(
         }
 
         when (uiState.pageTab) {
-            0 -> ResourceTab(uiState, actions, onRequestRemove = { showRemoveConfirm = true }, onRequestTag = { tagDialogOpen = true })
+            0 -> ResourceTab(uiState, actions, onRequestRemove = { removal = uiState.selectedIds.toSet() }, onRequestTag = { tagDialogOpen = true })
             1 -> BookshelfTab(uiState, actions)
             else -> SubscriptionAutomationTab(uiState, actions,
                 onRequestAutoEnable = { showAutoEnableConfirm = true },
@@ -331,19 +333,21 @@ private fun SmartLibraryScreenContent(
     }
 
     // Confirm remove (index only, never disk files)
-    if (showRemoveConfirm) {
+    if (removal.isNotEmpty()) {
+        val expected = removal
+        val hidden = expected.size - uiState.resources.count { it.id in expected }
         LumaAlertDialog(
-            onDismissRequest = { showRemoveConfirm = false },
+            onDismissRequest = { removal = emptySet() },
             title = "移出资源库？",
-            text = { Text("仅从列表移除，不删除文件。设备上的 ${uiState.selectedIds.size} 个文件仍会保留在原目录中。") },
+            text = { Text("仅移出 ${expected.size} 条记录，其中 $hidden 条不在当前列表。设备上的文件仍保留在原目录。") },
             confirmButton = {
                 LumaDialogAction(
                     text = "仅从列表移除",
-                    onClick = { showRemoveConfirm = false; actions.removeSelectedFromLibrary() },
+                    onClick = { removal = emptySet(); actions.removeSelectedFromLibrary(expected) },
                     destructive = true,
                 )
             },
-            dismissButton = { LumaDialogAction(text = "取消", onClick = { showRemoveConfirm = false }) },
+            dismissButton = { LumaDialogAction(text = "取消", onClick = { removal = emptySet() }) },
         )
     }
 
@@ -524,6 +528,9 @@ private fun ResourceTab(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("筛选隐藏了 $hidden 个已选项，批量操作会包含它们。", modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodySmall, color = p.warning)
+                            if (hidden < uiState.selectedIds.size) {
+                                LumaDialogAction(text = "只留当前", onClick = actions.keepVisible)
+                            }
                             LumaDialogAction(text = "清除筛选", onClick = {
                                 actions.setQuery("")
                                 actions.setCategory("all")
@@ -539,7 +546,11 @@ private fun ResourceTab(
                             maxLines = 1,
                             softWrap = false,
                         )
-                        LumaDialogAction(text = "全选当前", onClick = { actions.selectAllVisible() }, emphasized = true)
+                        if (uiState.resources.isNotEmpty()) {
+                            val all = uiState.resources.all { it.id in uiState.selectedIds }
+                            LumaDialogAction(text = if (all) "取消当前" else "全选当前",
+                                onClick = actions.selectAllVisible, emphasized = true)
+                        }
                         LumaDialogAction(text = "取消选择", onClick = { actions.clearSelection() })
                     }
                     Row(
@@ -584,12 +595,18 @@ private fun ResourceTab(
         }
 
         if (uiState.resources.isEmpty()) {
+            val filtered = uiState.query.isNotBlank() || uiState.category != "all"
             LumaEmptyState(
                 icon = Icons.AutoMirrored.Rounded.List,
-                title = "当前筛选下暂无资源",
-                message = "可点击下方按钮读取本机已完成的下载记录，或将文件从其他应用分享导入。",
-                actionLabel = if (uiState.busy) "正在同步…" else "同步本地下载记录",
-                onAction = { if (!uiState.busy) actions.syncSources() },
+                title = if (filtered) "没有匹配的资源" else "资源库暂无内容",
+                message = if (filtered) "试试其他关键词或清除筛选，已选内容会保留。" else "可同步本机已完成的下载记录，或从其他应用分享导入。",
+                actionLabel = if (filtered) "清除筛选" else if (uiState.busy) "正在同步…" else "同步本地下载记录",
+                onAction = {
+                    if (filtered) {
+                        actions.setQuery("")
+                        actions.setCategory("all")
+                    } else if (!uiState.busy) actions.syncSources()
+                },
                 modifier = Modifier.weight(1f),
             )
             return@Column

@@ -78,7 +78,12 @@ STUBS = {
     "android.os.Environment": 'public static final String DIRECTORY_DOWNLOADS = "Download"; public static java.io.File getExternalStoragePublicDirectory(String type) { return new java.io.File("pub-check"); }',
     "android.net.Uri": """
         private java.net.URI u;
-        public static Uri parse(String s) { Uri v = new Uri(); v.u = java.net.URI.create(s); return v; }
+        public static final ThreadLocal<Runnable> beforeParse = new ThreadLocal<>();
+        public static Uri parse(String s) {
+            Runnable hook = beforeParse.get();
+            if (hook != null) { beforeParse.remove(); hook.run(); }
+            Uri v = new Uri(); v.u = java.net.URI.create(s); return v;
+        }
         public String getHost() { return u.getHost(); }
         public String getScheme() { return u.getScheme(); }
         public String getUserInfo() { return u.getUserInfo(); }
@@ -177,7 +182,11 @@ def main():
         subprocess.run(["javac", "-encoding", "UTF-8", "-d", work, *sources,
                         TEST / "PublicationChecks.java", TEST / "GeneralManagerChecks.java"],
                        check=True, timeout=60)
-        subprocess.run(["java", "-Xmx256m", "-cp", work, "app.link.mobile.GeneralManagerChecks", work],
+        # Keep hostname checks local too. HTTPS bodies already come from the Java fixture.
+        hosts = Path(work, "fixture-hosts")
+        hosts.write_text("198.51.100.20 example.org\n", encoding="ascii")
+        subprocess.run(["java", "-Xmx256m", f"-Djdk.net.hosts.file={hosts}", "-cp", work,
+                        "app.link.mobile.GeneralManagerChecks", work],
                        check=True, timeout=40)
 
 

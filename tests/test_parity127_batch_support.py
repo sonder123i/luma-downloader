@@ -327,6 +327,15 @@ def picker_qml_60(base: Path) -> dict:
         stats = U.text(wb, "episodeStats")
         assert "筛选结果 3 / 60 项" in stats and "隐藏已选 3 项" in stats, stats
         out["search_stats"] = stats
+        assert U.click(wb, "episodeShowHiddenSelected")["clicked"]
+        assert wb.ctrl.episodeListModel.reviewing
+        assert wb.ctrl.episodeListModel.visibleKeys() == got
+        assert U.checked(wb) == got
+        assert U.click(wb, "episodeShowHiddenSelected")["clicked"]
+        assert not wb.ctrl.episodeListModel.reviewing
+        assert set(_visible_episode_keys(wb)) == set(visible)
+        assert U.text(wb, "episodeStats") == stats
+        assert U.checked(wb) == got
         U.click(wb, "episodeClear")
         U.type_text(wb, "episodeRange", "1-3,5,8")
         U.click(wb, "episodeApplyRange")

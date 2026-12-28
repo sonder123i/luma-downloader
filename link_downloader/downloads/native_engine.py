@@ -19,11 +19,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from .. import queue_publish, stage_cleanup
+from .. import stage_cleanup
+from ..file_guard import file_identity
+from .publication import publish_download
 from .errors import DownloadError
 from .models import DownloadProgress, DownloadResult, EngineCapabilities
-from .persist import atomic_write_json, read_json
-from .probe import probe_resource
+from .persist import atomic_write_json, read_json, source_id
+from .probe import probe_resource, strong_tag
 from .transport import open_url, retry_after_seconds
 
 CHUNK = 256 * 1024
@@ -136,6 +138,13 @@ class NativeEngine:
             self._ops[key] = op
         try:
             return self._run(request, plan, ctx, op)
+        except OSError as exc:
+            # Even the final checkpoint or its temporary file may run out of space.
+            if exc.errno != 28 and getattr(exc, "winerror", None) not in (39, 112):
+                raise
+            return DownloadResult(task_id=request.task_id, status="failed", error_code="disk_full",
+                                  error_message="磁盘空间不足，请释放空间后重试。", error_action="change_location",
+                                  engine_used=self.engine_id)
         finally:
             with self._op_lock:
                 if self._ops.get(key) is op:
@@ -166,33 +175,43 @@ class NativeEngine:
         offset_ref = [0]
 
         saved = read_json(meta_path)
-        if not request.force_fresh and isinstance(saved, dict) and saved.get("url") == request.url:
+        identity = source_id(request.task_id, request.url)
+        same_source = isinstance(saved, dict) and (
+            saved.get("sourceId") == identity if "sourceId" in saved else saved.get("url") == request.url
+        )
+        if not request.force_fresh and same_source:
+            if "url" in saved:
+                saved.pop("url")
+                saved.update(version=2, sourceId=identity)
+                atomic_write_json(meta_path, saved)
             saved_etag = saved.get("etag") or ""
-            etag_conflict = bool(etag and saved_etag and saved_etag != etag)
-            size_conflict = (saved.get("size") is not None and expected_total is not None
-                             and int(saved["size"]) != expected_total)
+            etag_conflict = not strong_tag(saved_etag) or saved_etag != etag
+            size_conflict = (type(saved.get("size")) is not int or saved["size"] < 0
+                             or saved["size"] != expected_total)
             if not etag_conflict and not size_conflict:
-                etag = etag or saved_etag
-                if saved.get("size") is not None:
-                    expected_total = int(saved["size"])
-                    size_ref[0] = expected_total
                 try:
                     if strategy == "segmented":
                         saved_segs = saved.get("segments") or []
-                        if len(saved_segs) == len(segments) and saved_segs and isinstance(saved_segs[0], dict):
+                        if (saved.get("strategy") == "segmented" and part.is_file()
+                                and len(saved_segs) == len(segments)
+                                and all(isinstance(item, dict) and (item.get("start"), item.get("end")) == (a, b)
+                                        for (a, b), item in zip(segments, saved_segs))):
                             for i, ((a, b), item) in enumerate(zip(segments, saved_segs)):
-                                done_counts[i] = max(0, min(b - a + 1, int(item.get("done", 0))))
+                                done = int(item.get("done", 0))
+                                if 0 < done <= b - a + 1 and a + done <= part.stat().st_size:
+                                    done_counts[i] = done
                     elif saved.get("strategy") == "single":
                         off = int(saved.get("offset", 0))
-                        if part.is_file() and 0 <= off <= part.stat().st_size:
+                        if part.is_file() and 0 <= off <= min(part.stat().st_size, expected_total):
                             single_offset = off
                 except (TypeError, ValueError, OSError):
                     done_counts = [0] * len(segments)
                     single_offset = 0
-            else:
-                part.unlink(missing_ok=True)
-                done_counts = [0] * len(segments)
-                single_offset = 0
+
+        if part.is_file() and part.stat().st_size and not single_offset and not any(done_counts):
+            exc = DownloadError("resume_incompatible")
+            return DownloadResult(task_id=request.task_id, status="failed", engine_used=self.engine_id,
+                                  error_code=exc.code, error_message=exc.message, error_action=exc.action)
 
         if strategy == "single" and part.is_file():
             try:
@@ -205,7 +224,7 @@ class NativeEngine:
 
         def build_meta() -> dict:
             return {
-                "version": 1, "url": request.url, "size": size_ref[0], "etag": etag,
+                "version": 2, "sourceId": identity, "size": size_ref[0], "etag": etag,
                 "strategy": strategy,
                 "segments": [{"start": s[0], "end": s[1], "done": d} for s, d in zip(segments, done_counts)]
                 if strategy == "segmented" else [],
@@ -220,7 +239,12 @@ class NativeEngine:
                 return
             with meta_lock:
                 last_save[0] = time.monotonic()
-                atomic_write_json(meta_path, build_meta())
+                snapshot = build_meta()
+                # Never commit offsets ahead of their data, including parallel ranges.
+                if snapshot["offset"] or any(s["done"] for s in snapshot["segments"]):
+                    with part.open("r+b") as checkpoint:
+                        os.fsync(checkpoint.fileno())
+                atomic_write_json(meta_path, snapshot)
 
         on_disk = part.stat().st_size if part.is_file() else 0
         done_total = (sum(done_counts) if strategy == "segmented" else single_offset)
@@ -246,6 +270,8 @@ class NativeEngine:
             ))
 
         save_meta(force=True)
+        # The initial zero-offset record must not suppress the first data checkpoint.
+        last_save[0] = float("-inf")
         report(force=True)
 
         try:
@@ -254,6 +280,8 @@ class NativeEngine:
                     self._run_segmented(request, ctx, op, part, segments, done_counts, save_meta, counter, report, size_ref)
                 except DownloadError as seg_err:
                     if seg_err.code == "fallback_single":
+                        if any(done_counts):
+                            raise DownloadError("resume_incompatible") from seg_err
                         with part.open("wb"):
                             pass
                         counter.reset_to(0)
@@ -268,8 +296,9 @@ class NativeEngine:
                         save_meta(force=True)
                         raise
             else:
-                self._run_single(request, ctx, op, part, offset_ref, size_ref, etag,
-                                 lambda: save_meta(False), counter, report)
+                if not single_offset or single_offset != expected_total:
+                    self._run_single(request, ctx, op, part, offset_ref, size_ref, etag,
+                                     lambda: save_meta(False), counter, report)
                 save_meta(force=True)
         except _StopTransfer as stop:
             save_meta(force=True)
@@ -286,8 +315,6 @@ class NativeEngine:
             )
         except DownloadError as exc:
             save_meta(force=True)
-            if exc.code in ("resource_changed", "range_untrusted"):
-                self._discard_stage(stage, token, folder)
             return DownloadResult(
                 task_id=request.task_id, status="failed", size=counter.bytes,
                 engine_used=self.engine_id, error_code=exc.code,
@@ -310,13 +337,18 @@ class NativeEngine:
         digest = hashlib.sha256()
         try:
             with part.open("rb") as stream:
+                identity_at_hash = file_identity(os.fstat(stream.fileno()))
                 for block in iter(lambda: stream.read(1024 * 1024), b""):
                     _check_stop(ctx)
                     digest.update(block)
+                _check_stop(ctx)
         except _StopTransfer as stop:
-            self._discard_stage(stage, token, folder)
+            if stop.kind == "cancelled":
+                self._discard_stage(stage, token, folder)
             return DownloadResult(task_id=request.task_id, status=stop.kind, engine_used=self.engine_id,
-                                  error_code=stop.kind, error_message="校验阶段已取消。")
+                                  size=actual_size, error_code=stop.kind,
+                                  error_message="校验阶段已取消。" if stop.kind == "cancelled"
+                                  else "已暂停校验，临时文件已保留。")
         sha = digest.hexdigest()
         if request.expected_sha256 and sha.lower() != request.expected_sha256.lower():
             self._discard_stage(stage, token, folder)
@@ -331,56 +363,10 @@ class NativeEngine:
             task_id=request.task_id, attempt=ctx.attempt, status="verifying",
             downloaded_bytes=actual_size, total_bytes=actual_size, speed_bps=0, stage="publish"))
 
-        if request.conflict_policy == "skip":
-            target = folder / request.filename
-            if target.exists():
-                self._discard_stage(stage, token, folder)
-                # Never credit the freshly downloaded stage's checksum to an existing
-                # target file: verify the existing file itself when a hash was expected.
-                existing_sha = ""
-                try:
-                    h = hashlib.sha256()
-                    with target.open("rb") as stream:
-                        for block in iter(lambda: stream.read(1024 * 1024), b""):
-                            h.update(block)
-                    existing_sha = h.hexdigest()
-                except OSError:
-                    existing_sha = ""
-                verified = None
-                if request.expected_sha256:
-                    verified = existing_sha.lower() == request.expected_sha256.lower()
-                    if not verified:
-                        try:
-                            existing_size = target.stat().st_size
-                        except OSError:
-                            existing_size = 0
-                        return DownloadResult(
-                            task_id=request.task_id, status="failed", size=existing_size,
-                            sha256=existing_sha, checksum_verified=False, engine_used=self.engine_id,
-                            error_code="checksum_mismatch",
-                            error_message="同名文件已存在且 SHA-256 校验不一致，未覆盖也未标记完成。",
-                            error_action="change_location")
-                try:
-                    existing_size = target.stat().st_size
-                except OSError:
-                    existing_size = 0
-                return DownloadResult(
-                    task_id=request.task_id, status="completed", size=existing_size, sha256=existing_sha,
-                    checksum_verified=verified, engine_used=self.engine_id, skipped=True)
-
-        published = queue_publish.publish_staged(part, folder, request.filename)
-        if published is None:
-            return DownloadResult(
-                task_id=request.task_id, status="failed", size=actual_size, sha256=sha,
-                engine_used=self.engine_id, error_code="conflict",
-                error_message="同名文件冲突且无法自动避让。", error_action="change_location")
-        self._discard_stage(stage, token, folder)
-        return DownloadResult(
-            task_id=request.task_id, status="completed", path=str(published), size=actual_size,
-            transferred_bytes=actual_size, sha256=sha,
-            checksum_verified=True if request.expected_sha256 else None,
-            engine_used=self.engine_id,
-        )
+        result = publish_download(request, self.engine_id, part, folder, identity_at_hash, sha)
+        if result.status == "completed" or result.error_code == "checksum_mismatch":
+            self._discard_stage(stage, token, folder)
+        return result
 
     @staticmethod
     def _discard_stage(stage: Path, token: str, folder: Path) -> None:
@@ -409,9 +395,7 @@ class NativeEngine:
         except Exception:
             a_start = -1
 
-        resp_etag = h.get("ETag") or ""
-        strong_resp = bool(resp_etag and resp_etag.startswith('"') and resp_etag.endswith('"') and resp_etag != '""')
-        if etag and (not strong_resp or resp_etag != etag):
+        if not strong_tag(etag) or h.get("ETag") != etag:
             resp.close()
             raise DownloadError("resource_changed")
         if resp.status == 200:
@@ -445,6 +429,8 @@ class NativeEngine:
         while True:
             try:
                 _check_stop(ctx)
+                if offset and (not strong_tag(etag) or expected_total is None):
+                    raise DownloadError("resume_incompatible")
                 resp, final_url, _ = open_url(
                     request.url, method="GET", headers=request.headers or {}, timeout=30.0,
                     resolver=self._resolver,
@@ -452,35 +438,37 @@ class NativeEngine:
                     if_range=etag if (offset > 0 and etag) else None)
                 try:
                     h = resp.headers
-                    resp_etag = h.get("ETag") or ""
-                    strong_resp = bool(resp_etag.startswith('"') and resp_etag.endswith('"') and resp_etag != '""')
+                    first_chunk = None
+                    if resp.status not in (200, 206, 416):
+                        from .errors import from_http
+                        raise from_http(resp.status, retry_after_seconds(h))
+                    if etag and strong_tag(h.get("ETag")) != etag:
+                        raise DownloadError("resource_changed")
                     if offset > 0:
                         if resp.status == 416:
-                            raise DownloadError("resource_changed")
-                        if resp.status != 206:
-                            resp.close()
-                            with part.open("wb"):
-                                pass
+                            raise DownloadError("resume_incompatible")
+                        if (h.get("Content-Encoding") or "identity").lower() != "identity":
+                            raise DownloadError("range_untrusted")
+                        if resp.status == 200:
+                            # Only replace a checkpoint after receiving a valid full response.
+                            if (h.get("Content-Range") or h.get("Transfer-Encoding")
+                                    or h.get("Content-Length") != str(expected_total)):
+                                raise DownloadError("range_untrusted")
+                            _check_stop(ctx)
+                            first_chunk = resp.read(CHUNK)
+                            if not first_chunk:
+                                raise DownloadError("connect_failed", retryable=True)
                             offset = 0
                             counter.reset_to(0)
                             offset_ref[0] = 0
-                            save_meta()
-                            continue
-                        cr = h.get("Content-Range", "")
-                        cr_range = cr.strip().split(" ")[-1].split("-")
-                        cr_start = int(cr_range[0]) if cr_range[0].isdigit() else -1
-                        if cr_start != offset or (etag and (not strong_resp or resp_etag != etag)):
-                            resp.close()
-                            raise DownloadError("resource_changed")
-                        expected_end_part = cr_range[1].split("/")[0] if len(cr_range) > 1 else ""
-                        if expected_total is not None and expected_end_part != str(expected_total - 1):
-                            resp.close()
-                            raise DownloadError("resource_changed")
+                        elif (h.get("Content-Range") != f"bytes {offset}-{expected_total - 1}/{expected_total}"
+                              or h.get("Content-Length") != str(expected_total - offset)
+                              or h.get("Transfer-Encoding")):
+                            raise DownloadError("range_untrusted")
                     else:
                         if resp.status == 206:
-                            cr_s = h.get("Content-Range", "").split(" ")[-1].split("-")[0]
-                            if cr_s != "0":
-                                resp.close()
+                            if (not expected_total or h.get("Content-Range") != f"bytes 0-{expected_total - 1}/{expected_total}"
+                                    or h.get("Content-Length") != str(expected_total)):
                                 raise DownloadError("range_untrusted")
                         elif resp.status != 200:
                             resp.close()
@@ -499,7 +487,8 @@ class NativeEngine:
                         pending_save = 0
                         while True:
                             _check_stop(ctx)
-                            chunk = resp.read(CHUNK)
+                            chunk = first_chunk if first_chunk is not None else resp.read(CHUNK)
+                            first_chunk = None
                             if not chunk:
                                 break
                             if expected_total is not None and offset + len(chunk) > expected_total:
@@ -535,14 +524,7 @@ class NativeEngine:
                 raise
             except DownloadError as exc:
                 save_meta()
-                if exc.code == "resource_changed":
-                    offset = 0
-                    with part.open("wb"):
-                        pass
-                    counter.reset_to(0)
-                    offset_ref[0] = 0
-                    save_meta()
-                if exc.code in ("range_untrusted",) or (not exc.retryable and exc.code != "resource_changed"):
+                if not exc.retryable:
                     raise
                 attempt_idx += 1
                 if attempt_idx >= max_attempts:

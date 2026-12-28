@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 final class TaskSnapshot {
     enum Phase { RUNNING, QUEUED, PAUSED, DONE, INTERRUPTED }
 
-    private static final Pattern PERCENT=Pattern.compile("([0-9]+)%$");
+    private static final Pattern PERCENT=Pattern.compile("(?<![0-9])([0-9]{1,3})%$");
 
     static final class Card {
         final String id,name,sourceLabel,statusText,structureKey;
@@ -98,6 +98,9 @@ final class TaskSnapshot {
         boolean queued=!done && queueState==TransferQueue.State.QUEUED;
         boolean running=!done && queueState==TransferQueue.State.RUNNING;
         boolean held=!done && queueState==TransferQueue.State.PAUSED && hasPending;
+        // State, pending requests and writer ownership are sampled separately.
+        // A stopping writer still owns the files even after pending disappears.
+        boolean waitingWriterExit=!done && !running && !queued && hasWriter;
         String safeStored=storedStatus==null?"等待下载":storedStatus;
         boolean timedOut=safeStored.startsWith("系统后台下载时限已到");
 
@@ -108,14 +111,21 @@ final class TaskSnapshot {
         String text=safeStored;
         if(queued) text="排队中 · 等待前一个任务结束";
         else if(running) text=safeStored.equals("排队中")?"正在启动":safeStored;
-        else if(held) text=hasWriter?"正在暂停…":safeStored.startsWith("流量保护")?safeStored:"已暂停 · 点击继续可重新排队";
+        else if(waitingWriterExit) text="正在等待写入结束…";
+        else if(held) text=safeStored.startsWith("流量保护")?safeStored:"已暂停 · 点击继续可重新排队";
         else if(!done && !hasPending) {
             String base=isGenericProgressOrInterrupt(safeStored)
                 ?(timedOut?"系统后台下载时限已到 · ":"")
                     +(sealed!=null?"可使用本机直链检查断点":pan?"请重新连接并选择原文件":doc?"请重新选择文件":"重新导入同一链接可检查断点")
                 :safeStored;
             if(!doc && checkpointBytes>0) {
-                String cached=humanBytes(checkpointBytes)+(checkpointTotal>0?" / "+humanBytes(checkpointTotal):"");
+                String cached=humanBytes(checkpointBytes);
+                if(checkpointTotal>=checkpointBytes) {
+                    cached+=" / "+humanBytes(checkpointTotal);
+                    // Cached bytes do not imply a verified or published file.
+                    cached+=checkpointBytes==checkpointTotal ? " · 待校验"
+                        : " · "+Math.min(99,(int)(100.0*checkpointBytes/checkpointTotal))+"%";
+                }
                 text=base+"（已缓存断点 "+cached+"）";
             } else {
                 text=base;
@@ -132,11 +142,10 @@ final class TaskSnapshot {
 
         boolean canOpen=done;
         boolean canPause=queued || running;
-        boolean waitingWriterExit=held && hasWriter;
-        boolean canResume=(held && !hasWriter) || (phase==Phase.INTERRUPTED && hasPending);
-        boolean canRestoreSealed=phase==Phase.INTERRUPTED && !hasPending && sealed!=null;
-        boolean canReconnectPan=phase==Phase.INTERRUPTED && pan;
-        boolean canDiscard=(queued || (held && !hasWriter && hasPending) || phase==Phase.INTERRUPTED) && !done;
+        boolean canResume=!waitingWriterExit && (held || (phase==Phase.INTERRUPTED && hasPending));
+        boolean canRestoreSealed=!waitingWriterExit && phase==Phase.INTERRUPTED && !hasPending && sealed!=null;
+        boolean canReconnectPan=!waitingWriterExit && phase==Phase.INTERRUPTED && pan;
+        boolean canDiscard=!waitingWriterExit && (queued || held || phase==Phase.INTERRUPTED);
         boolean canForget=done;
 
         String structureKey=id+":"+phase+":"+waitingWriterExit+":"+canOpen+":"+canResume

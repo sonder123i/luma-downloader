@@ -320,6 +320,28 @@ class PresetsTests(BaseS04):
         self.assertTrue(upid)
         with self.assertRaises(PermissionError):
             ps.apply_import(exp, confirmed=False)
+        # F07: per-content-type defaults must not overwrite another type's default.
+        ps.set_default("preset.audio_extract", content_type="audio")
+        self.assertTrue(ps.get(pid)["isDefault"])
+        self.assertTrue(ps.get("preset.audio_extract")["isDefault"])
+        # F07: exact content_type builtin default beats wildcard user default.
+        wild_id, _ = ps.create("通配默认", {"contentType": "*", "qualityMode": "height_limit", "maxHeight": 480})
+        ps.set_default(wild_id, content_type="*")
+        ps.set_default("preset.video_favorite", content_type="video")
+        rv = ps.resolve(resource_type="video")
+        self.assertEqual(rv["resolved"]["qualityMode"], "best")
+        self.assertEqual(ps.resolve(resource_type="image")["resolved"]["maxHeight"], 480)
+        # F07: passing a mismatched content_type must fail and NOT clear that type's default.
+        with self.assertRaises(ValueError):
+            ps.set_default("preset.video_favorite", content_type="audio")
+        self.assertTrue(ps.get("preset.audio_extract")["isDefault"])
+        self.assertTrue(ps.get("preset.video_favorite")["isDefault"])
+        # F07: corrupted / unsupported-version import must fail cleanly and leave originals intact.
+        before = [(r["presetId"], r["name"], r["params"]) for r in ps.list()]
+        bad = ps.apply_import({"schema": "wrong", "version": 99, "presets": []}, confirmed=True)
+        self.assertFalse(bad["ok"])
+        self.assertEqual(bad["added"], 0)
+        self.assertEqual([(r["presetId"], r["name"], r["params"]) for r in ps.list()], before)
 
 
 class AutomationTests(BaseS04):

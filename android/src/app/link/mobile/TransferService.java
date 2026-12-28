@@ -331,20 +331,24 @@ public final class TransferService extends Service {
         } finally {reconciling.remove(id);}
     }
 
-    static boolean discard(Context context,String id) {
+    static boolean discard(Context context,String id,String phase,String generation,int revision,boolean journal) {
         if(id==null || !reconciling.add(id))return false;
-        try {return discardLocked(context,id);}
+        try {return discardLocked(context,id,phase,generation,revision,journal);}
         finally {reconciling.remove(id);}
     }
 
-    private static boolean discardLocked(Context context,String id) {
+    private static boolean discardLocked(Context context,String id,String phase,String generation,int revision,boolean journal) {
         if(id==null || !id.matches("[0-9a-f]{64}")) return false;
         SharedPreferences index=context.getSharedPreferences(STORE,MODE_PRIVATE);
-        if(index.contains(id+".file"))return false;
-        if(hasJournal(context,id))return discardJournalLocked(context,id,index);
-        // Taking the queue entry first is the single-writer guard: no run can begin now,
-        // and a live writer makes this fail before any file is touched.
-        if(!queue.remove(id))return false;
+        if(index.contains(id+".file") || !Objects.equals(generation,index.getString(id+".generation",null))
+                || hasJournal(context,id)!=journal)return false;
+        // Automatic network recovery reuses the persisted generation. Check the
+        // live reservation and detach it under the same lock as resume.
+        synchronized(queue) {
+            if(!phase.equals(stateName(id)) || (journal && queue.active(id))
+                    || !queue.removeConfirmed(id,revision))return false;
+        }
+        if(journal)return discardJournalLocked(context,id,index);
         // A writer could have finished between the first check and queue removal.
         if(index.contains(id+".file") || hasJournal(context,id))return false;
         return deleteFolderAndForget(context,id,index);
@@ -352,8 +356,6 @@ public final class TransferService extends Service {
 
     /** User-confirmed exit from a stuck CHECK card. Never deletes published (non-pending) files. */
     private static boolean discardJournalLocked(Context context,String id,SharedPreferences index) {
-        if(queue.active(id) || queue.hasWriter(id))return false;
-        if(!queue.remove(id))return false;
         // Preserve the journal (including its marker UUID) until pending cleanup is verified.
         try {if(!new MediaPublication(context,id).cancelForDiscard())return false;}
         catch(RuntimeException uncertain) {return false;}
@@ -515,6 +517,9 @@ public final class TransferService extends Service {
             int fgsType=Build.VERSION.SDK_INT>=34?ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                 :ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
             startForeground(NOTICE_ONGOING,notification("Luma · 微光下载器","正在处理下载队列",-2,true),fgsType);
+            if ((getForegroundServiceType() & fgsType) != fgsType) {
+                throw new IllegalStateException("Foreground promotion denied");
+            }
         } catch(RuntimeException denied) {
             if(id!=null && queue.dropUnstarted(id,request.getIntExtra("token",0))) {
                 pending.remove(id);

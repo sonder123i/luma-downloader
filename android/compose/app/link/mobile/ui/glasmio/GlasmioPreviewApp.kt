@@ -89,9 +89,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import androidx.core.net.toUri
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -138,7 +142,6 @@ import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.utils.MiuixOverscrollFactory
 
-private enum class PreviewTab { Home, Queue, Settings, Search }
 private enum class SubPage { Files, Comics, SmartLibrary, LanSync }
 
 private object LumaIcons : GlasmioIconResolver {
@@ -147,6 +150,7 @@ private object LumaIcons : GlasmioIconResolver {
             "house" -> Icons.Rounded.Home
             "arrow.down", "arrow.down.circle", "arrow.down.to.line", "square.and.arrow.down", "tray.and.arrow.down" -> Icons.Rounded.Download
             "magnifyingglass" -> Icons.Rounded.Search
+            "square.stack" -> Icons.Rounded.VideoLibrary
             "gear", "gearshape" -> Icons.Rounded.Settings
             else -> MaterialGlasmioIconResolver.resolve(systemName)
         }
@@ -173,6 +177,11 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
     val systemDark = isSystemInDarkTheme()
     var isDark by remember { mutableStateOf(systemDark) }
     var liquidGlassEnabled by remember { mutableStateOf(true) }
+    var previewDock by rememberSaveable { mutableStateOf(false) }
+    val homeListState = rememberLazyListState()
+    val queueListState = rememberLazyListState()
+    val settingsListState = rememberLazyListState()
+    val scrollScope = rememberCoroutineScope()
     var activeTab by remember {
         mutableStateOf(if (uiState.tab == MainTab.TASKS) PreviewTab.Queue else PreviewTab.Home)
     }
@@ -293,7 +302,11 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                 }
             } else if (event is UiEvent.NavigateTo) {
                 when (event.tab) {
-                    MainTab.CREATE -> { activeSubPage = null; activeTab = PreviewTab.Home }
+                    MainTab.CREATE -> {
+                        activeSubPage = null
+                        activeTab = PreviewTab.Home
+                        homeListState.requestScrollToItem(0)
+                    }
                     MainTab.TASKS -> { activeSubPage = null; activeTab = PreviewTab.Queue }
                     MainTab.FILES -> { activeSubPage = SubPage.Files }
                     MainTab.COMICS -> { activeSubPage = SubPage.Comics }
@@ -382,13 +395,9 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                     )
                 } else {
                 val colors = LocalGlassColors.current
-                val backdrop = rememberLayerBackdrop()
+                val backdrop = key(isDark, liquidGlassEnabled) { rememberLayerBackdrop() }
                 val density = LocalDensity.current
                 val thresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
-
-                val homeListState = rememberLazyListState()
-                val queueListState = rememberLazyListState()
-                val settingsListState = rememberLazyListState()
 
                 var compactTarget by remember { mutableStateOf(false) }
                 val compactProgress = animateFloatAsState(
@@ -425,22 +434,24 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                     }
                 }
 
-                val navItems = remember {
-                    listOf(
-                        GlasmioTabItem(PreviewTab.Home, "首页", SfSymbol.House),
-                        GlasmioTabItem(PreviewTab.Queue, "队列", SfSymbol.Download),
-                        GlasmioTabItem(PreviewTab.Settings, "设置", SfSymbol.Gearshape),
-                    )
-                }
-                val trailingItem = remember {
-                    GlasmioTabItem(PreviewTab.Search, "解析", SfSymbol.Search)
+                val dock = remember(previewDock) {
+                    workbenchDock(previewDock).map { entry ->
+                        val symbol = when (entry.action) {
+                            DockAction.Home -> SfSymbol.House
+                            DockAction.Queue -> SfSymbol.Download
+                            DockAction.Library -> SfSymbol.SquareStack
+                            DockAction.Settings -> SfSymbol.Gearshape
+                            DockAction.Paste -> SfSymbol.Search
+                        }
+                        GlasmioTabItem(entry.action, entry.label, symbol)
+                    }
                 }
 
                 val featuredTask = uiState.featuredTask
                 val editingHome = activeTab == PreviewTab.Home && WindowInsets.isImeVisible
 
                 val pageModifier = if (liquidGlassEnabled) {
-                    Modifier.fillMaxSize().layerBackdrop(backdrop)
+                    Modifier.fillMaxSize().layerBackdrop(backdrop).background(colorScheme.background)
                 } else {
                     Modifier.fillMaxSize()
                 }
@@ -465,7 +476,7 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                             label = "glasmio_tab",
                         ) { tab ->
                             when (tab) {
-                                PreviewTab.Home, PreviewTab.Search -> GlasmioHomePage(
+                                PreviewTab.Home -> GlasmioHomePage(
                                     listState = homeListState,
                                     uiState = uiState,
                                     isDark = isDark,
@@ -477,10 +488,15 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                                     viewModel = viewModel,
                                 )
                                 PreviewTab.Queue -> GlasmioQueuePage(
+                                    onFiles = { activeSubPage = SubPage.Files },
+                                    onReconnectPan = viewModel::openPanSheet,
                                     listState = queueListState,
                                     uiState = uiState,
                                     isDark = isDark,
-                                    onSelectFilter = { viewModel.setTaskFilter(it) },
+                                    onSelectFilter = {
+                                        if (it != uiState.taskFilter) viewModel.setTaskFilter(it)
+                                        queueListState.requestScrollToItem(0)
+                                    },
                                     onPauseAll = { viewModel.pauseAllTasks() },
                                     onResumeAll = { viewModel.resumeAllTasks() },
                                     onRetryAttachments = viewModel::retryFailedAttachments,
@@ -500,6 +516,8 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                                     onResetCheckTask = { card -> viewModel.requestResetCheck(card.id, card.name) },
                                 )
                                 PreviewTab.Settings -> GlasmioSettingsPage(
+                                    previewDock = previewDock,
+                                    onPreviewDockChange = { previewDock = it },
                                     listState = settingsListState,
                                     isDark = isDark,
                                     onDarkChange = { isDark = it },
@@ -512,6 +530,20 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                                     onOpenAbout = { showAbout = true },
                                 )
                             }
+                        }
+                        // Fade scrolling text inside the sampled layer, before glass refraction.
+                        if (!editingHome) {
+                            val surface = colorScheme.background
+                            Box(
+                                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                    .background(Brush.verticalGradient(
+                                        0f to surface.copy(alpha = 0f),
+                                        0.22f to surface,
+                                        1f to surface,
+                                    ))
+                                    .navigationBarsPadding()
+                                    .height((100 - 24 * compactProgress.value.coerceIn(0f, 1f)).dp)
+                            )
                         }
                     }
 
@@ -574,27 +606,34 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                             )
                         }
 
-                        GlasmioNavigationBarWithTrailingItem(
-                            items = navItems,
-                            trailingItem = trailingItem,
-                            detachTrailingItem = true,
-                            selectedKey = activeTab,
-                            onSelected = { selected ->
-                                compactTarget = false
-                                activeTab = if (selected == PreviewTab.Search) {
-                                    viewModel.pasteFromHome()
-                                    PreviewTab.Home
-                                } else {
-                                    selected
-                                }
-                            },
-                            onReselect = { compactTarget = false },
-                            onExpand = { compactTarget = false },
-                            compactProgress = compactProgress,
-                            backdrop = backdrop,
-                            onItemBoundsChanged = { _, _ -> },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        key(isDark, liquidGlassEnabled) {
+                            GlasmioNavigationBarWithTrailingItem(
+                                items = dock.dropLast(1),
+                                trailingItem = dock.last(),
+                                detachTrailingItem = !previewDock,
+                                selectedKey = activeTab.dockAction(),
+                                onSelected = { selected ->
+                                    compactTarget = false
+                                    if (selected == DockAction.Paste) viewModel.pasteFromHome()
+                                    if (selected == DockAction.Library) activeSubPage = SubPage.SmartLibrary
+                                    activeTab = selected.destination(activeTab)
+                                },
+                                onReselect = {
+                                    compactTarget = false
+                                    val list = when (activeTab) {
+                                        PreviewTab.Home -> homeListState
+                                        PreviewTab.Queue -> queueListState
+                                        PreviewTab.Settings -> settingsListState
+                                    }
+                                    scrollScope.launch { list.scrollToItem(0) }
+                                },
+                                onExpand = { compactTarget = false },
+                                compactProgress = compactProgress,
+                                backdrop = backdrop,
+                                onItemBoundsChanged = { _, _ -> },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             }
@@ -626,7 +665,7 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                     discardTarget = uiState.discardTarget,
                     resetCheckTarget = uiState.resetCheckTarget,
                     forgetTarget = uiState.forgetTarget,
-                    showRemoveIdleConfirm = uiState.showRemoveIdleConfirm,
+                    removeIdleCount = uiState.pendingRemoval.size,
                     biliPickerModal = uiState.biliPickerModal,
                     onDismissBatchModal = viewModel::dismissBatchModal,
                     onConfirmBatchQueue = viewModel::confirmBatchQueue,
@@ -754,7 +793,7 @@ private fun MiniDownloadBar(
     val primary = MaterialTheme.colorScheme.primary
     val title = task?.name ?: "暂无下载任务"
     val subtitle = when {
-        task == null -> "点右下角圆形按钮粘贴并识别链接"
+        task == null -> "在首页粘贴并识别链接"
         runningCount > 0 || queuedCount > 0 ->
             buildString {
                 if (task.progressPercent >= 0) append("${task.progressPercent}% · ")
@@ -997,6 +1036,8 @@ private fun GlasmioHomePage(
 
 @Composable
 private fun GlasmioQueuePage(
+    onFiles: () -> Unit,
+    onReconnectPan: () -> Unit,
     listState: LazyListState,
     uiState: LinkUiState,
     isDark: Boolean,
@@ -1020,10 +1061,9 @@ private fun GlasmioQueuePage(
     val muted = if (isDark) Color(0xFFA1A6B3) else Color(0xFF63666F)
     val cardBg = if (isDark) Color(0xFF1C1C1E) else Color.White
     val hairline = ink.copy(alpha = if (isDark) 0.12f else 0.08f)
-    val filters = remember { listOf("全部" to 0, "未完成" to 1, "已完成" to 2) }
-    val hasActive = uiState.runningCount + uiState.queuedCount > 0
-    val hasPaused = uiState.pausedCount > 0
-    val hasFinished = uiState.finishedCount > 0
+    val hasActive = uiState.pauseCount > 0
+    val hasPaused = uiState.resumeCount > 0
+    val hasRemovable = uiState.removalCount > 0
 
     LazyColumn(
         state = listState,
@@ -1033,7 +1073,12 @@ private fun GlasmioQueuePage(
     ) {
         item(key = "queue_header") {
             Column(Modifier.padding(horizontal = 20.dp)) {
-                Text("下载队列", fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = ink)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("下载队列", modifier = Modifier.weight(1f), fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = ink,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = onFiles) { Text("普通文件", maxLines = 1, softWrap = false) }
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "传输中 ${uiState.runningCount} · 排队 ${uiState.queuedCount} · 已暂停 ${uiState.pausedCount} · 已完成 ${uiState.finishedCount}",
@@ -1046,11 +1091,12 @@ private fun GlasmioQueuePage(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                filters.forEach { (label, filterVal) ->
+                taskFilters.forEachIndexed { filterVal, label ->
                     val selected = uiState.taskFilter == filterVal
                     Surface(
                         onClick = { onSelectFilter(filterVal) },
@@ -1063,13 +1109,15 @@ private fun GlasmioQueuePage(
                             fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (selected) cardBg else ink.copy(alpha = 0.85f),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
                         )
                     }
                 }
             }
         }
-        if (hasActive || hasPaused || hasFinished || uiState.failedAttachments.isNotEmpty()) {
+        if (hasActive || hasPaused || hasRemovable || uiState.failedAttachments.isNotEmpty()) {
             item(key = "queue_actions") {
                 Row(
                     modifier = Modifier
@@ -1091,7 +1139,7 @@ private fun GlasmioQueuePage(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Icon(Icons.Rounded.Pause, null, Modifier.size(15.dp), tint = ink)
-                                Text("全部暂停", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = ink)
+                                Text("暂停 ${uiState.pauseCount} 项", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = ink)
                             }
                         }
                     }
@@ -1108,7 +1156,7 @@ private fun GlasmioQueuePage(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(15.dp), tint = ink)
-                                Text("全部继续", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = ink)
+                                Text("继续 ${uiState.resumeCount} 项", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = ink)
                             }
                         }
                     }
@@ -1135,7 +1183,7 @@ private fun GlasmioQueuePage(
                             }
                         }
                     }
-                    if (hasFinished) {
+                    if (hasRemovable) {
                         Surface(
                             onClick = onRemoveIdle,
                             shape = CircleShape,
@@ -1148,7 +1196,7 @@ private fun GlasmioQueuePage(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Icon(Icons.Rounded.DeleteSweep, null, Modifier.size(15.dp), tint = Color(0xFFEF4444))
-                                Text("清理已完成", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = ink.copy(alpha = 0.85f))
+                                Text("移除排队或暂停项 (${uiState.removalCount})", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = ink.copy(alpha = 0.85f))
                             }
                         }
                     }
@@ -1176,7 +1224,8 @@ private fun GlasmioQueuePage(
                         )
                         Text(
                             text = when (uiState.taskFilter) {
-                                1 -> "暂无进行中的任务"
+                                1 -> "暂无未完成的任务"
+                                3 -> "暂无需要处理的任务"
                                 2 -> "暂无已完成的记录"
                                 else -> "下载队列为空"
                             },
@@ -1185,7 +1234,7 @@ private fun GlasmioQueuePage(
                             color = ink,
                         )
                         Text(
-                            text = "在「首页」粘贴链接即可开始下载。",
+                            text = if (uiState.taskFilter == 0) "在「首页」粘贴链接即可开始下载。" else "切换到「全部」查看其他任务。",
                             fontSize = 13.sp,
                             color = muted,
                         )
@@ -1206,6 +1255,7 @@ private fun GlasmioQueuePage(
                     onDiscard = { onDiscardTask(card) },
                     onForget = { onForgetTask(card) },
                     onResetCheck = { onResetCheckTask(card) },
+                    onReconnectPan = onReconnectPan,
                 )
             }
             items(uiState.legacyCards, key = { "legacy_${it.id}" }) { legacy ->
@@ -1264,7 +1314,9 @@ private fun QueueTaskCard(
     onDiscard: () -> Unit,
     onForget: () -> Unit,
     onResetCheck: () -> Unit,
+    onReconnectPan: () -> Unit,
 ) {
+    var details by rememberSaveable(card.id) { mutableStateOf(false) }
     val (icon, tint) = phaseIconAndTint(card.phase)
     val lowName = card.name.lowercase()
     val isPlayable = lowName.endsWith(".mp4") || lowName.endsWith(".mkv") || lowName.endsWith(".webm") ||
@@ -1301,17 +1353,17 @@ private fun QueueTaskCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${card.sourceLabel} · ${card.statusText}",
+                        text = if (card.phase == TaskSnapshot.Phase.INTERRUPTED) card.sourceLabel else "${card.sourceLabel} · ${card.statusText}",
                         fontSize = 12.sp,
                         color = secondaryColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (card.canPause || card.canResume || card.canRestoreSealed || card.canOpen) {
+                if (card.canPause || card.canOpen || (card.phase != TaskSnapshot.Phase.INTERRUPTED && (card.canResume || card.canRestoreSealed))) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(ink.copy(alpha = 0.08f))
                             .clickable {
@@ -1344,7 +1396,7 @@ private fun QueueTaskCard(
                 if (card.canDiscard || card.canForget) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .clickable { if (card.canDiscard) onDiscard() else onForget() },
                         contentAlignment = Alignment.Center,
@@ -1358,6 +1410,21 @@ private fun QueueTaskCard(
                     }
                 }
             }
+            TextButton(onClick = { details = !details }) {
+                Text(if (details) "收起详情" else "任务详情")
+            }
+            if (details) {
+                Text(card.name, color = ink, fontSize = 14.sp)
+                if (card.phase != TaskSnapshot.Phase.INTERRUPTED) {
+                    Text(card.statusText, color = secondaryColor, fontSize = 13.sp)
+                }
+                if (card.phase != TaskSnapshot.Phase.DONE) {
+                    val progress = if (card.progressPercent in 0..100) "${card.progressPercent}%" else "进度待定"
+                    val policy = if (card.wifiOnly) "仅 Wi-Fi" else "允许移动网络"
+                    Text("${card.sourceLabel} · $policy · $progress", color = secondaryColor, fontSize = 13.sp)
+                    if (card.waitingWriterExit) Text("正在保存进度，请等待写入结束。", color = ink)
+                }
+            }
             if (card.progressPercent in 0..100 && card.phase != TaskSnapshot.Phase.DONE) {
                 LinearProgressIndicator(
                     progress = { card.progressPercent / 100f },
@@ -1365,6 +1432,17 @@ private fun QueueTaskCard(
                     trackColor = hairline,
                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
                 )
+            }
+            if (card.phase == TaskSnapshot.Phase.INTERRUPTED) {
+                Text(card.statusText, fontSize = 13.sp, color = ink, modifier = Modifier.fillMaxWidth())
+                if (card.canReconnectPan) {
+                    TextButton(onClick = onReconnectPan) { Text("重新连接网盘") }
+                }
+                if (card.canRestoreSealed || card.canResume) {
+                    TextButton(onClick = onResume) {
+                        Text(if (card.canRestoreSealed) "恢复加密直链" else "继续此任务")
+                    }
+                }
             }
             if (card.canResetCheck) {
                 Row(
@@ -1395,6 +1473,8 @@ private fun phaseIconAndTint(phase: TaskSnapshot.Phase): Pair<androidx.compose.u
 
 @Composable
 private fun GlasmioSettingsPage(
+    previewDock: Boolean,
+    onPreviewDockChange: (Boolean) -> Unit,
     listState: LazyListState,
     isDark: Boolean,
     onDarkChange: (Boolean) -> Unit,
@@ -1415,7 +1495,7 @@ private fun GlasmioSettingsPage(
     ) {
         item(key = "settings_header") {
             Text(
-                text = "设置与工具",
+                text = if (previewDock) "我的" else "设置与工具",
                 fontSize = 34.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
@@ -1463,6 +1543,11 @@ private fun GlasmioSettingsPage(
         }
         item(key = "settings_group") {
             GlasmioGroupedList(modifier = Modifier.padding(horizontal = 16.dp)) {
+                GlasmioPreferenceEntry(
+                    title = { Text("四入口预览") },
+                    description = "首页、下载、资源库、我的。粘贴解析在首页，关闭可恢复原底栏。",
+                    trailingContent = { Switch(checked = previewDock, onCheckedChange = onPreviewDockChange) },
+                )
                 GlasmioPreferenceEntry(
                     title = { Text("深色模式") },
                     description = "实时切换浅色 / 纯黑深色层阶",

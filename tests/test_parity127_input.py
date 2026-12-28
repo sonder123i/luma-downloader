@@ -310,6 +310,26 @@ class TestControllerKeys(_Base):
 
 
 class TestBatchAndWebEntry(_Base):
+    def test_mixed_feedback_and_double_enqueue(self):
+        ctrl, vq, _ = self.make()
+        try:
+            ctrl.submitMixedText(f"{VIDEO_A}\n{VIDEO_B}\n{VIDEO_A}\ninvalid text")
+            model = ctrl.parsedEntriesModel
+            self.assertEqual((model.readyCount, model.issueCount, model.count), (2, 1, 3))
+            self.assertEqual(model.duplicateSummary, "重复 1 条 · 第 3 行")
+            ctrl.addAllReady()
+            ctrl.addAllReady()
+            self.assertEqual(len(vq.tasks), 2)
+            ctrl.submitMixedText(VIDEO_B)
+            self.assertFalse(model.duplicateSummary)
+            ctrl.appendMixedText(VIDEO_B)
+            self.assertEqual(model.count, 1)
+            self.assertEqual(model.duplicateSummary, "重复 1 条 · 第 1 行")
+            ctrl.clearEntries()
+            self.assertFalse(model.duplicateSummary)
+        finally:
+            self.close(ctrl)
+
     def test_add_all_ready_scope_summary_duplicate_and_manual_reasons(self):
         ctrl, vq, _ = self.make()
         toasts = []
@@ -494,12 +514,15 @@ class TestQmlKeyboard(_Base):
             # Ctrl+L focuses the editor; typing and arrows stay in the editor.
             QTest.keyClick(win, Qt.Key_L, Qt.KeyboardModifier.ControlModifier); _pump(0.15)
             self.assertTrue(editor.hasActiveFocus())
-            editor.setProperty("text", f"{VIDEO_A}\n{VIDEO_B}\n{BAIDU}")
+            editor.setProperty("text", f"{VIDEO_A}\n{VIDEO_B}\n{BAIDU}\n{VIDEO_A}")
             QTest.keyClick(win, Qt.Key_Left); _pump(0.05)
             self.assertEqual(ctrl.parsedEntriesModel.count, 0)
             # Ctrl+Return on a multi-line draft submits and yields to the results.
             QTest.keyClick(win, Qt.Key_Return, Qt.KeyboardModifier.ControlModifier); _pump(0.25)
             self.assertEqual(ctrl.parsedEntriesModel.count, 3)
+            notice = self._item(win, "duplicateNotice")
+            self.assertTrue(notice.isVisible())
+            self.assertEqual(notice.property("text"), "重复 1 条 · 第 4 行")
             self.assertEqual(ctrl.focusRegion, "results")
             self.assertFalse(editor.hasActiveFocus())
             first = ctrl.selectedEntryKey

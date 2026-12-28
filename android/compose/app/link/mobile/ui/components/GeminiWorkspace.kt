@@ -1159,7 +1159,7 @@ private fun BiliSection(
             TextButton(onClick = onOpenMultiPicker) { Text("核对选集 · ${pickedSummary.label()}") }
             TransferPreference("仅使用 Wi-Fi", state.wifiOnly, onWifi)
             Button(onClick = onConfirmMulti, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)) {
-                Text("下载 ${pickedSummary.selectedCount} 集")
+                Text(pickedSummary.actionLabel(state.checkedPartCids, state.attemptedPartCids))
             }
         }
         if (state.batchBusy || pickedSummary.selectedCount > 0) return@Column

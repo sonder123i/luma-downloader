@@ -23,6 +23,27 @@ class MixedFailureTests(unittest.TestCase):
                 self.assertEqual(classify(task)[0], category)
                 self.assertFalse(eligible(task))
 
+    def test_native_errors_and_http_error_form(self):
+        for error, expected in (
+            ("[WinError 112] 磁盘空间不足。", "存储空间"),
+            ("[WinError 39] timeout", "存储空间"),
+            ("[Errno 28] timeout", "存储空间"),
+            ("[WinError 5] 拒绝访问。", "写入受限"),
+            ("[WinError 32] connection reset", "文件占用"),
+            ("[WinError 33] timeout", "文件占用"),
+            ("HTTP Error 401: timeout", "登录或权限"),
+            ("HTTP Error 404: connection reset", "资源不存在"),
+            ("HTTP Error 410: timeout", "资源失效"),
+            ("HTTP Error 429: timeout", "请求受限"),
+            ("HTTP Error 503: service unavailable", "网络连接"),
+            ("[WinError 10054] connection reset", "网络连接"),
+            ("[WinError 50] timeout", "网络连接"),
+        ):
+            with self.subTest(error=error):
+                task = dict(status="failed", provider="video", error=error)
+                self.assertEqual(classify(task)[0], expected)
+                self.assertEqual(eligible(task), expected == "网络连接")
+
     def test_pan_write_failure_beats_timeout(self):
         task = dict(status="failed", provider="quark", error={"message": "permission denied: timeout"})
         self.assertEqual(classify(task)[0], "写入受限")
@@ -49,6 +70,17 @@ class MixedFailureTests(unittest.TestCase):
         fail("disk", "HTTP 503: no space left on device")
         self.assertFalse(controller._network_retries.timer.isActive())
         self.assertEqual(model.get_task("video:disk")["recoveryAction"], "directory")
+        fail("locked", "HTTP 503")
+        controller.toggleNetworkRetry("video:locked")
+        self.assertTrue(controller._network_retries.timer.isActive())
+        fail("locked", "[WinError 32] timeout: private-fixture.mp4")
+        self.assertFalse(controller._network_retries.timer.isActive())
+        locked = model.get_task("video:locked")
+        self.assertEqual(locked["recoveryAction"], "manual")
+        self.assertNotIn("private-fixture", locked["diagnosticText"] + locked["errorHint"])
+        fail("full", "[WinError 112] timeout")
+        self.assertEqual(model.get_task("video:full")["recoveryAction"], "directory")
+        fail("gone", "HTTP Error 410: timeout")
         fail("auth", "connection reset: HTTP 401")
         controller.toggleNetworkRetry("video:auth")
         self.assertFalse(controller._network_retries.plans)
@@ -57,6 +89,6 @@ class MixedFailureTests(unittest.TestCase):
         self.assertEqual(model.batchCounts["retry"], 1)
         controller.queueBatch("retry")
         self.assertEqual(queue.tasks["net"]["status"], "queued")
-        for tid in ("disk", "auth"):
+        for tid in ("disk", "auth", "locked", "full", "gone"):
             self.assertEqual(queue.tasks[tid]["status"], "failed")
             self.assertFalse(model.get_task("video:" + tid)["canAutoRetry"])

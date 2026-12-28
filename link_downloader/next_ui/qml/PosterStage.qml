@@ -168,7 +168,8 @@ Item {
                         Text {
                             width: parent.width - batchAllBtn.width - 8
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "链接  " + parsedModel.count + (parsedModel.issueCount ? "  ·  " + parsedModel.issueCount + " 条需检查" : "")
+                            text: "链接 " + (parsedModel.count - parsedModel.issueCount) +
+                                  (parsedModel.issueCount ? " · 需检查 " + parsedModel.issueCount : "")
                             color: tokens.textSecondary
                             font.family: tokens.fontFamily
                             font.pixelSize: tokens.typeMeta
@@ -199,10 +200,22 @@ Item {
                         }
                     }
 
+                    Text {
+                        id: duplicateNotice
+                        objectName: "duplicateNotice"
+                        width: parent.width
+                        visible: text.length > 0
+                        text: parsedModel.duplicateSummary || ""
+                        color: tokens.textSecondary
+                        font.family: tokens.fontFamily
+                        font.pixelSize: tokens.typeMeta
+                        elide: Text.ElideRight
+                    }
+
                     ListView {
                         id: entriesList
                         width: parent.width
-                        height: parent.height - 38
+                        height: Math.max(0, parent.height - 38 - (duplicateNotice.visible ? duplicateNotice.height + 10 : 0))
                         clip: true
                         spacing: 8
                         model: parsedModel

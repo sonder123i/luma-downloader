@@ -10,6 +10,6 @@ with tempfile.TemporaryDirectory(dir=root / ".tmp", prefix="bili-selection-") as
     subprocess.run(
         ["javac", "-encoding", "UTF-8", "-d", work, str(src / "BiliMultiSelect.java"),
          str(root / "android/tests/BiliSelectionChecks.java")],
-        check=True,
+        check=True, timeout=60,
     )
-    subprocess.run(["java", "-ea", "-cp", work, "app.link.mobile.BiliSelectionChecks"], check=True)
+    subprocess.run(["java", "-ea", "-cp", work, "app.link.mobile.BiliSelectionChecks"], check=True, timeout=40)

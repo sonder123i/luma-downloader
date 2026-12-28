@@ -233,7 +233,18 @@ class PresetStore:
 
     def set_default(self, preset_id: str, content_type: str = "") -> None:
         with self.store.tx() as db:
-            db.execute("UPDATE presets SET is_default=0")
+            row = db.execute("SELECT content_type FROM presets WHERE preset_id=?", (preset_id,)).fetchone()
+            if row is None:
+                return
+            actual_type = row["content_type"] or ""
+            # Never clear another content_type's default when caller passes a mismatched scope.
+            if content_type and actual_type and content_type != actual_type:
+                raise ValueError(f"方案类型（{actual_type}）与指定默认作用域（{content_type}）不一致")
+            scope = actual_type or content_type
+            if scope:
+                db.execute("UPDATE presets SET is_default=0 WHERE content_type=?", (scope,))
+            else:
+                db.execute("UPDATE presets SET is_default=0")
             db.execute("UPDATE presets SET is_default=1 WHERE preset_id=?", (preset_id,))
 
     def resolve(self, *, user_choice: dict | None = None, task_override: dict | None = None,
@@ -251,8 +262,9 @@ class PresetStore:
         }})
         # 4. Resource type default preset (explicit default marked by user, or matching builtin).
         default_row = self.store.conn.execute(
-            "SELECT preset_id FROM presets WHERE is_default=1 AND (content_type IN (?, '*') OR content_type='') ORDER BY is_builtin LIMIT 1",
-            (resource_type,)).fetchone()
+            "SELECT preset_id FROM presets WHERE is_default=1 AND (content_type IN (?, '*') OR content_type='') "
+            "ORDER BY CASE WHEN content_type = ? THEN 0 ELSE 1 END, is_builtin ASC LIMIT 1",
+            (resource_type, resource_type)).fetchone()
         if default_row:
             d = self.get(default_row["preset_id"])
             layers.append({"source": "type_default", "presetId": d["presetId"], "params": d["params"]})
@@ -370,6 +382,8 @@ class PresetStore:
         if not confirmed:
             raise PermissionError("导入下载方案前必须先查看差异预览并确认")
         preview = self.preview_import(bundle, remap_dirs=remap_dirs)
+        if not preview.get("ok") and not preview.get("changes"):
+            return {"ok": False, "error": preview.get("error", "导入文件无效"), "added": 0, "skipped": 0}
         added = skipped = 0
         for c in preview.get("changes", []):
             if c["action"] == "add":
@@ -389,7 +403,7 @@ class PresetStore:
                     added += 1
             else:
                 skipped += 1
-        return {"added": added, "skipped": skipped}
+        return {"ok": True, "added": added, "skipped": skipped}
 
 
 def summarize_preset(params: dict) -> str:

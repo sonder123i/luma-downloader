@@ -102,6 +102,20 @@ def verify_demux(path, engine_dir, *, extension=None, timeout=None):
         raise MediaCheckFailed
 
 
+def check_duration(expected, duration, streams):
+    """Check each measurable track against the source, not just the longest track."""
+    if expected in (None, "", 0):
+        return
+    expected = float(expected)
+    if not math.isfinite(expected) or expected <= 0 or abs(duration - expected) > 1:
+        raise ValueError
+    for stream in streams:
+        if stream and stream.get("duration") not in (None, "N/A"):
+            seconds = float(stream["duration"])
+            if not math.isfinite(seconds) or seconds <= 0 or abs(seconds - expected) > 1:
+                raise ValueError
+
+
 def verify(path, engine_dir, *, audio=False, height=None, metadata=None):
     command = [str(engine_dir / "ffprobe.exe"), "-v", "error", "-protocol_whitelist", "file",
                "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height,avg_frame_rate,start_time,duration:stream_disposition=attached_pic",
@@ -140,8 +154,8 @@ def verify(path, engine_dir, *, audio=False, height=None, metadata=None):
             f.get("acodec") not in (None, "none") for f in info.get("requested_formats") or [])):
         raise ValueError
     expected = info.get("duration")
-    if expected and not info.get("is_live") and abs(float(expected)-duration) > max(2, duration*.02):
-        raise ValueError
+    if not info.get("is_live"):
+        check_duration(expected, duration, (video, sound))
     if sound:
         for key in ("start_time", "duration"):
             if all(s.get(key) not in (None, "N/A") for s in (video, sound)):

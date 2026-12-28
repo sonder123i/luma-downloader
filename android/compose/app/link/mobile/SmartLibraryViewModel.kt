@@ -288,6 +288,12 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun keepVisibleSelection() {
+        _uiState.update { state ->
+            state.withSelection(visibleSelection(state.selectedIds, state.resources.map { it.id }))
+        }
+    }
+
     fun clearSelection() {
         _uiState.update { it.withSelection(emptySet()) }
     }
@@ -336,8 +342,12 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Removes selected items from library list ONLY; disk files remain untouched. */
-    fun removeSelectedFromLibrary() {
-        val ids = _uiState.value.selectedIds.toList()
+    fun removeSelectedFromLibrary(expected: Set<String>) {
+        if (!confirmedSelection(expected, _uiState.value.selectedIds)) {
+            _uiState.update { it.copy(statusBanner = "选择已变化，请重新核对后移出。") }
+            return
+        }
+        val ids = expected.toList()
         if (ids.isEmpty()) return
         viewModelScope.launch {
             val removed = withContext(Dispatchers.IO) { bridge.removeFromLibrary(ids) }

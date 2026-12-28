@@ -279,3 +279,48 @@ class SmartBridgeAsyncDeliveryTest(unittest.TestCase):
                 self.assertEqual(delivered[0]["result"], (False, 42))
             finally:
                 bridge.close()
+
+    def test_organize_stale_preview_duplicate_confirmation_and_undo(self):
+        import tempfile
+        from unittest.mock import patch
+        from link_downloader.next_ui.smart_bridge import SmartBridge
+        TMP.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=TMP) as td:
+            root = Path(td)
+            bridge = SmartBridge(root)
+            try:
+                source = root / "input.mp4"
+                source.write_bytes(b"fixture")
+                ident = resource_identity(source_id="local", work_key="fixture", content_type="video", title="result")
+                rid, _, _ = Ingester(bridge.rt.store).ingest_artifact_record(ident=ident, path=str(source))
+                bridge.selectResource(rid)
+                params = ("{标题}", str(root / "out"), "none")
+                pending = []
+
+                def finish():
+                    fn, callback = pending.pop(0)
+                    callback({"result": fn(), "error": ""})
+
+                with patch.object(bridge, "_run_worker", side_effect=lambda fn, cb: pending.append((fn, cb))):
+                    bridge.previewOrganizeSelected(*params)
+                    self.assertFalse(bridge.canExecuteOrganize)
+                    bridge.invalidateOrganizePreview()
+                    finish()
+                    self.assertFalse(bridge.canExecuteOrganize)
+                    bridge.previewOrganizeSelected(*params)
+                    finish()
+                    self.assertTrue(bridge.canExecuteOrganize)
+                    bridge.executeOrganizeConfirmed()
+                    bridge.executeOrganizeConfirmed()
+                    self.assertEqual(len(pending), 1)
+                    finish()
+                    self.assertFalse(source.exists())
+                    self.assertTrue(bridge.canUndoOrganize)
+                    bridge.undoOrganizeConfirmed()
+                    bridge.undoOrganizeConfirmed()
+                    self.assertEqual(len(pending), 1)
+                    finish()
+                    self.assertEqual(source.read_bytes(), b"fixture")
+                    self.assertFalse(bridge.canUndoOrganize)
+            finally:
+                bridge.close()

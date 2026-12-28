@@ -16,11 +16,70 @@ Item {
     property string engineChoice: "auto"
     property bool advancedOpen: false
     property var detailData: root.cb.detail
+    readonly property string detailIdentity: JSON.stringify([root.cb.selectedTaskId, detailData && detailData.status])
+    property string pendingAction: ""
+    onDetailIdentityChanged: pendingAction = ""
+    Timer { id: detailReset; interval: 4000; onTriggered: root.pendingAction = "" }
+    function confirmDetail(action) {
+        if (!detailData || !detailData.taskId || detailData.taskId !== cb.selectedTaskId) return
+        if (pendingAction !== action) {
+            pendingAction = action
+            detailReset.restart()
+            return
+        }
+        pendingAction = ""
+        if (action === "remove") cb.removeTask(detailData.taskId)
+        else cb.restartFresh(detailData.taskId)
+    }
     property int delayMinutes: 0
     property int segConnections: 4
     readonly property bool narrow: root.width < 1040
 
-    onVisibleChanged: if (cb) cb.setPageVisible(visible)
+    Popup {
+        id: rejoin
+        property string taskKey: ""
+        property bool rejected: false
+        anchors.centerIn: parent
+        width: Math.min(420, root.width - 20)
+        modal: true
+        focus: true
+        onOpened: originalLink.forceActiveFocus()
+        onClosed: { originalLink.clear(); taskKey = ""; rejected = false }
+        contentItem: ColumnLayout {
+            Label { text: "补回原链接并继续下载" }
+            TextField {
+                id: originalLink
+                objectName: "filesOriginalLink"
+                Layout.fillWidth: true
+                placeholderText: "请粘贴创建此任务时的完整链接"
+                echoMode: TextInput.Password
+                onTextEdited: rejoin.rejected = false
+            }
+            Label {
+                visible: rejoin.rejected
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: "未能接回任务。请核对原链接与任务状态。旧任务缺少来源记录时需新建下载。"
+            }
+            RowLayout {
+                FileButton { tokens: root.tokens; text: "取消"; onClicked: rejoin.close() }
+                FileButton {
+                    objectName: "filesConfirmLink"
+                    tokens: root.tokens
+                    text: "继续下载"
+                    onClicked: {
+                        if (root.cb.resumeWithOriginalLink(rejoin.taskKey, originalLink.text)) rejoin.close()
+                        else rejoin.rejected = true
+                    }
+                }
+            }
+        }
+    }
+
+    onVisibleChanged: {
+        pendingAction = ""
+        if (cb) cb.setPageVisible(visible)
+    }
     Connections {
         target: root.cb
         function onBatchPageRequested() { root.pageTab = 1 }
@@ -305,6 +364,7 @@ Item {
                             required property string errorText
                             required property bool canPause
                             required property bool canResume
+                            required property bool needsLink
                             required property bool canCancel
                             required property bool canOpen
                             required property bool canRetry
@@ -394,9 +454,16 @@ Item {
                                         FileButton {
                                             visible: rowItem.canPause || rowItem.canResume
                                             tokens: root.tokens
-                                            text: rowItem.canPause ? "暂停" : "继续"
+                                            objectName: rowItem.needsLink ? "filesRejoin" : ""
+                                            text: rowItem.needsLink ? "补原链接" : rowItem.canPause ? "暂停" : "继续"
                                             implicitHeight: 25
-                                            onClicked: rowItem.canPause ? root.cb.pauseTask(rowItem.taskId) : root.cb.resumeTask(rowItem.taskId)
+                                            onClicked: {
+                                                if (rowItem.needsLink) {
+                                                    rejoin.taskKey = rowItem.taskId
+                                                    rejoin.open()
+                                                } else if (rowItem.canPause) root.cb.pauseTask(rowItem.taskId)
+                                                else root.cb.resumeTask(rowItem.taskId)
+                                            }
                                         }
                                         FileButton {
                                             visible: rowItem.canRetry
@@ -553,13 +620,18 @@ Item {
                                     spacing: 5
                                     FileButton { tokens: root.tokens; text: "打开目录"; onClicked: root.cb.openTaskFolder(root.cb.selectedTaskId) }
                                     FileButton { tokens: root.tokens; text: "置顶"; visible: detailData && detailData.status === "queued"; onClicked: root.cb.setPriority(2, root.cb.selectedTaskId) }
-                                    FileButton { tokens: root.tokens; text: "移除记录"; onClicked: root.cb.removeTask(root.cb.selectedTaskId) }
+                                    FileButton {
+                                        tokens: root.tokens
+                                        visible: !!(detailData && detailData.taskId && !["running", "probing"].includes(detailData.status))
+                                        text: root.pendingAction === "remove" ? (detailData && detailData.status === "completed" ? "确认移出？" : "确认清理断点？") : "移除记录"
+                                        onClicked: root.confirmDetail("remove")
+                                    }
                                 }
                                 FileButton {
                                     visible: !!(detailData && (detailData.status === "failed" || detailData.status === "cancelled"))
                                     tokens: root.tokens
-                                    text: "重新下载（全新）"
-                                    onClicked: root.cb.restartFresh(root.cb.selectedTaskId)
+                                    text: root.pendingAction === "fresh" ? "确认放弃断点重新下载？" : "重新下载（全新）"
+                                    onClicked: root.confirmDetail("fresh")
                                 }
                             }
                         }

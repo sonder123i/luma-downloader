@@ -32,6 +32,8 @@ from .tls import cleanup_temp_dir, create_server_ssl_context, generate_self_sign
 from .transfer import DEFAULT_MAX_CHUNK_BYTES, TransferManager
 
 _TRANSFER_PATH_RE = re.compile(r"^/v1/transfer/([A-Za-z0-9_-]{8,64})$")
+_HANDOFF_PATH_RE = re.compile(r"^/v1/handoff/(ho_[A-Za-z0-9]{6,32})$")
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 
 
 class LanSyncServer:
@@ -203,6 +205,18 @@ class LanSyncServer:
                         return
                     self._send_json(200, {"ok": True, "transfer": st})
                     return
+                hm = _HANDOFF_PATH_RE.fullmatch(path)
+                if hm:
+                    ok, reason, peer_id = self._authenticate("GET", path, b"")
+                    if not ok:
+                        self._send_json(401, {"ok": False, "error": reason})
+                        return
+                    st = owner.get_handoff_status(hm.group(1), peer_id=peer_id)
+                    if st is None:
+                        self._send_json(404, {"ok": False, "error": "not_found"})
+                        return
+                    self._send_json(200, {"ok": True, "handoff": st})
+                    return
                 self._send_json(404, {"ok": False, "error": "not_found"})
 
             def do_POST(self):  # noqa: N802
@@ -304,14 +318,34 @@ class LanSyncServer:
                     if not valid:
                         self._send_json(400, {"ok": False, "error": clean})
                         return
+                    raw_req_id = (self.headers.get("X-Luma-Request-Id") or str(data.get("requestId") or "")).strip()
+                    req_id = raw_req_id if _REQUEST_ID_RE.fullmatch(raw_req_id) else ""
+                    if req_id:
+                        with owner._lock:
+                            for existing in owner._handoff_inbox:
+                                if existing.get("peerId") == peer_id and existing.get("requestId") == req_id:
+                                    self._send_json(200, {
+                                        "ok": True, "status": existing["status"],
+                                        "id": existing["id"], "duplicate": True,
+                                    })
+                                    return
                     entry = {
                         "id": "ho_" + uuid.uuid4().hex[:12],
                         "peerId": peer_id,
                         "receivedAt": float(owner._clock()),
                         "status": "pending",
+                        **({"requestId": req_id} if req_id else {}),
                         **clean,
                     }
                     with owner._lock:
+                        if req_id:
+                            for existing in owner._handoff_inbox:
+                                if existing.get("peerId") == peer_id and existing.get("requestId") == req_id:
+                                    self._send_json(200, {
+                                        "ok": True, "status": existing["status"],
+                                        "id": existing["id"], "duplicate": True,
+                                    })
+                                    return
                         owner._handoff_inbox.insert(0, entry)
                         owner._handoff_inbox = owner._handoff_inbox[:100]
                     owner._emit("handoff", {"id": entry["id"], "count": len(clean["links"])})
@@ -540,6 +574,18 @@ class LanSyncServer:
     def list_handoff_inbox(self) -> list[dict]:
         with self._lock:
             return [dict(x) for x in self._handoff_inbox]
+
+    def get_handoff_status(self, entry_id: str, *, peer_id: str) -> dict | None:
+        with self._lock:
+            for item in self._handoff_inbox:
+                if item["id"] == entry_id and item.get("peerId") == peer_id:
+                    return {
+                        "id": item["id"],
+                        "status": item["status"],
+                        "receivedAt": item["receivedAt"],
+                        "linkCount": len(item.get("links") or ()),
+                    }
+        return None
 
     def resolve_handoff(self, entry_id: str, status: str) -> dict | None:
         if status not in ("accepted", "dismissed"):

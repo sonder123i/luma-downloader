@@ -63,6 +63,28 @@ class Pipeline(unittest.TestCase):
             self.assertFalse(self.queue.enqueue_outputs([self.request]*2))
         self.assertFalse(self.queue.tasks)
 
+    def test_failed_cover_retry_does_not_republish_video(self):
+        main, cover = self.queue.enqueue_outputs([self.request, dict(self.request, operation="download_cover")])
+        self.queue.start_next()
+        self.assertEqual(self.queue.current, main["id"])
+        product = self.root / "样片.mp4"
+        product.write_bytes(b"verified-main-fixture")
+        self.worker.completed.emit(dict(kind="result", path=str(product)))
+        self.queue.start_next()
+        self.assertEqual(self.queue.current, cover["id"])
+        self.worker.completed.emit(dict(kind="error", text="fixture cover unavailable"))
+        self.assertEqual(self.queue.tasks[cover["id"]]["status"], "failed")
+        self.queue.retry(cover["id"])
+        self.queue.start_next()
+        self.assertEqual(self.queue.current, cover["id"])
+        image = self.root / "样片.png"
+        image.write_bytes(b"fixture-cover")
+        self.worker.completed.emit(dict(kind="result", path=str(image)))
+        self.assertEqual(self.queue.tasks[main["id"]]["filePath"], str(product))
+        self.assertEqual(self.queue.tasks[cover["id"]]["filePath"], str(image))
+        self.assertEqual(product.read_bytes(), b"verified-main-fixture")
+        self.assertEqual(list(self.root.glob("*.mp4")), [product])
+
     def test_publish_conflict(self):
         stage = self.root / "stage"
         stage.mkdir()

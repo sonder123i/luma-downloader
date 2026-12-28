@@ -124,7 +124,8 @@ final class ComicMangaDex implements ComicSource {
         CancelToken token = cancel == null ? new CancelToken() : cancel;
         for (;;) {
             long generation = token.awaitRequest();
-            pace();
+            // Only pace MangaDex REST API JSON calls; static image CDN requests run concurrently.
+            if (!binary) pace();
             if (token.interrupted(generation)) continue;
             try {
                 Resp response = transport.get(token, generation, url, binary, hosts);

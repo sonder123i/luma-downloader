@@ -132,6 +132,13 @@ final class TransferQueue {
         return previous;
     }
     /** Clear the entry; refused while a writer still owns the task files. */
+    synchronized int revision(String id) {
+        Entry entry=entries.get(id);
+        return entry==null ? 0 : entry.generation;
+    }
+    synchronized boolean removeConfirmed(String id,int revision) {
+        return revision(id)==revision && remove(id);
+    }
     synchronized boolean remove(String id) {
         Entry entry=entries.get(id);
         if(entry==null) return true;

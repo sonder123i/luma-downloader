@@ -1,6 +1,8 @@
 """Stage 3 offline SQLite upgrade, version, filesystem and production QML checks."""
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -84,6 +86,67 @@ class Library(unittest.TestCase):
                 self.assertNotIn("height", item.files[0].spec)
         self.assertEqual(store.page(since=datetime(2026, 1, 2, tzinfo=timezone.utc))[0], 8560)
         self.assertEqual(store.page("8765.mp4", status="missing")[0], 1)
+
+    def test_newer_writer_between_version_check_and_lock(self):
+        self.legacy(2)
+        migrate = history.HistoryStore._create_schema
+
+        def competing_upgrade(connection):
+            other = sqlite3.connect(self.db)
+            try:
+                other.execute("PRAGMA user_version=99")
+            finally:
+                other.close()
+            migrate(connection)
+
+        with patch.object(history.HistoryStore, "_create_schema", staticmethod(competing_upgrade)):
+            with self.assertRaises(history.HistoryStorageError):
+                self.open()
+        db = sqlite3.connect(self.db)
+        self.addCleanup(db.close)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 99)
+        self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='library_versions'").fetchone())
+
+    def test_process_exit_during_migration(self):
+        self.legacy(4)
+        def snapshot():
+            db = sqlite3.connect(self.db)
+            try:
+                self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+                return list(db.iterdump())
+            finally:
+                db.close()
+        before = snapshot()
+        child = """
+import os, sys
+from pathlib import Path
+from link_downloader import library, history
+original = library.add_version
+def cut(db, *args):
+    original(db, *args)
+    if db.execute("SELECT count(*) FROM library_versions").fetchone()[0] == 2:
+        os._exit(71)
+library.add_version = cut
+history.HistoryStore(Path(sys.argv[1]))
+"""
+        result = subprocess.run([sys.executable, "-B", "-c", child, str(self.db)],
+                                cwd=Path(__file__).resolve().parents[1], timeout=15)
+        self.assertEqual(result.returncode, 71)
+        self.assertEqual(snapshot(), before)
+        for _ in range(2):
+            store = self.open()
+            self.assertEqual({e.history_id: len(e.files) for e in store.search()},
+                             {str(i): 1 for i in range(4)})
+            store.close()
+            db = sqlite3.connect(self.db)
+            try:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], history.SCHEMA_VERSION)
+                self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+                self.assertEqual(db.execute("SELECT history_id,task_id FROM library_versions ORDER BY history_id").fetchall(),
+                                 [(str(i), f"t{i}") for i in range(4)])
+            finally:
+                db.close()
 
     def test_rollback_after_partial_migration(self):
         self.legacy(4)

@@ -155,6 +155,46 @@ class TaskDeleteParityTests(unittest.TestCase):
             ("removeMany", {"ids": ["b", "d"], "deleteFile": True})])
         self.assertEqual(len(events), 1)
 
+    def test_filtered_clear_preserves_hidden_local_and_cloud_records(self):
+        ctrl, engine = self._new_controller()
+        for name in ("keep", "match"):
+            _make_video(ctrl._video_queue, name, "completed")
+            ctrl._pan_tasks_raw[name] = dict(id=name, provider="quark", name=name, status="completed")
+        ctrl._rebuild_queue_model()
+        ctrl.downloadQueueModel.query = "match"
+        self.assertEqual(ctrl.downloadQueueModel.visibleCompletedCount, 2)
+        ctrl.clearVisibleCompleted()
+        self.assertEqual(set(ctrl._video_queue.tasks), {"keep"})
+        self.assertEqual(set(ctrl._pan_tasks_raw), {"keep"})
+        self.assertEqual(engine.calls, [("removeMany", {"ids": ["match"], "deleteFile": False})])
+
+    def test_stale_selection_and_deferred_pan_failure(self):
+        ctrl, engine = self._new_controller()
+        messages = []
+        ctrl.toast.connect(lambda msg, level: messages.append((msg, level)))
+        _make_video(ctrl._video_queue, "one", "completed")
+        task = {"id": "two", "name": "two", "provider": "quark", "status": "completed"}
+        ctrl._pan_tasks_raw["two"] = task
+        ctrl._rebuild_queue_model()
+        model = ctrl.downloadQueueModel
+        model.picking = True
+        model.toggleVisible()
+        before = ctrl.pickedRemovableSnapshot()
+        task["status"] = "paused"
+        ctrl._rebuild_queue_model()
+        self.assertEqual(ctrl.removePickedTasks(before), 0)
+        self.assertIn("one", ctrl._video_queue.tasks)
+        self.assertFalse(engine.calls)
+        callbacks = []
+        engine.request = lambda method, params, callback: callbacks.append(callback)
+        messages.clear()
+        ctrl.removePickedTasks(ctrl.pickedRemovableSnapshot())
+        self.assertEqual(len(callbacks), 1)
+        self.assertIn("1 项本地", messages[-1][0])
+        callbacks.pop()(None, "offline")
+        self.assertEqual(messages[-1][1], "warning")
+        self.assertIn("two", ctrl._pan_tasks_raw)
+
     def test_controller_remove_task_clear_completed_and_batch(self) -> None:
         ctrl, engine = self._new_controller()
         media = self.dl_dir / "saved.mp4"

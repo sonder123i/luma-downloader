@@ -42,8 +42,8 @@ def resolve_environment():
 
 APP_ID = "app.link.mobile"
 RELEASE_CERT = "8FCEF3C80D055929E2A69CBF7A022BEA09C28A55788DC00DE83A444703768E1A"
-VERSION_CODE = 13
-VERSION_NAME = "0.1.0-beta.2"
+VERSION_CODE = 14
+VERSION_NAME = "0.1.0-beta.3"
 SIGNING_KEYS = ("KEYSTORE", "ALIAS", "STORE_PASSWORD", "KEY_PASSWORD", "CERT_SHA256")
 DEV_CERT = "A9C2BF81F7472858A066AEFF1C727D7F2751FA24E4BBB28DA14082C616950F6C"
 
@@ -131,19 +131,24 @@ def verify_permissions(report, app_id):
         raise SystemExit("APK permissions differ from reviewed inventory")
 
 
-def verify_apk(tools, apk, app_id, pin, internal_candidate=False):
-    verify_license_asset(apk, internal_candidate=internal_candidate, release=bool(pin))
+def verify_identity(tools, apk, app_id, pin, version_code, version_name):
     result = subprocess.run([str(tools / "apksigner.bat"), "verify", "--verbose",
-                             "--print-certs", str(apk)], capture_output=True, check=True)
+                             "--print-certs", str(apk)], capture_output=True, check=True, timeout=40)
     fingerprint = signer_digest(result.stdout.decode("utf8", "replace"), pin)
-    subprocess.run([str(tools / "zipalign.exe"), "-c", "4", str(apk)], check=True)
-    info = subprocess.check_output([str(tools / "aapt.exe"), "dump", "badging", str(apk)])
-    if not info.startswith(f"package: name='{app_id}' versionCode='{VERSION_CODE}' versionName='{VERSION_NAME}'".encode()):
+    info = subprocess.check_output([str(tools / "aapt.exe"), "dump", "badging", str(apk)], timeout=15)
+    if not info.startswith(f"package: name='{app_id}' versionCode='{version_code}' versionName='{version_name}'".encode()):
         raise SystemExit("Manifest identity mismatch")
     if pin and (b"application-debuggable" in info or b"application-testOnly" in info):
         raise SystemExit("Refusing test APK")
+    return fingerprint
+
+
+def verify_apk(tools, apk, app_id, pin, internal_candidate=False):
+    verify_license_asset(apk, internal_candidate=internal_candidate, release=bool(pin))
+    fingerprint = verify_identity(tools, apk, app_id, pin, VERSION_CODE, VERSION_NAME)
+    subprocess.run([str(tools / "zipalign.exe"), "-c", "4", str(apk)], check=True, timeout=15)
     verify_permissions(subprocess.check_output(
-        [str(tools / "aapt.exe"), "dump", "permissions", str(apk)]).decode("utf8"), app_id)
+        [str(tools / "aapt.exe"), "dump", "permissions", str(apk)], timeout=15).decode("utf8"), app_id)
     return fingerprint
 
 

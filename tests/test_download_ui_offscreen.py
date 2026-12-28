@@ -119,6 +119,35 @@ class FilesWorkspaceUITests(unittest.TestCase):
         self.assertEqual(row["sizeText"], "待定")
         self.assertEqual(row["progress"], -1.0)
 
+    def test_private_rejoin_dialog_checks_original_task(self):
+        url = "https://example.invalid/file.bin?token=fixture-only"
+        tid, = self.mgr.create_tasks([{"url": url, "save_dir": str(self.data)}], auto_start=False)
+        with self.mgr._lock:
+            self.mgr._raw_urls.clear()
+            self.mgr._tasks[tid]["errorCode"] = "auth_required"
+        self.fb._refresh_model()
+        self.win.resize(1360, 860)
+        self.ctrl.navigate("files")
+        QTest.qWait(100)
+
+        def click(name):
+            item = _find_item(self.win.contentItem(), name)
+            self.assertIsNotNone(item, name)
+            point = item.mapToScene(item.boundingRect().center()).toPoint()
+            QTest.mouseClick(self.win, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+            QTest.qWait(80)
+
+        click("filesRejoin")
+        field = _find_item(self.win.contentItem(), "filesOriginalLink")
+        self.assertIsNotNone(field)
+        field.setProperty("text", url + "wrong")
+        click("filesConfirmLink")
+        self.assertEqual(self.mgr.get_task(tid)["status"], "paused")
+        field.setProperty("text", url)
+        click("filesConfirmLink")
+        self.assertEqual(self.mgr.get_task(tid)["status"], "queued")
+        self.assertEqual(field.property("text"), "")
+
     def test_02_massive_long_names_narrow_and_high_dpi(self):
         rows = [{
             "filename": f"微光下载器_超长中英文混合文件名_验收用例_{i:03d}_完整发布候选版本.zip",

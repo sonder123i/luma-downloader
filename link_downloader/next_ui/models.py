@@ -137,11 +137,13 @@ class EpisodeListModel(_BaseListModel):
         self._all: list[dict[str, Any]] = []
         self._groups: list[str] = []
         self._view: list[int] = []
+        self._view_keys: tuple[tuple[str, str, str], ...] = ()
         self._index_by_key: dict[str, int] = {}
         self._view_pos: dict[int, int] = {}
         self._group = ""
         self._query = ""
         self._hide_selected = False
+        self._reviewing = False
         self._checked_role = self._key_to_role["checked"]
         self._stats: dict[str, Any] = {
             "total": 0, "selectable": 0, "selected": 0, "here": 0,
@@ -247,12 +249,15 @@ class EpisodeListModel(_BaseListModel):
         view: list[int] = []
         view_pos: dict[int, int] = {}
         for idx, s in enumerate(self._all):
-            if q:
+            if self._reviewing:
+                if not s.get("checked") or s.get("selectable", True) is False:
+                    continue
+            elif q:
                 if q not in str(s.get("title") or "").lower():
                     continue
             elif multi and str(s.get("group") or "") != g:
                 continue
-            if hide_sel and s.get("checked"):
+            if not self._reviewing and hide_sel and s.get("checked"):
                 continue
             view_pos[idx] = len(view)
             view.append(idx)
@@ -263,19 +268,41 @@ class EpisodeListModel(_BaseListModel):
             self.endResetModel()
         self.summaryChanged.emit()
 
+    @staticmethod
+    def _view_signature(items):
+        # The controller can mutate shared dictionaries before notifying us.
+        # Capture values, not references to the rows.
+        return tuple((str(s.get("itemKey") or ""), str(s.get("title") or ""),
+                      str(s.get("group") or "")) for s in items)
+
+    def _index_rows(self, signature):
+        self._view_keys = signature
+        self._index_by_key = {key: i for i, (key, _, _) in enumerate(signature) if key}
+
     def load_entry(self, entry_key: str, items: list[dict[str, Any]], groups: list[str] | None = None,
                    default_group: str = "") -> None:
         self._entry_key = str(entry_key or "")
         self._all = items if isinstance(items, list) else []
         self._groups = list(groups or [])
-        self._index_by_key = {str(s.get("itemKey") or ""): i for i, s in enumerate(self._all) if s.get("itemKey")}
+        self._index_rows(self._view_signature(self._all))
         self._group = str(default_group or (self._groups[0] if self._groups else ""))
+        self._reviewing = False
         self._query = ""
         self._hide_selected = False
         self._rebuild_view(reset=True)
 
     def clear(self) -> None:
         self.load_entry("", [], [], "")
+
+    @Property(bool, notify=summaryChanged)
+    def reviewing(self) -> bool:
+        return self._reviewing
+
+    @Slot(bool)
+    def reviewSelection(self, enabled: bool) -> None:
+        if self._reviewing != enabled:
+            self._reviewing = enabled
+            self._rebuild_view()
 
     @Slot(str, str, bool)
     def setFilter(self, group: str, query: str, hide_selected: bool) -> None:
@@ -296,7 +323,7 @@ class EpisodeListModel(_BaseListModel):
         if idx is None:
             return False
         self._all[idx]["checked"] = bool(checked)
-        if self._hide_selected:
+        if self._hide_selected or self._reviewing:
             self._rebuild_view(reset=True)
             return True
         pos = self._view_pos.get(idx)
@@ -309,13 +336,21 @@ class EpisodeListModel(_BaseListModel):
 
     def sync_items(self, entry_key: str, items: list[dict[str, Any]], groups: list[str] | None = None,
                    default_group: str = "") -> None:
-        if (entry_key != self._entry_key or len(items) != len(self._all)
-                or (groups is not None and list(groups) != self._groups)):
-            self.load_entry(entry_key, items, groups if groups is not None else self._groups,
-                            default_group or self._group)
+        if entry_key != self._entry_key:
+            self.load_entry(entry_key, items, groups, default_group)
             return
+        signature = self._view_signature(items)
+        next_groups = self._groups if groups is None else list(groups)
         self._all = items
-        if self._hide_selected:
+        if signature != self._view_keys or next_groups != self._groups:
+            self._index_rows(signature)
+            self._groups = next_groups
+            if self._group not in next_groups:
+                self._group = (default_group if default_group in next_groups
+                               else next_groups[0] if next_groups else "")
+            self._rebuild_view(reset=True)
+            return
+        if self._hide_selected or self._reviewing:
             self._rebuild_view(reset=True)
             return
         if self._view:
@@ -397,13 +432,21 @@ class EpisodeListModel(_BaseListModel):
         return [str(self._all[i].get("itemKey") or "") for i in self._view
                 if self._all[i].get("selectable", True) is not False and self._all[i].get("checked")]
 
+    @Slot(str, result="QVariantMap")
+    def rangeSelection(self, range_text: str) -> dict[str, Any]:
+        try:
+            return {"keys": self.rangeUncheckedKeys(range_text), "error": ""}
+        except ValueError as exc:
+            return {"keys": [], "error": str(exc)}
+
     @Slot(str, result="QVariantList")
     def rangeUncheckedKeys(self, range_text: str) -> list[str]:
         if not self._all:
             raise ValueError("当前没有可选择的条目")
         limit = max((self._orig_number(s) for s in self._all), default=0)
         from .batch_parity import parse_number_ranges
-        numbers = set(parse_number_ranges(range_text, limit))
+        visible = (self._orig_number(self._all[i]) for i in self._view)
+        numbers = set(parse_number_ranges(range_text, limit, available=visible))
         return [str(self._all[i].get("itemKey") or "") for i in self._view
                 if self._all[i].get("selectable", True) is not False
                 and not self._all[i].get("checked")
@@ -465,6 +508,7 @@ class ParsedEntriesModel(_BaseListModel):
     activeEntryChanged = Signal()
     activeSummaryChanged = Signal()
     subItemsReplaced = Signal(str)
+    duplicateSummaryChanged = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -472,6 +516,22 @@ class ParsedEntriesModel(_BaseListModel):
         self._selected_key: str = ""
         self._active_entry: dict[str, Any] = {}
         self._active_summary: dict[str, Any] = {}
+        self._duplicate_summary = ""
+
+    @Property(str, notify=duplicateSummaryChanged)
+    def duplicateSummary(self) -> str:
+        return self._duplicate_summary
+
+    def set_duplicate_lines(self, lines: list[int]) -> None:
+        # Report only line numbers from the latest input, never link or credential text.
+        numbers = sorted(set(lines))
+        summary = ""
+        if numbers:
+            shown = "、".join(map(str, numbers[:3]))
+            summary = f"重复 {len(lines)} 条 · 第 {shown} 行" + ("等" if len(numbers) > 3 else "")
+        if summary != self._duplicate_summary:
+            self._duplicate_summary = summary
+            self.duplicateSummaryChanged.emit()
 
     def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:  # type: ignore[override]
         if parent.isValid():
@@ -650,6 +710,7 @@ class ParsedEntriesModel(_BaseListModel):
         self.hasEntriesChanged.emit()
 
     def load_entries(self, items: list[dict[str, Any]], selected_key: str = "") -> None:
+        self.set_duplicate_lines([])
         self.beginResetModel()
         if selected_key:
             self._selected_key = selected_key
@@ -677,6 +738,7 @@ class ParsedEntriesModel(_BaseListModel):
         self._emit_summary_signals()
 
     def clear(self) -> None:
+        self.set_duplicate_lines([])
         if not self._items:
             return
         self.beginResetModel()
@@ -2034,6 +2096,13 @@ class DownloadQueueModel(_BaseListModel):
     @Property(int, notify=completedCountChanged)
     def completedCount(self) -> int:
         return sum(1 for t in self._all_tasks if t.get("status") == "completed")
+
+    @Property(int, notify=batchChanged)
+    def visibleCompletedCount(self) -> int:
+        return sum(t.get("status") == "completed" for t in self._visible_tasks)
+
+    def visible_completed_keys(self):
+        return [t["taskKey"] for t in self._visible_tasks if t.get("status") == "completed"]
 
     @Slot(result="QStringList")
     def completedTaskKeys(self) -> list[str]:

@@ -17,6 +17,7 @@ public final class GeneralManagerChecks {
     static final CountDownLatch closing = new CountDownLatch(1), finishClosing = new CountDownLatch(1);
     static final CountDownLatch dedupEntered = new CountDownLatch(1), dedupRelease = new CountDownLatch(1);
     static final CountDownLatch conflictEntered = new CountDownLatch(1), conflictRelease = new CountDownLatch(1);
+    static final CountDownLatch firstByte = new CountDownLatch(1);
     static final AtomicInteger dedupOpens = new AtomicInteger();
     static final BlockingQueue<String> starts = new LinkedBlockingQueue<>();
     static final Semaphore budgetGate = new Semaphore(0);
@@ -50,9 +51,21 @@ public final class GeneralManagerChecks {
         public int getResponseCode() { return url.getPath().equals("/redirect") ? 302 : 200; }
         public long getContentLengthLong() { return 3; }
         public String getHeaderField(String name) {
+            if ("ETag".equals(name) && url.getPath().equals("/early-pause")) return "\"fixture\"";
             return "Location".equals(name) ? "https://192.168.1.2/test" : null;
         }
         public InputStream getInputStream() throws IOException {
+            if (url.getPath().equals("/early-pause")) return new InputStream() {
+                boolean sent;
+                public int read() { throw new AssertionError("unexpected single byte read"); }
+                public int read(byte[] b, int off, int len) throws IOException {
+                    if (!sent) { sent = true; b[off] = 1; return 1; }
+                    firstByte.countDown();
+                    try { Thread.sleep(5000); }
+                    catch (InterruptedException stopped) { throw new InterruptedIOException(); }
+                    throw new AssertionError("pause did not interrupt read");
+                }
+            };
             if (url.getPath().equals("/dedup-conflict")) {
                 conflictEntered.countDown();
                 try { conflictRelease.await(8, TimeUnit.SECONDS); }
@@ -93,6 +106,11 @@ public final class GeneralManagerChecks {
                 try { check(releaseRead.await(6, TimeUnit.SECONDS), "read timeout"); }
                 catch (InterruptedException e) { throw new InterruptedIOException(); }
                 throw new IOException("pause disconnected old worker");
+            }
+            if (url.getPath().equals("/changed-copy")) {
+                byte[] changed = PublicationChecks.DATA.clone();
+                changed[0] ^= 1;
+                return new ByteArrayInputStream(changed);
             }
             return new ByteArrayInputStream(PublicationChecks.DATA);
         }
@@ -140,6 +158,8 @@ public final class GeneralManagerChecks {
         String id = m.create("https://example.org/sample.mp4", null, 1, "");
         List<String> ids = Collections.singletonList(id);
         GeneralDownloadManager.Task t = row(m, id);
+        String interruptedCopyId;
+        String copyAddress = "https://example.org/changed-copy?fixture=copy-restart";
         try {
             check(reading.await(5, TimeUnit.SECONDS), "first read");
             GeneralDownloadManager secondOwner = GeneralDownloadManager.tryAcquire(context);
@@ -190,6 +210,12 @@ public final class GeneralManagerChecks {
             m.resume(Collections.singletonList(retry));
             await(() -> r.status.equals("completed") && r.worker == null, "local retry");
             check(requests.get() == before, "publish retry redownloaded the file");
+            GeneralDownloadManager.Task early = row(m, m.create("https://example.org/early-pause", null, 1, ""));
+            check(firstByte.await(5, TimeUnit.SECONDS), "partial transfer started");
+            m.pause(List.of(early.id, id, early.id));
+            await(() -> !early.reserved && early.status.equals("paused"), "paused worker released");
+            check(early.displayDone() == 1 && early.displaySize() == 3, "pause before progress tick shows checkpoint");
+            check(t.status.equals("completed"), "completed peer untouched by pause");
             int redirects = requests.get();
             GeneralDownloadManager.Task blocked = row(m, m.create("https://example.org/redirect", null, 1, ""));
             await(() -> blocked.status.equals("failed") && blocked.worker == null, "private redirect");
@@ -209,6 +235,7 @@ public final class GeneralManagerChecks {
             GeneralDownloadManager.Task manual = row(m, m.create("https://example.org/manual", null, 1, ""));
             await(() -> manual.status.equals("waiting") && manual.worker == null, "offline queue blocked");
             m.pause(List.of(manual.id));
+            check(!manual.message.contains("自动继续") && manual.errorCode.isEmpty(), "manual pause clears network wait");
             stale.pauseTransfers();
             stale.stop("late destroy");
             GeneralDownloadManager.Session live = GeneralTransferService.current;
@@ -234,6 +261,8 @@ public final class GeneralManagerChecks {
             check(notice.tick(3000) == null && manual.status.equals("paused"), "notification pause resumed");
             GeneralDownloadManager.Task first = row(m, m.create("https://example.org/budget1", null, 1, ""));
             check("/budget1".equals(starts.poll(3, TimeUnit.SECONDS)), "first network slot");
+            check(!m.removeRecordIfUnchanged(first.id, "running", first.filename),
+                    "removed an active download");
             GeneralDownloadManager.Task fifo = row(m, m.create("https://example.org/budget2", null, 1, ""));
             GeneralDownloadManager.Task priority = row(m, m.create("https://example.org/budget3", null, 1, ""));
             m.setPriority(priority.id, 2);
@@ -264,6 +293,12 @@ public final class GeneralManagerChecks {
                 check(dedupId.equals(m.create(dedupUrl, null, 1, "")), "running duplicate create changed ID");
                 check(dedupId.equals(m.create("HTTPS://EXAMPLE.ORG:443/dedup-live?part=1", null, 1, "")),
                         "normalized duplicate create changed ID");
+            }
+            try {
+                m.create(dedupUrl, null, 1, "a".repeat(64));
+                throw new AssertionError("running duplicate silently ignored a new checksum");
+            } catch (IOException expected) {
+                check(row(m, dedupId).sha256.isEmpty(), "live checksum must not be changed");
             }
             ExecutorService submitters = Executors.newFixedThreadPool(4);
             try {
@@ -302,6 +337,13 @@ public final class GeneralManagerChecks {
             String conflictId = m.create(conflictUrl, null, 1,
                     "0000000000000000000000000000000000000000000000000000000000000000");
             check(conflictEntered.await(5, TimeUnit.SECONDS), "conflict task entered read");
+            check(conflictId.equals(m.create(conflictUrl, null, 1, "0".repeat(64))), "same live checksum");
+            try {
+                m.create(conflictUrl, null, 1, "1".repeat(64));
+                throw new AssertionError("running duplicate accepted conflicting checksum");
+            } catch (IOException expected) {
+                check(row(m, conflictId).sha256.equals("0".repeat(64)), "original live checksum preserved");
+            }
             m.pause(Collections.singletonList(conflictId));
             GeneralDownloadManager.Task conflictTask = row(m, conflictId);
             await(() -> !conflictTask.reserved && conflictTask.status.equals("paused"), "conflict task paused");
@@ -334,6 +376,74 @@ public final class GeneralManagerChecks {
             check(m.snapshot().size() == beforeRedownload + 1 && row(m, id).status.equals("completed"),
                     "explicit re-download removed original record");
             m.remove(redownloadId, true);
+            // The fake provider reports zero deletions. Preserve the row until explicitly unlisted.
+            check(row(m, redownloadId) == redownloadRow, "unconfirmed deletion lost record");
+            check(!m.removeRecordIfUnchanged(redownloadId, "paused", redownloadRow.filename),
+                    "stale status removed record");
+            check(!m.removeRecordIfUnchanged(redownloadId, "completed", "wrong-name"),
+                    "stale filename removed record");
+            check(!m.cancelOneIfUnchanged(redownloadId, "completed", redownloadRow.filename),
+                    "cancelled published product");
+            // Change the record during address validation, before the locked enqueue.
+            android.net.Uri.beforeParse.set(() -> {
+                check(!Thread.holdsLock(m), "copy validation held queue lock");
+                check(m.removeRecordIfUnchanged(redownloadId, "completed", redownloadRow.filename),
+                        "confirmed record-only removal failed");
+            });
+            try {
+                m.createVerifiedCopy(redownloadId, redownloadRow.actualSha256, doneUrl);
+                throw new AssertionError("copy accepted record removed during validation");
+            } catch (IOException expected) {}
+            check(android.net.Uri.beforeParse.get() == null, "copy validation hook missed");
+            check(!m.removeRecordIfUnchanged(redownloadId, "completed", redownloadRow.filename),
+                    "replayed removal");
+            check(m.snapshot().stream().noneMatch(task -> task.id.equals(redownloadId)), "unlist failed");
+
+            String originalDigest = t.actualSha256, originalUri = t.productUri;
+            int beforeCopy = m.snapshot().size();
+            for (String badDigest : new String[] { "", "broken", "0".repeat(64) }) {
+                try {
+                    m.createVerifiedCopy(id, badDigest, doneUrl);
+                    throw new AssertionError("accepted stale copy confirmation");
+                } catch (IOException expected) {}
+            }
+            try {
+                m.createVerifiedCopy(redownloadId, originalDigest, doneUrl);
+                throw new AssertionError("accepted removed record");
+            } catch (IOException expected) {}
+            try {
+                m.createVerifiedCopy(id, originalDigest, "http://example.org/clear");
+                throw new AssertionError("copy bypassed HTTPS policy");
+            } catch (IOException expected) {}
+            check(m.snapshot().size() == beforeCopy, "failed confirmation created a task");
+            GeneralDownloadManager.Task copyTask = row(m, m.createVerifiedCopy(id, originalDigest,
+                    "https://example.org/new-address"));
+            await(() -> copyTask.status.equals("completed") && !copyTask.reserved, "verified copy");
+            check(!copyTask.id.equals(id) && copyTask.sha256.equals(originalDigest)
+                    && copyTask.actualSha256.equals(originalDigest), "copy verification policy");
+            GeneralDownloadManager.Task changedTask = row(m, m.createVerifiedCopy(id, originalDigest,
+                    "https://example.org/changed-copy"));
+            await(() -> changedTask.status.equals("failed") && !changedTask.reserved, "changed copy");
+            check(changedTask.errorCode.equals("checksum_mismatch") && changedTask.productUri.isEmpty(),
+                    "mismatched copy published");
+            try {
+                m.createVerifiedCopy(id, originalDigest, "HTTPS://EXAMPLE.ORG:443/changed-copy");
+                throw new AssertionError("copy took over unfinished task");
+            } catch (IOException expected) {
+                check(expected.getMessage().contains("未完成"), "wrong duplicate failure");
+            }
+            check(changedTask.status.equals("failed") && t.status.equals("completed")
+                    && t.productUri.equals(originalUri) && t.actualSha256.equals(originalDigest)
+                    && m.snapshot().size() == beforeCopy + 2, "copy changed original or failed row");
+            check(!m.cancelOneIfUnchanged(changedTask.id, "paused", changedTask.filename)
+                    && !m.cancelOneIfUnchanged(changedTask.id, "failed", "wrong-name")
+                    && changedTask.status.equals("failed"), "stale confirmation cancelled task");
+            check(m.cancelOneIfUnchanged(changedTask.id, "failed", changedTask.filename)
+                    && changedTask.status.equals("cancelled"), "confirmed single cancellation failed");
+            check(!m.cancelOneIfUnchanged(changedTask.id, "failed", changedTask.filename),
+                    "replayed cancellation");
+            m.remove(changedTask.id, false);
+            m.remove(copyTask.id, false);
 
             // importBatch skips both queued/live URLs and input-internal duplicates, and counts only new rows.
             String newBatchUrl = "https://example.org/import-new-" + System.nanoTime();
@@ -344,15 +454,32 @@ public final class GeneralManagerChecks {
             long newBatchCount = m.snapshot().stream().filter(task -> newBatchUrl.equals(task.url)).count();
             check(newBatchCount == 1, "importBatch created duplicate new URL rows");
             GeneralDownloadManager.ImportResult immediateAgain = m.importBatch(newBatchUrl);
-            check(immediateAgain.added == 0 && immediateAgain.skipped == 1, "immediate repeat importBatch not skipped");
+            check(immediateAgain.added == 0 && immediateAgain.skipped == 1 && immediateAgain.recoveryDrafts == 0, "immediate repeat importBatch not skipped");
             await(() -> m.snapshot().stream().anyMatch(task -> newBatchUrl.equals(task.url)
                     && task.status.equals("completed") && !task.reserved), "import-new batch task completed");
-            m.setEnabled(false);
+            android.net.Uri.beforeParse.set(() -> {
+                check(!Thread.holdsLock(m), "source validation held queue lock");
+                m.setEnabled(false);
+            });
+            int beforeDisable = m.snapshot().size();
+            try {
+                m.create("https://example.org/disabled-during-lookup", null, 1, "");
+                throw new AssertionError("enqueued after disable during validation");
+            } catch (IOException expected) {}
+            check(!m.enabled() && m.snapshot().size() == beforeDisable, "disable not rechecked");
             try {
                 m.create("https://example.org/blocked", null, 1, "");
                 throw new AssertionError("disabled manager accepted a task");
             } catch (IOException expected) {}
             m.setEnabled(true);
+            // An interrupted copy must retain the verification policy without persisting the URL.
+            android.net.NetworkCapabilities.online = false;
+            interruptedCopyId = m.createVerifiedCopy(id, originalDigest, copyAddress);
+            GeneralDownloadManager.Task interruptedCopy = row(m, interruptedCopyId);
+            await(() -> interruptedCopy.status.equals("waiting") && !interruptedCopy.reserved,
+                    "offline copy did not release network slot");
+            m.pause(List.of(interruptedCopyId));
+            android.net.NetworkCapabilities.online = true;
             m.create("https://example.org/closing", null, 1, "");
             check(closing.await(5, TimeUnit.SECONDS), "last read");
             m.shutdown();
@@ -377,10 +504,13 @@ public final class GeneralManagerChecks {
         Path rejoin = Files.createDirectories(base.resolve("rejoin")).resolve("task.properties");
         String exact = "https://example.org/rejoin?fixture=unique";
         Files.writeString(rejoin, "status=running\nsourceHash=" + RangeFile.hash(exact));
-        for (String key : List.of("hint", "shortPart", "wrongSource", "brokenMeta")) {
+        for (String key : List.of("hint", "shortPart", "wrongSource", "brokenMeta", "failedHint", "failedMissing")) {
             Path dir = Files.createDirectories(base.resolve(key));
             String hash = RangeFile.hash("https://example.org/" + key);
-            Files.writeString(dir.resolve("task.properties"), "status=running\nsourceHash=" + hash);
+            String state = key.startsWith("failed")
+                    ? "status=failed\nerrorCode=http_403\nmessage=HTTP 403\ndone=2\n" : "status=running\n";
+            Files.writeString(dir.resolve("task.properties"), state + "sourceHash=" + hash);
+            if (key.equals("failedMissing")) continue;
             Files.write(dir.resolve("primary"), new byte[key.equals("shortPart") ? 2 : 7]);
             try (DataOutputStream out = new DataOutputStream(Files.newOutputStream(dir.resolve("primary.gen-meta")))) {
                 out.writeUTF(key.equals("wrongSource") ? RangeFile.hash(exact) : hash);
@@ -411,6 +541,44 @@ public final class GeneralManagerChecks {
             for (String key : List.of("shortPart", "wrongSource", "brokenMeta")) {
                 check(row(restored, key).displayDone() == 0, "reject invalid checkpoint preview " + key);
             }
+            GeneralDownloadManager.Task failed = row(restored, "failedHint");
+            GeneralDownloadManager.Task missing = row(restored, "failedMissing");
+            check(failed.displayDone() == 5 && failed.displaySize() == 20, "failed task checkpoint preview");
+            check(failed.done == 2 && failed.size == -1 && missing.displayDone() == 2, "preview isolation");
+            check(failed.message.contains("HTTP 403") && failed.message.contains("断点")
+                    && failed.message.contains("原链接"), "cause plus actionable checkpoint hint");
+            check(missing.message.contains("HTTP 403") && !missing.message.contains("断点"), "no imaginary checkpoint");
+            int beforeBatch = requests.get();
+            Path checkpoint = base.resolve("failedHint/primary.gen-meta");
+            byte[] saved = Files.readAllBytes(checkpoint);
+            String reason = failed.message;
+            check(failed.requiresOriginalLink() && hint.requiresOriginalLink()
+                    && !row(restored,id).requiresOriginalLink(), "route only missing originals to re-entry");
+            int rowsBeforeMismatch = restored.snapshot().size();
+            try {
+                restored.resumeWithOriginalLink("failedHint", "https://example.org/failedHint?wrong=private");
+                throw new AssertionError("different source attached to checkpoint");
+            } catch (IOException rejected) {
+                check(!rejected.getMessage().contains("private"), "no input in validation error");
+            }
+            check(failed.requiresOriginalLink() && restored.snapshot().size() == rowsBeforeMismatch
+                    && requests.get() == beforeBatch, "no new task or request after mismatch");
+            List<String> mixed = List.of("failedHint", "hint", id, "failedMissing", "failedHint");
+            restored.resume(mixed);
+            restored.pause(mixed);
+            restored.resume(mixed);
+            check(requests.get() == beforeBatch && failed.status.equals("failed") && hint.status.equals("paused")
+                    && row(restored, id).status.equals("completed"), "blocked batch must not start workers");
+            check(reason.equals(failed.message) && hint.message.contains("断点")
+                    && missing.message.contains("HTTP 403"), "batch preserves reasons without duplicate hints");
+            check(!restored.cancelIfUnchanged(Map.of("failedHint", "failed", "hint", "running")),
+                    "reject stale cancellation as a batch");
+            check(!restored.cancelIfUnchanged(Map.of("failedHint", "failed", id, "completed")),
+                    "reject completed peer");
+            check(failed.status.equals("failed") && hint.status.equals("paused"), "no partial cancellation");
+            check(Arrays.equals(saved, Files.readAllBytes(checkpoint)), "batch keeps checkpoint bytes");
+            check(restored.cancelIfUnchanged(Map.of("failedMissing", "failed"))
+                    && missing.status.equals("cancelled"), "confirmed cancellation applies only to eligible fixture");
             restored.setRememberLinks(false);
             check(!Files.readString(encrypted).contains("sealed") && !Files.readString(encrypted).contains(privateUrl), "revoke removes secrets");
             check(row(restored, id).status.equals("completed"), "unreconciled commit");
@@ -418,6 +586,16 @@ public final class GeneralManagerChecks {
             check(row(restored, "queued").status.equals("paused"), "stuck queue");
             check(!Files.readString(pending).contains("private") && row(restored,"queued").needsLink(), "legacy plaintext removed");
             check(Files.exists(bad) && !restored.takePersistenceError().isEmpty(), "bad row isolation");
+            GeneralDownloadManager.Task copyAfterRestart = row(restored, interruptedCopyId);
+            Path copyMeta = base.resolve(interruptedCopyId).resolve("task.properties");
+            check(copyAfterRestart.requiresOriginalLink() && copyAfterRestart.sha256.equals(t.actualSha256)
+                    && !Files.readString(copyMeta).contains("copy-restart"), "lost copy policy or persisted link");
+            restored.resumeWithOriginalLink(interruptedCopyId, copyAddress);
+            await(() -> copyAfterRestart.status.equals("failed") && !copyAfterRestart.reserved,
+                    "resumed copy must reject changed bytes");
+            check(copyAfterRestart.errorCode.equals("checksum_mismatch") && copyAfterRestart.productUri.isEmpty()
+                    && row(restored, id).status.equals("completed")
+                    && !Files.readString(copyMeta).contains("copy-restart"), "restart bypassed copy verification");
             GeneralDownloadManager.Task prior = row(restored, "rejoin");
             check(prior.needsLink() && prior.status.equals("paused"), "cold start needs original link");
             int beforeNeedsLinkImport = restored.snapshot().size();
@@ -425,12 +603,30 @@ public final class GeneralManagerChecks {
             check(needsLinkBatch.added == 0 && needsLinkBatch.skipped == 2
                     && restored.snapshot().size() == beforeNeedsLinkImport,
                     "cold-start needsLink sourceHash skipped in importBatch");
+            check(needsLinkBatch.recoveryDrafts == 1 && exact.equals(needsLinkBatch.remaining), "keep one missing-link draft for explicit rejoin");
+            String ambiguous = "files: https://example.org/one https://example.org/two";
+            String fresh = "HTTPS://EXAMPLE.ORG:443/new-batch";
+            var mixedBatch = restored.importBatch(exact + "\n" + fresh + "\n" + ambiguous + "\n" + exact);
+            check(mixedBatch.added == 1 && mixedBatch.skipped == 2 && mixedBatch.recoveryDrafts == 1
+                    && mixedBatch.remaining.equals(exact + "\n" + ambiguous), "mixed draft retention");
+            check(prior.needsLink() && prior.status.equals("paused"), "batch must not auto-resume cold task");
+            await(() -> restored.snapshot().stream().anyMatch(task -> fresh.equals(task.url)
+                    && task.status.equals("completed") && !task.reserved), "fresh batch row completed");
             int count = restored.snapshot().size();
+            restored.resumeWithOriginalLink("failedHint", " https://example.org/failedHint ");
+            check(!failed.requiresOriginalLink(), "accepted exact source");
+            try {
+                restored.resumeWithOriginalLink("failedHint", "https://example.org/failedHint");
+                throw new AssertionError("stale dialog resumed twice");
+            } catch (IOException expected) { /* one-shot action */ }
+            await(() -> failed.status.equals("completed") && failed.worker == null, "target recovery completed");
+            check(restored.snapshot().size() == count && row(restored,"failedHint") == failed,
+                    "target recovery reuses original row");
             check(restored.create(exact, null, 1, "").equals(prior.id), "rejoin changed ID");
             await(() -> prior.status.equals("completed") && prior.worker == null, "rejoin completion");
             check(restored.snapshot().size() == count && prior.actualSha256.equals(t.actualSha256)
                     && !Files.readString(rejoin).contains("fixture=unique"), "rejoin privacy and digest");
-            System.out.println("PASS manager: rapid resume, publication, local retry, index, restart, corrupt row, network policy, ownership");
+            System.out.println("PASS manager: rapid resume, publication, confirmed actions, verified copy restart, validation races, local retry, index, corrupt row, network policy, ownership");
         } finally {
             if (GeneralTransferService.current != null) GeneralTransferService.current.tick(999);
             restored.shutdown();

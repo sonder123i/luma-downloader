@@ -29,6 +29,25 @@ Column {
     readonly property bool hasFilters: hasQuery || hideSelected
     readonly property bool multi: groups.length > 1
     readonly property bool modelReady: Boolean(epModel && epModel.entryKey === entryKey)
+    readonly property bool reviewing: modelReady && epModel.reviewing
+    property string returnKey: ""
+    function toggleReview() {
+        if (!modelReady) return
+        const key = entryKey
+        if (!reviewing) {
+            const top = grid.indexAt(1, grid.contentY + 1)
+            returnKey = epModel.visibleKeys()[Math.max(0, top)] || ""
+            epModel.reviewSelection(true)
+            grid.positionViewAtBeginning()
+        } else {
+            epModel.reviewSelection(false)
+            Qt.callLater(function() {
+                if (!modelReady || entryKey !== key || reviewing) return
+                const index = epModel.visibleKeys().indexOf(returnKey)
+                if (index >= 0) grid.positionViewAtIndex(index, GridView.Beginning)
+            })
+        }
+    }
     readonly property int totalCount: modelReady ? Number(epModel.totalCount || 0) : Number((entry.subItems || []).length)
     readonly property int selected: modelReady ? Number(epModel.selectedCount || 0) : Number(entry.selectedCount || 0)
     readonly property int selectableCount: modelReady ? Number(epModel.selectableCount || 0) : totalCount
@@ -117,36 +136,14 @@ Column {
         var changed = applySelection(check, uncheck)
         setRangeMessage(changed > 0 ? ("反选筛选结果，变更 " + changed + " 项") : "筛选结果没有可反选的条目", "")
     }
-    function parseRange(text, limit) {
-        var raw = String(text || "").trim()
-        if (!raw) throw "请输入序号范围，例如 1-3,5,8"
-        if (limit < 1) throw "当前没有可选择的条目"
-        var chunks = raw.replace(/，/g, ",").split(",")
-        var intervals = []
-        var pattern = /^(\d+)(?:\s*[-–—]\s*(\d+))?$/
-        for (var i = 0; i < chunks.length; i++) {
-            var token = chunks[i].trim()
-            if (!token) throw "范围中有空项，请检查逗号"
-            var m = pattern.exec(token)
-            if (!m) throw "无法识别“" + token + "”，请使用 1-3,5,8 这样的格式"
-            var start = parseInt(m[1], 10)
-            var end = (m[2] !== undefined) ? parseInt(m[2], 10) : start
-            if (!(start >= 1) || !(end >= 1)) throw "序号从 1 开始，“" + token + "”无效"
-            if (start > end) throw "范围倒序：“" + token + "”"
-            if (end > limit) throw "序号超出范围：“" + token + "”（当前最大 " + limit + "）"
-            intervals.push([start, end])
-        }
-        return intervals
-    }
     function applyRange() {
         if (!modelReady) return false
-        try {
-            parseRange(rangeText, totalCount)
-        } catch (error) {
-            setRangeMessage(String(error && error.message ? error.message : error), "error")
+        var result = epModel.rangeSelection(rangeText)
+        if (result.error) {
+            setRangeMessage(result.error, "error")
             return false
         }
-        var check = epModel.rangeUncheckedKeys(rangeText)
+        var check = result.keys
         if (!check.length) {
             setRangeMessage("该范围与当前筛选没有新增可选条目", "")
             return true
@@ -249,12 +246,14 @@ Column {
         spacing: 6
         Action {
             objectName: "episodeSelectGroup"
+            visible: !picker.reviewing
             text: picker.hasFilters ? "全选筛选结果" : picker.multi ? "全选本组" : "全选"
             enabled: picker.canCheck
             onClicked: picker.selectAllFiltered()
         }
         Action {
             objectName: "episodeInvert"
+            visible: !picker.reviewing
             text: "反选"
             enabled: picker.canInvert
             selected: false
@@ -262,13 +261,14 @@ Column {
         }
         Action {
             objectName: "episodeHideSelected"
+            visible: !picker.reviewing
             text: picker.hideSelected ? "显示已选" : "隐藏已选"
             selected: picker.hideSelected
             onClicked: picker.hideSelected = !picker.hideSelected
         }
         Action {
             objectName: "episodeSelectGroupAll"
-            visible: picker.hasFilters
+            visible: !picker.reviewing && picker.hasFilters
             text: picker.hasQuery ? "跨组全选" : "全选本组"
             enabled: picker.modelReady && (picker.hasQuery || picker.multi) &&
                      (picker.hasQuery ? picker.epModel.allUncheckedKeys().length > 0 : picker.epModel.groupUncheckedKeys(picker.group).length > 0)
@@ -280,6 +280,7 @@ Column {
         }
         Action {
             objectName: "episodeClear"
+            visible: !picker.reviewing
             text: "全部清空"
             enabled: picker.selected > 0
             onClicked: picker.clearAll()
@@ -293,20 +294,21 @@ Column {
         }
         Action {
             objectName: "episodeShowHiddenSelected"
-            visible: picker.hiddenSelected > 0
+            visible: picker.reviewing || picker.hiddenSelected > 0
             soft: true
-            text: "查看隐藏已选 (" + picker.hiddenSelected + ")"
-            onClicked: picker.clearFilters()
+            text: picker.reviewing ? "返回原列表" : "核对全部已选 (" + picker.selected + ")"
+            onClicked: picker.toggleReview()
         }
         Action {
             objectName: "episodeClearFilters"
             text: "清除筛选"
-            visible: picker.hasFilters
+            visible: !picker.reviewing && picker.hasFilters
             onClicked: picker.clearFilters()
         }
     }
     Row {
         width: parent.width
+        visible: !picker.reviewing
         spacing: 6
         InputField {
             id: searchField
@@ -337,10 +339,11 @@ Column {
     }
     Text {
         objectName: "episodeStats"
-        visible: picker.hasFilters || picker.selected > 1 || picker.hiddenSelected > 0
+        visible: picker.reviewing || picker.hasFilters || picker.selected > 1 || picker.hiddenSelected > 0
         width: parent.width
         textFormat: Text.PlainText
-        text: "已选 " + picker.selected + " / 共 " + picker.totalCount + " 项 · 可下载 " +
+        text: picker.reviewing ? "全部已选 · " + picker.selected + " 项" :
+              "已选 " + picker.selected + " / 共 " + picker.totalCount + " 项 · 可下载 " +
               picker.selectableCount + " 项 · 筛选结果 " + picker.filteredCount + " / " +
               picker.totalCount + " 项" +
               (picker.hiddenSelected > 0 ? " · 隐藏已选 " + picker.hiddenSelected + " 项" : "")
@@ -377,7 +380,8 @@ Column {
         visible: picker.filteredCount === 0 && picker.totalCount > 0
         horizontalAlignment: Text.AlignHCenter
         textFormat: Text.PlainText
-        text: picker.hasQuery ? ("没有符合条件的剧集（搜索：“" + picker.query.trim() + "”）") :
+        text: picker.reviewing ? "暂无已选分集，返回原列表继续选择" :
+              picker.hasQuery ? ("没有符合条件的剧集（搜索：“" + picker.query.trim() + "”）") :
               (picker.hideSelected ? "没有可显示的剧集（已隐藏已选）" : "没有符合条件的剧集")
         color: picker.tokens.textMuted
         font.family: picker.tokens.fontFamily
@@ -387,7 +391,7 @@ Column {
     Flow {
         id: tabs
         width: parent.width
-        visible: picker.multi && !picker.hasQuery
+        visible: !picker.reviewing && picker.multi && !picker.hasQuery
         spacing: 4
         Repeater {
             model: picker.groups
@@ -403,7 +407,7 @@ Column {
     Text {
         objectName: "episodeFilterNote"
         width: parent.width
-        visible: picker.hasQuery && picker.multi
+        visible: !picker.reviewing && picker.hasQuery && picker.multi
         text: "搜索范围为全部 " + picker.groups.length + " 组"
         color: picker.tokens.textMuted
         font.family: picker.tokens.fontFamily

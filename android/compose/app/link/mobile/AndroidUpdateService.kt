@@ -121,7 +121,7 @@ internal class AndroidUpdateService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, value)
             }
-            true
+            (foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) != 0
         } catch (_: RuntimeException) {
             false
         }

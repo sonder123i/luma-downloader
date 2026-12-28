@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.link.mobile.m1probe">
+  <application android:allowBackup="false" android:hasCode="true" android:label="Luma M1 Probe"/>
+  <instrumentation android:name="app.link.mobile.M1Probe" android:targetPackage="app.link.mobile.m1verify"/>
+</manifest>

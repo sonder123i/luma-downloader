@@ -251,12 +251,20 @@ def publish_no_overwrite(source, target):
         os.link(source, target)
 
 
-def publish_staged(staged, folder, preferred):
+def publish_staged(staged, folder, preferred, *, allow_numbering=True):
     """Publish a verified staged product without overwriting any existing file.
 
     ``preferred`` is tried first, then the same automatic-numbering sequence
     used by a direct publish.  Returns the actual target or None.
     """
+    # General downloads can legitimately be empty. Media reconciliation
+    # separately requires a non-empty product.
+    try:
+        origin = os.lstat(staged)
+    except OSError:
+        return None
+    if not stat.S_ISREG(origin.st_mode) or _is_link(staged):
+        return None
     candidate = candidate_path(folder, preferred)
     if candidate is None:
         return None
@@ -269,8 +277,17 @@ def publish_staged(staged, folder, preferred):
                 pass
             except OSError:
                 return None
-            if candidate.exists() and not _is_link(candidate):
-                return candidate
+            else:
+                try:
+                    result = os.lstat(candidate)
+                except OSError:
+                    return None
+                if (os.path.samestat(origin, result) and origin.st_size == result.st_size
+                        and origin.st_mtime_ns == result.st_mtime_ns and not _is_link(candidate)):
+                    return candidate
+                return None
+        if not allow_numbering:
+            return None
         next_name = next_candidate_name(current)
         if next_name == current:
             return None

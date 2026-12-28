@@ -43,8 +43,8 @@ final class GeneralStore implements Publication.Store {
     }
 
     static String mimeFor(String name) {
-        String ext = MimeTypeMap.getFileExtensionFromUrl(name);
-        String mime = ext == null || ext.isEmpty() ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase(Locale.ROOT));
+        String ext = GeneralFilePlan.extension(name);
+        String mime = ext.isEmpty() ? null : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
         return mime == null ? "application/octet-stream" : mime;
     }
 

@@ -1,6 +1,5 @@
 package app.link.mobile
 
-import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -183,6 +182,25 @@ class SmartLibraryAndroidBridge(private val context: Context) {
         var imported = 0
         val general = HashMap<String, Map<String, Any?>>()
         val knownLocators = allKnownLocatorsLocked(general)
+        // An older scan may be the only surviving record. Resolve its aliases
+        // before importing receipts, without rewriting existing user metadata.
+        val primary = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY).toString()
+        val merged = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        val ids = knownLocators.mapNotNull { primaryAliasId(it, primary) }
+            .filterNot { "$merged/$it" in knownLocators }
+        for (batch in ids.chunked(300)) {
+            val args = batch.map { it.toString() }.toTypedArray()
+            val where = MediaColumns._ID + " IN (" + batch.joinToString(",") { "?" } + ") AND " +
+                MediaColumns.IS_PENDING + "=0"
+            checkNotNull(appContext.contentResolver.query(merged, arrayOf(MediaColumns._ID, MediaColumns.VOLUME_NAME),
+                where, args, null)).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    if (cursor.getString(1) == MediaStore.VOLUME_EXTERNAL_PRIMARY && "$primary/$id" in knownLocators)
+                        knownLocators.add("$merged/$id")
+                }
+            }
+        }
 
         // a) Comic receipts in linkComicPrefs: receiptKeys + receipt:<token>
         try {
@@ -428,14 +446,16 @@ class SmartLibraryAndroidBridge(private val context: Context) {
 
     private fun ingestMediaStore(knownLocators: MutableSet<String>): Int {
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val proj = arrayOf(MediaColumns._ID, MediaColumns.DISPLAY_NAME, MediaColumns.RELATIVE_PATH, MediaColumns.SIZE, MediaColumns.MIME_TYPE)
+        val merged = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        val proj = arrayOf(MediaColumns._ID, MediaColumns.DISPLAY_NAME, MediaColumns.RELATIVE_PATH, MediaColumns.SIZE, MediaColumns.MIME_TYPE, MediaColumns.VOLUME_NAME)
         val paths = listOf(GeneralDownloadManager.DIR, "Download/LumaComics/", "Download/Link/")
         var count = 0
         for (dir in paths) {
-            val sel = MediaColumns.RELATIVE_PATH + "=? AND " + MediaColumns.IS_PENDING + "=0"
-            val args = arrayOf(dir)
+            val sel = MediaColumns.RELATIVE_PATH + "=? AND " + MediaColumns.IS_PENDING + "=0 AND " + MediaColumns.VOLUME_NAME + "=?"
+            val args = arrayOf(dir, MediaStore.VOLUME_EXTERNAL_PRIMARY)
             try {
-                appContext.contentResolver.query(collection, proj, sel, args, MediaColumns.DATE_ADDED + " DESC")?.use { c ->
+                appContext.contentResolver.query(merged, proj, sel, args, MediaColumns.DATE_ADDED + " DESC")?.use { c ->
+                    val volumeIdx = c.getColumnIndexOrThrow(MediaColumns.VOLUME_NAME)
                     val idIdx = c.getColumnIndex(MediaColumns._ID)
                     val nameIdx = c.getColumnIndex(MediaColumns.DISPLAY_NAME)
                     val sizeIdx = c.getColumnIndex(MediaColumns.SIZE)
@@ -445,8 +465,8 @@ class SmartLibraryAndroidBridge(private val context: Context) {
                         val name = if (nameIdx >= 0) c.getString(nameIdx) ?: "" else ""
                         if (name.isBlank() || name.startsWith("link-") && name.contains(".link")) continue
                         if (isTemporaryName(name) || name.startsWith(".")) continue
-                        val uri = ContentUris.withAppendedId(collection, rowId).toString()
-                        if (knownLocators.contains(uri)) continue
+                        val uri = newPrimaryDownload(knownLocators, c.getString(volumeIdx), rowId,
+                            collection.toString(), merged.toString()) ?: continue
                         val size = if (sizeIdx >= 0 && !c.isNull(sizeIdx)) c.getLong(sizeIdx) else -1L
                         val mime = if (mimeIdx >= 0) c.getString(mimeIdx) else null
                         val isComicDir = dir.contains("Comics")
@@ -907,4 +927,18 @@ class SmartLibraryAndroidBridge(private val context: Context) {
         }
 
     }
+}
+
+// GeneralStore publishes through the merged Downloads collection. Only a primary
+// row from that query establishes both addresses for the same published file.
+internal fun primaryAliasId(locator: String, primary: String): Long? {
+    val id = locator.substringAfterLast('/').toLongOrNull() ?: return null
+    return id.takeIf { it > 0 && locator == "$primary/$it" }
+}
+
+internal fun newPrimaryDownload(known: Set<String>, volume: String?, id: Long,
+                                primary: String, merged: String): String? {
+    if (volume != MediaStore.VOLUME_EXTERNAL_PRIMARY || id <= 0) return null
+    val uri = "$primary/$id"
+    return uri.takeUnless { it in known || "$merged/$id" in known }
 }

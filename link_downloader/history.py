@@ -307,12 +307,7 @@ class HistoryStore:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA secure_delete = ON")
-            version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version > SCHEMA_VERSION:
-                raise HistoryStorageError(
-                    f"历史数据库版本 {version} 高于客户端支持的 {SCHEMA_VERSION}"
-                )
-            if version < SCHEMA_VERSION:
+            if self._supported_version(connection) < SCHEMA_VERSION:
                 self._create_schema(connection)
         except sqlite3.Error as error:
             if connection is not None:
@@ -327,18 +322,32 @@ class HistoryStore:
         self._connection = connection
 
     @staticmethod
+    def _supported_version(connection: sqlite3.Connection) -> int:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            raise HistoryStorageError(
+                f"历史数据库版本 {version} 高于客户端支持的 {SCHEMA_VERSION}"
+            )
+        return version
+
+    @staticmethod
     def _create_schema(connection: sqlite3.Connection) -> None:
         try:
             connection.execute("BEGIN IMMEDIATE")
+            # Another process may have upgraded the file before we got the write lock.
+            version = HistoryStore._supported_version(connection)
+            if version == SCHEMA_VERSION:
+                connection.execute("COMMIT")
+                return
             for statement in _SCHEMA:
                 connection.execute(statement)
             for statement in library.SCHEMA:
                 connection.execute(statement)
-            if connection.execute("PRAGMA user_version").fetchone()[0] < 2:
+            if version < 2:
                 HistoryStore._migrate(connection)
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             connection.execute("COMMIT")
-        except sqlite3.Error:
+        except (sqlite3.Error, HistoryStorageError):
             try:
                 connection.execute("ROLLBACK")
             except sqlite3.Error:
@@ -537,11 +546,14 @@ class HistoryStore:
             library.add_version(connection, source, task_id, binding["history_id"], path, timestamp, task)
             return "recorded"
 
-    def relocate(self, entry: HistoryEntry, file: HistoryFile, target: Path, *, confirmed=False) -> bool:
+    def relocate(self, entry: HistoryEntry, file: HistoryFile, target: Path, *, confirmed=False,
+                 expected_stamp=None) -> bool:
         """Only explicit classic UI confirmation can attach a different same-name file."""
         if file not in entry.files or not target.is_absolute():
             return False
         stamp = library.local_info(target)[1]
+        if expected_stamp is not None and stamp != expected_stamp:
+            return False
         if not stamp or not stamp[0] or file.state() not in {"missing", "moved", "replaced"}:
             return False
         if file.stamp and stamp[:2] != file.stamp[:2] and not confirmed:
@@ -615,12 +627,15 @@ class HistoryStore:
         return None
 
     def page(self, query="", *, site="", kind="", status="", since=None, before=None,
-             limit=60, offset=0, canonical_id="", part=None, shares=False):
+             limit=60, offset=0, canonical_id="", part=None, shares=False, product=None):
         """Return (matching count, activity-ordered entries). A version must match all file filters."""
         if not 1 <= limit <= 200 or offset < 0:
             raise ValueError("分页范围无效")
         db = self._connection_or_raise()
         clauses, args, versions, params = [], [], [], []
+        if product:
+            clauses.append("h.history_id=(SELECT history_id FROM completed_files WHERE source=? AND task_id=?)")
+            args.extend(product)
         if shares:
             clauses.append("h.source!='video'")
         if since:
@@ -678,8 +693,9 @@ class HistoryStore:
                               " ORDER BY " + order + " LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
             files = {r["history_id"]: [] for r in rows}
             if files and not shares:
+                restrict = " AND c.source=? AND c.task_id=?" if product else ""
                 for f in db.execute(self._FILES + " WHERE c.history_id IN (" + ",".join("?"*len(files)) +
-                                    ") ORDER BY c.completed_at DESC,c.task_id", tuple(files)):
+                                    ")" + restrict + " ORDER BY c.completed_at DESC,c.task_id", tuple(files) + (product or ())):
                     files[f["history_id"]].append(self._file(f))
             return count, tuple(HistoryEntry(r["history_id"], r["source"], r["reopen_url"], r["title"],
                                              _parse_stamp(r["last_parsed_at"]), tuple(files[r["history_id"]]),

@@ -70,7 +70,8 @@ public final class GeneralTransferService extends Service {
                     ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                     : ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
             startForeground(NOTICE, notification("准备文件队列", next == null ? 0 : next.token, true), type);
-            return true;
+            // ActivityManager can silently refuse promotion under a background restriction.
+            return (getForegroundServiceType() & type) == type;
         } catch (RuntimeException denied) {
             return false;
         }
@@ -95,7 +96,13 @@ public final class GeneralTransferService extends Service {
         }
         // Promote to foreground BEFORE adopting a session or letting tick() start workers.
         if (!foreground(next)) {
-            abort("系统拒绝启动前台服务，回到文件页可重试。");
+            String reason = "系统未允许后台下载，请回到文件页继续。";
+            // The new session has not been adopted yet, so abort() alone cannot detach it.
+            try {
+                if (next != owner) next.stop(reason);
+            } finally {
+                abort(reason);
+            }
             return START_NOT_STICKY;
         }
         owner = next;

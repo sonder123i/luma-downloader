@@ -23,6 +23,8 @@ from .errors import DownloadError
 from .models import DownloadProgress, DownloadResult, EngineCapabilities
 from .ratelimit import TokenBucket
 from .transport import redact_url
+from ..file_guard import file_identity
+from .publication import publish_download
 
 
 def find_free_port() -> int:
@@ -250,15 +252,17 @@ class Aria2Engine:
             stage_dir = Path(request.save_dir) / ctx.binding["name"]
             expected_name = request.part_name or "payload.bin"
             produced = stage_dir / expected_name
-            if not produced.is_file():
-                candidates = [p for p in stage_dir.iterdir() if p.is_file() and p.suffix not in (".aria2", ".gid") and p.name not in ("segments.json", "aria2.conf")]
-                if len(candidates) != 1:
-                    return DownloadResult(task_id=request.task_id, status="failed",
-                                          error_code="engine_crashed", error_message="未能唯一确认成品文件。")
-                produced = candidates[0]
+            if not produced.is_file() or not file_identity(produced.lstat()):
+                return DownloadResult(task_id=request.task_id, status="failed", engine_used=self.engine_id,
+                                      error_code="engine_crashed", error_message="未找到指定的成品文件。")
             import hashlib
             h = hashlib.sha256()
             with produced.open("rb") as f:
+                st = os.fstat(f.fileno())
+                if any(n is not None and n != st.st_size for n in (request.size, total, done)):
+                    return DownloadResult(task_id=request.task_id, status="failed", engine_used=self.engine_id,
+                                          error_code="size_mismatch", error_message="实际成品大小与下载记录不一致。")
+                identity_at_hash = file_identity(st)
                 for chunk in iter(lambda: f.read(1024 * 1024), b""):
                     h.update(chunk)
             sha = h.hexdigest()
@@ -266,18 +270,15 @@ class Aria2Engine:
                 return DownloadResult(task_id=request.task_id, status="failed", sha256=sha,
                                       checksum_verified=False, engine_used="aria2",
                                       error_code="checksum_mismatch", error_message="SHA-256 不一致。")
-            from .. import queue_publish, stage_cleanup
+            from .. import stage_cleanup
             folder = Path(request.save_dir).resolve(strict=True)
-            published = queue_publish.publish_staged(produced, folder, request.filename)
-            if published is None:
-                return DownloadResult(task_id=request.task_id, status="failed", error_code="conflict",
-                                      error_message="同名冲突，未发布。", engine_used="aria2")
-            try:
-                stage_cleanup.remove_stage(stage_dir, ctx.binding["token"], parent=folder)
-            except Exception:
-                pass
-            return DownloadResult(task_id=request.task_id, status="completed", path=str(published),
-                                  size=published.stat().st_size, sha256=sha, engine_used="aria2")
+            result = publish_download(request, self.engine_id, produced, folder, identity_at_hash, sha)
+            if result.status == "completed" or result.error_code == "checksum_mismatch":
+                try:
+                    stage_cleanup.remove_stage(stage_dir, ctx.binding["token"], parent=folder)
+                except Exception:
+                    pass
+            return result
         except DownloadError as exc:
             return DownloadResult(task_id=request.task_id, status="failed", error_code=exc.code,
                                   error_message=exc.message, error_action=exc.action, engine_used="aria2")

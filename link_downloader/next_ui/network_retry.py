@@ -6,6 +6,17 @@ from PySide6.QtCore import QTimer
 from .. import channels, failure_help
 
 
+def needs_repaste(queue, task):
+    """Only a fresh transfer needs the private URL. Preserve publish recovery."""
+    if not task or not task.get("authRequired") or task.get("site_video"):
+        return False
+    tid = task["id"]
+    if tid in queue.private_urls or channels.code(task.get("url")):
+        return False
+    # Qt signals omit internal stage and publication records.
+    return not queue._recovery_hold(tid, queue.tasks.get(tid, task))
+
+
 def eligible(task):
     if (not task or task.get("status") != "failed" or task.get("site_video")
             or task.get("parent_id")
@@ -43,10 +54,13 @@ class NetworkRetries:
         else:
             self.timer.stop()
 
+    def can_retry(self, task):
+        return eligible(task) and not needs_repaste(self.queue, task)
+
     def toggle(self, tid):
         if tid in self.plans:
             del self.plans[tid]
-        elif eligible(self.queue.tasks.get(tid)):
+        elif self.can_retry(self.queue.tasks.get(tid)):
             self.plans[tid] = (1, time.monotonic() + self.delays[0])
         else:
             return
@@ -58,12 +72,12 @@ class NetworkRetries:
         if tid not in self.plans:
             return
         number, due = self.plans[tid]
-        if due is not None and eligible(task):
+        if due is not None and self.can_retry(task):
             return
         if due is None:
             if task["status"] in ("queued", "running"):
                 return
-            if number < len(self.delays) and eligible(task):
+            if number < len(self.delays) and self.can_retry(task):
                 self.plans[tid] = (number + 1, time.monotonic() + self.delays[number])
                 self._arm()
                 return
@@ -76,7 +90,7 @@ class NetworkRetries:
             if due is None or due > now or self.plans.get(tid) != (number, due):
                 continue
             task = self.queue.tasks.get(tid)
-            if not eligible(task) or self.queue.closing:
+            if self.queue.closing or not self.can_retry(task):
                 self.plans.pop(tid, None)
                 continue
             self.plans[tid] = (number, None)

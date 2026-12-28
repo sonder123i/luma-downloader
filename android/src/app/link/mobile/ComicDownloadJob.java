@@ -542,7 +542,7 @@ final class ComicDownloadJob {
         emit();
 
         ComicPlan.Page[] ordered = new ComicPlan.Page[specs.size()];
-        int workers = Math.min(4, Math.max(1, specs.size()));
+        int workers = Math.min(8, Math.max(1, specs.size()));
         ExecutorService pool = Executors.newFixedThreadPool(workers, r -> {
             Thread t = new Thread(r, "comic-page-dl");
             t.setDaemon(true);
@@ -579,8 +579,8 @@ final class ComicDownloadJob {
                             checkpoint();
                             File tmp = new File(chCache, String.format(Locale.ROOT, ".part-%04d-%s.tmp", spec.ordinal, UUID.randomUUID()));
                             try {
+                                info = ComicImage.inspectBytes(bytes, 50_000_000L);
                                 Files.write(tmp.toPath(), bytes);
-                                info = ComicImage.inspect(tmp, 50_000_000L);
                                 File dst = new File(chCache, String.format(Locale.ROOT, "%04d%s", spec.ordinal, info.ext));
                                 Files.move(tmp.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
                                 cached = dst;

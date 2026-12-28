@@ -10,6 +10,7 @@ import re
 import sqlite3
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -1032,10 +1033,11 @@ class RealStageController(QObject):
             self._episode_undo = {}
             self.episodeUndoChanged.emit()
 
-    def _record_episode_undo(self, entry_key: str, prev_checked: set[str], label: str) -> None:
+    def _record_episode_undo(self, entry_key: str, previous: dict[str, bool], label: str) -> None:
+        # Only undo the affected keys. Refreshes may insert unrelated episodes.
         self._episode_undo = {
             "entryKey": str(entry_key),
-            "checked": set(prev_checked),
+            "previous": previous,
             "label": str(label),
         }
         self.episodeUndoChanged.emit()
@@ -1669,8 +1671,17 @@ class RealStageController(QObject):
                             else "请在网页辅助中核对作品，继续原任务。")
                     if status == "failed" and category == "未分类":
                         category = "视频号授权" if code else "网页辅助"
+                elif network_retry.needs_repaste(self._video_queue, raw):
+                    recovery = "repaste"
+                    can_retry_dir = False
+                    rec = hint = "临时链接未保留，请重新粘贴完整链接并确认下载。"
+                    category, diag = "需要完整链接", ""
                 elif status == "failed" and category in ("存储空间", "写入受限"):
                     recovery = "directory"
+                elif (status == "failed" and category in {"画质不可用", "资源失效"}
+                      and raw.get("url") and not raw.get("authRequired")
+                      and raw.get("operation", "download") == "download"):
+                    recovery = "reparse"
             if engine_name == "pan" and status == "failed" and retry_ms > time.time() * 1000:
                 recovery = "scheduled"
                 hint = "已安排自动重试"
@@ -1700,7 +1711,7 @@ class RealStageController(QObject):
             "limitKiB": raw.get("limitKiB", 0) if engine_name == "video" else 0,
             "canLimit": (engine_name == "video" and status in {"queued", "running", "paused", "failed"}
                          and raw.get("operation", "download") in {"download", "download_web_media"}),
-            "canAutoRetry": engine_name == "video" and network_retry.eligible(raw),
+            "canAutoRetry": engine_name == "video" and self._network_retries.can_retry(raw),
             "recoveryAction": recovery,
             "taskId": tid,
             "engine": engine_name,
@@ -1890,15 +1901,18 @@ class RealStageController(QObject):
         self.ambientPaletteChanged.emit()
 
     # ---- A. Real Mixed Parsing & Enqueue ----
-    def _parse_real_text(self, text: str, *, append=False) -> list[dict[str, Any]]:
-        results = link_input.parse_with_bt(text)
-        known = set()
-        if append:
-            for row in self._parsed_model.all_entries():
-                if row["source"] == "video":
-                    url = self._private_urls.get(row["entryKey"], "")
-                    known.add((domestic_share.identity(url).get("canonicalUrl") or url)
-                              if row.get("canonicalId") else url)
+    def _video_entry_keys(self):
+        keys = {}
+        for row in self._parsed_model.all_entries():
+            if row["source"] == "video":
+                url = self._private_urls.get(row["entryKey"], "")
+                identity = domestic_share.identity(url).get("canonicalUrl") if row.get("canonicalId") else None
+                keys[identity or url] = row["entryKey"]
+        return keys
+
+    def _parse_real_text(self, text: str, *, append=False, duplicate_lines=None) -> list[dict[str, Any]]:
+        results = link_input.parse_with_bt(text, duplicate_lines=duplicate_lines)
+        known = set(self._video_entry_keys()) if append else set()
         out: list[dict[str, Any]] = []
         for item in results:
             self._seq += 1
@@ -1946,6 +1960,8 @@ class RealStageController(QObject):
             except ValueError:
                 info = {"mediaType": "invalid"}
             if src == "video" and info.get("canonicalUrl", item.url) in known:
+                if duplicate_lines is not None:
+                    duplicate_lines.append(item.line)
                 continue
             unresolved = info.get("mediaType") in {"short", "invalid"}
             stored_url = bilibili.https_page(item.url) if src == "video" else item.url
@@ -2028,7 +2044,8 @@ class RealStageController(QObject):
         return self._submit_mixed_text(text, web=True)
 
     def _submit_mixed_text(self, text: str, *, web: bool) -> bool:
-        parsed = self._parse_real_text(text)
+        duplicates = []
+        parsed = self._parse_real_text(text, duplicate_lines=duplicates)
         if not parsed:
             self.toast.emit("请输入至少一条有效链接或分享文案。", "warning")
             return False
@@ -2051,6 +2068,7 @@ class RealStageController(QObject):
                 del store[key]
         first_valid = next((e["entryKey"] for e in parsed if e["status"] != "issue"), parsed[0]["entryKey"])
         self._parsed_model.load_entries(parsed, selected_key=first_valid)
+        self._parsed_model.set_duplicate_lines(duplicates)
         self.activateEntry(first_valid)
         self._command_dock_expanded = False
         self.commandDockExpandedChanged.emit()
@@ -2060,7 +2078,12 @@ class RealStageController(QObject):
         self.setFocusRegion("results")
         ready_c = sum(1 for e in parsed if e["status"] == "ready")
         issue_c = sum(1 for e in parsed if e["status"] == "issue")
-        if issue_c:
+        if duplicates:
+            summary = f"已识别 {ready_c} 条，已合并 {len(duplicates)} 条重复链接"
+            if issue_c:
+                summary += f"，{issue_c} 条需检查"
+            self.toast.emit(summary + "。", "warning" if issue_c else "info")
+        elif issue_c:
             self.toast.emit(f"已识别 {ready_c} 条，{issue_c} 条需检查。", "warning")
         if web:
             self.triggerParseWeb()
@@ -2072,7 +2095,11 @@ class RealStageController(QObject):
 
     @Slot(str)
     def appendMixedText(self, text: str) -> None:
-        parsed = self._parse_real_text(text, append=True)
+        duplicates = []
+        parsed = self._parse_real_text(text, append=True, duplicate_lines=duplicates)
+        self._parsed_model.set_duplicate_lines(duplicates)
+        if duplicates:
+            self.toast.emit(f"本次追加已跳过 {len(duplicates)} 条重复链接。", "info")
         if parsed:
             self._parsed_model.append_entries(parsed)
             first_valid = next((e["entryKey"] for e in parsed if e["status"] != "issue"), parsed[0]["entryKey"])
@@ -2639,7 +2666,8 @@ class RealStageController(QObject):
         patch = self._compose_entry_view(entry_key, e, base)
         # Quality-height fallback must be explicit, never a silent downgrade.
         selected_choices = patch.get("qualities") or []
-        if (patch.get("qualities") is not None and self._params["qualityHeight"] > 0
+        if (entry_key == self._selected_entry_key
+                and patch.get("qualities") is not None and self._params["qualityHeight"] > 0
                 and self._params["qualityHeight"] not in {q.get("value") for q in selected_choices if isinstance(q, dict)}):
             self._params["qualityHeight"] = -1
             patch.update(qualityReset=True, diagnostic="quality_unavailable", recovery="auto",
@@ -3494,7 +3522,7 @@ class RealStageController(QObject):
         if not e:
             return 0
         subs = e.get("subItems") or []
-        prev_checked = {str(s.get("itemKey") or "") for s in subs if s.get("checked") and s.get("selectable", True) is not False}
+        previous = {}
         want = {str(k) for k in (checkKeys or [])}
         drop = {str(k) for k in (uncheckKeys or [])}
         added = removed = 0
@@ -3503,9 +3531,11 @@ class RealStageController(QObject):
             if s.get("selectable", True) is False:
                 continue
             if key in want and not s.get("checked"):
+                previous[key] = False
                 s["checked"] = True
                 added += 1
             elif key in drop and s.get("checked"):
+                previous[key] = True
                 s["checked"] = False
                 removed += 1
         changed = added + removed
@@ -3517,7 +3547,7 @@ class RealStageController(QObject):
             label = f"已取消 {removed} 集"
         else:
             label = f"已变更 {changed} 集"
-        self._record_episode_undo(entryKey, prev_checked, label)
+        self._record_episode_undo(entryKey, previous, label)
         preferred = str(self._focus_preferred.get(entryKey) or "")
         if preferred and not any(s.get("itemKey") == preferred and s.get("checked") for s in subs):
             self._focus_preferred.pop(entryKey, None)
@@ -3542,22 +3572,17 @@ class RealStageController(QObject):
         if not e:
             self._clear_episode_undo()
             return 0
-        target_checked = set(undo.get("checked") or set())
+        previous = undo["previous"]
         subs = e.get("subItems") or []
         restored = skipped = 0
         by_key = {str(s.get("itemKey") or ""): s for s in subs}
-        for s in subs:
-            if s.get("selectable", True) is False:
-                continue
-            ik = str(s.get("itemKey") or "")
-            want = ik in target_checked
-            if bool(s.get("checked")) != want:
-                s["checked"] = want
-                restored += 1
-        for ik in target_checked:
+        for ik, want in previous.items():
             row = by_key.get(ik)
             if row is None or row.get("selectable", True) is False:
                 skipped += 1
+            elif bool(row.get("checked")) != want:
+                row["checked"] = want
+                restored += 1
         self._clear_episode_undo()
         is_ep_model = (key == self._selected_entry_key and e.get("mode") in {"collection", "parts"})
         self._set_selection(key, e, subs, quiet=is_ep_model)
@@ -4121,6 +4146,15 @@ class RealStageController(QObject):
         is_ep_model = (entryKey == self._selected_entry_key and raw.get("mode") in {"collection", "parts"})
         for s in subs:
             if s.get("itemKey") == itemKey and s.get("selectable", True):
+                undo = self._episode_undo
+                if (bool(s.get("checked")) != bool(checked) and undo.get("entryKey") == entryKey
+                        and itemKey in undo["previous"]):
+                    del undo["previous"][itemKey]
+                    if undo["previous"]:
+                        undo["label"] = f"剩余 {len(undo['previous'])} 集"
+                        self.episodeUndoChanged.emit()
+                    else:
+                        self._clear_episode_undo()
                 s["checked"] = bool(checked)
                 if checked:
                     self._focus_preferred[entryKey] = itemKey
@@ -4145,16 +4179,17 @@ class RealStageController(QObject):
         if not e:
             return
         subs = e.get("subItems") or []
-        prev_checked = {str(s.get("itemKey") or "") for s in subs if s.get("checked") and s.get("selectable", True) is not False}
+        previous = {}
         changed = 0
         for s in subs:
             if s.get("selectable", True) and (not group or s.get("group") == group):
                 if bool(s.get("checked")) != bool(checked):
+                    previous[str(s["itemKey"])] = bool(s.get("checked"))
                     s["checked"] = bool(checked)
                     changed += 1
         if changed:
             verb = "已勾选" if checked else "已取消"
-            self._record_episode_undo(entryKey, prev_checked, f"{verb} {changed} 集")
+            self._record_episode_undo(entryKey, previous, f"{verb} {changed} 集")
         pref = self._focus_preferred.get(entryKey)
         if pref and not any(s.get("itemKey") == pref and s.get("checked") for s in subs):
             self._focus_preferred.pop(entryKey, None)
@@ -4267,6 +4302,30 @@ class RealStageController(QObject):
             return raw, trusted
         return canonical or raw, False
 
+    @staticmethod
+    def _selected_download_items(subs, sub_urls):
+        """Check the visible intent before narrowing to resolvable URLs."""
+        checked = [s for s in subs if s.get("checked") and s.get("selectable", True)]
+        counts = Counter(s.get("itemKey") for s in subs)
+        mismatch = "分集信息与下载链接不一致，请重新解析后再试。"
+        for item in checked:
+            key = item.get("itemKey")
+            if not isinstance(key, str) or not key or counts[key] != 1:
+                return [], mismatch
+            url = sub_urls.get(key)
+            if not isinstance(url, str) or not url.strip():
+                return [], "部分已选项目缺少下载链接，请重新解析或取消勾选后再试。"
+            if key.startswith(("parts:", "season:", "expanded:")):
+                try:
+                    ref = bilibili.video_ref(url)
+                except bilibili.PartError:
+                    return [], mismatch
+                part = item.get("part")
+                if (not ref or ref.vid != item.get("workId") or (ref.page or 1) != part
+                        or (key.startswith(("parts:", "expanded:")) and key.rsplit(":", 1)[1] != str(part))):
+                    return [], mismatch
+        return checked, ""
+
     @Slot(str, result=bool)
     def enqueueEntry(self, entryKey: str) -> bool:
         entry = self._parsed_model.get_entry(entryKey)
@@ -4328,8 +4387,11 @@ class RealStageController(QObject):
             if option.get("codecs") and codec not in option["codecs"]:
                 self.toast.emit("这档画质没有所选编码，请恢复默认编码或切换画质。", "warning")
                 return False
-        if subs and sub_urls:
-            checked = [s for s in subs if s.get("checked") and s.get("selectable", True) and s.get("itemKey") in sub_urls]
+        if subs and (sub_urls or entry.get("mode") in {"parts", "collection", "gallery"}):
+            checked, link_error = self._selected_download_items(subs, sub_urls)
+            if link_error:
+                self.toast.emit(link_error, "warning")
+                return False
             if not checked:
                 self.toast.emit("请至少勾选一项后再加入队列。", "warning")
                 return False
@@ -4751,10 +4813,12 @@ class RealStageController(QObject):
             return "无需额外空间（将跳过）"
         known = int(plan.get("knownBytes") or 0)
         unknown_count = int(plan.get("unknownCount") or 0)
-        if plan.get("unknown"):
-            return f"约 {format_size_bytes(known)}（另有项待定）" if known > 0 else "待定"
+        if known <= 0:
+            return "待定"
         if unknown_count > 0:
             return f"已知约 {format_size_bytes(known)}（另有 {unknown_count} 项待定）"
+        if plan.get("unknown"):
+            return f"约 {format_size_bytes(known)}（另有项待定）"
         return f"约 {format_size_bytes(known)}"
 
     def _directory_collision_signature(self, directory: str, stem: str) -> list[str]:
@@ -4839,7 +4903,9 @@ class RealStageController(QObject):
         if subs:
             if entry.get("mode") == "gallery":
                 return fail("图集请直接点击「下载」或使用图集选择面板。")
-            checked = [s for s in subs if s.get("checked") and s.get("selectable", True) and s.get("itemKey") in sub_urls]
+            checked, link_error = self._selected_download_items(subs, sub_urls)
+            if link_error:
+                return fail(link_error)
             if not checked:
                 return fail("请先勾选 1 集后再自定义输出。")
             if len(checked) > 1:
@@ -5485,6 +5551,8 @@ class RealStageController(QObject):
         if route not in _VALID_ROUTES or self._active_route == route:
             return
         self._queue_model.picking = False
+        if self._private_pending_relocate.get("queueKey"):
+            self._clear_pending_relocate()
         self._active_route = route
         default_region = {"entry": "dock", "pan": "panFiles", "queue": "queue", "history": "history", "comic": "comic", "files": "files", "library": "library"}[route]
         if self._focus_region != default_region:
@@ -5566,6 +5634,11 @@ class RealStageController(QObject):
                     and task.get("status") in {"paused", "failed", "cancelled"}
                     and (share_id not in self._video_queue.channel_sources or task.get("status") == "failed")):
                 self._open_channel_window(task["url"], task_id=tid)
+                return
+            if (task.get("status") in {"paused", "failed", "cancelled"}
+                    and network_retry.needs_repaste(self._video_queue, task)):
+                self.navigate("entry")
+                self.toast.emit("请重新粘贴完整链接并确认下载。原任务已保留。", "info")
                 return
             self._video_queue.retry(tid)
         elif eng == "pan":
@@ -5670,18 +5743,24 @@ class RealStageController(QObject):
             return self._remove_pan_records([tid], _on_removed)
         return False
 
+    @Slot()
+    def clearVisibleCompleted(self) -> None:
+        self.clearCompletedTasks(set(self._queue_model.visible_completed_keys()))
+
     @Slot(result=int)
-    def clearCompletedTasks(self) -> int:
+    def clearCompletedTasks(self, visible=None) -> int:
         """Persistently clear all completed queue records. Never deletes files or history."""
         video_ids = [
             tid for tid, task in self._video_queue.tasks.items()
             if task.get("provider") == "video"
             and task.get("status") == "completed"
+            and (visible is None or f"video:{tid}" in visible)
             and tid not in self._video_queue.active
         ]
         pan_ids = [
             tid for tid, task in self._pan_tasks_raw.items()
             if task.get("status") == "completed"
+            and (visible is None or f"pan:{tid}" in visible)
         ]
         if not video_ids and not pan_ids:
             return 0
@@ -5697,39 +5776,42 @@ class RealStageController(QObject):
             finally:
                 self._batch_active = False
                 self._rebuild_queue_model()
-        pan_offline = bool(pan_ids) and not self._engine_online
-        pan_requested = 0
-        if pan_ids and self._engine_online:
-            pan_requested = len(pan_ids)
-
+        if video_failed:
+            self.toast.emit("未能清除已完成的本地记录，请检查队列状态。", "warning")
+        elif removed_count:
+            self.toast.emit(f"已清除 {removed_count} 项本地记录，硬盘文件和历史已保留。", "info")
+        if pan_ids and not self._engine_online:
+            self.toast.emit("网盘引擎未连接，暂无法清除已完成的网盘记录。", "warning")
+        elif pan_ids:
             def _on_cleared(_result: Any, error: Any) -> None:
                 if error:
                     self.toast.emit("未能清除已完成的网盘记录，请稍后重试。", "warning")
-                elif removed_count == 0:
-                    self.toast.emit(f"已清除 {pan_requested} 项已完成记录，硬盘文件和历史已保留。", "info")
+                else:
+                    self.toast.emit("已清除已完成的网盘记录，硬盘文件和历史已保留。", "info")
 
-            self._engine.request("clearCompleted", {}, _on_cleared)
-            removed_count += pan_requested
-        if pan_offline and removed_count > 0:
-            self.toast.emit(f"已清除 {removed_count} 项本地记录；网盘离线，网盘记录需连接后清除。", "warning")
-        elif pan_offline:
-            self.toast.emit("网盘引擎未连接，暂无法清除已完成的网盘记录。", "warning")
-        elif video_failed and pan_requested == 0:
-            self.toast.emit("未能清除已完成的任务记录，请检查队列状态。", "warning")
-        elif removed_count > 0 and not pan_requested:
-            self.toast.emit(f"已清除 {removed_count} 项已完成记录，硬盘文件和历史已保留。", "info")
-        elif removed_count > 0 and video_ids:
-            self.toast.emit(f"已清除 {removed_count} 项已完成记录，硬盘文件和历史已保留。", "info")
+            if visible is None:
+                self._engine.request("clearCompleted", {}, _on_cleared)
+            else:
+                self._engine.request("removeMany", {"ids": pan_ids, "deleteFile": False}, _on_cleared)
+            removed_count += len(pan_ids)
         return removed_count
 
     @Slot(result=str)
     def pickedRemovableSnapshot(self) -> str:
-        return json.dumps(self._queue_model.picked_removable_keys())
+        snapshot = {}
+        for key in self._queue_model.picked_removable_keys():
+            engine, tid = key.split(":", 1)
+            tasks = self._video_queue.tasks if engine == "video" else self._pan_tasks_raw
+            raw = tasks.get(tid)
+            if not raw or raw.get("status") != self._queue_model.get_task(key).get("status"):
+                return ""
+            snapshot[key] = (raw["status"], bool(raw.get("skipped")))
+        return json.dumps(snapshot, sort_keys=True)
 
     @Slot(str, result=int)
     def removePickedTasks(self, expected: str) -> int:
         keys = self._queue_model.picked_removable_keys()
-        if not keys or expected != self.pickedRemovableSnapshot():
+        if not keys or not expected or expected != self.pickedRemovableSnapshot():
             self.toast.emit("勾选的任务已变化，请重新确认。", "warning")
             return 0
         video_ids = [k.split(":", 1)[1] for k in keys if k.startswith("video:")]
@@ -5745,6 +5827,8 @@ class RealStageController(QObject):
             finally:
                 self._batch_active = False
                 self._rebuild_queue_model()
+        if removed:
+            self.toast.emit(f"已移出 {removed} 项本地记录，成品和历史已保留。", "info")
         if pan_ids:
             if not self._engine_online:
                 self.toast.emit("网盘引擎未连接，暂无法移出所选网盘记录。", "warning")
@@ -5752,13 +5836,13 @@ class RealStageController(QObject):
                 def _on_pan_batch(_result: Any, error: Any) -> None:
                     if error:
                         self.toast.emit("未能移出所选网盘记录，请稍后重试。", "warning")
-                    elif not video_ids:
-                        self.toast.emit(f"已移出 {len(pan_ids)} 项队列记录，成品和历史已保留。", "info")
+                    else:
+                        self.toast.emit(f"已移出 {len(pan_ids)} 项网盘记录，成品和历史已保留。", "info")
 
                 if self._remove_pan_records(pan_ids, _on_pan_batch):
                     removed += len(pan_ids)
-        if removed and video_ids:
-            self.toast.emit(f"已移出 {removed} 项队列记录，成品和历史已保留。", "info")
+                else:
+                    self.toast.emit("网盘任务已变化，请重新核对。", "warning")
         return removed
 
     @Slot(str)
@@ -5780,12 +5864,41 @@ class RealStageController(QObject):
         if not t:
             return
         loc = t.get("saveDir") or (str(Path(t["filePath"]).parent) if t.get("filePath") else "")
+        if t.get("status") == "completed":
+            entry = self._queue_product(taskKey)
+            if entry:
+                loc = str(entry.files[0].path.parent)
         if not loc or not Path(loc).is_dir() or not QDesktopServices.openUrl(QUrl.fromLocalFile(loc)):
             self.toast.emit("无法打开保存目录，请检查文件位置。", "warning")
 
+    def _queue_product(self, key):
+        row = self._queue_model.get_task(key)
+        store = self._history_bridge.store
+        if not row or row.get("status") != "completed" or not store:
+            return None
+        source = "video" if row["engine"] == "video" else row["provider"]
+        try:
+            _, entries = store.page(product=(source, row["taskId"]), limit=1)
+        except HistoryStorageError as error:
+            self._on_history_failed(str(error))
+            return None
+        return entries[0] if entries and entries[0].files else None
+
     @Slot(str)
     def relinkTask(self, taskKey: str) -> None:
-        self.navigate("history")
+        entry = self._queue_product(taskKey)
+        if not entry:
+            self.toast.emit("没有可核对的成品记录，请打开保存目录检查。", "warning")
+            return
+        file = entry.files[0]
+        state = file.state()
+        if state == "present":
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(file.path))):
+                self.toast.emit("系统无法打开文件，请检查默认应用。", "warning")
+        elif state in {"missing", "moved", "replaced"}:
+            self._pick_relocation(entry, file, taskKey)
+        else:
+            self.toast.emit("成品暂时不可用，请检查文件权限。", "warning")
 
     @Slot(str)
     def removePickedCompleted(self, expected: str) -> None:
@@ -5823,6 +5936,26 @@ class RealStageController(QObject):
             self.toggleNetworkRetry(taskKey)
         elif action == "directory":
             self.retryTaskInDirectory(taskKey)
+        elif action == "reparse":
+            task = self._video_queue.tasks.get(row["taskId"], {})
+            url = task.get("url")
+            if not url or task.get("status") != "failed" or task.get("authRequired"):
+                return
+            url = bilibili.https_page(url)
+            try:
+                identity = domestic_share.identity(url).get("canonicalUrl") or url
+            except ValueError:
+                self.toast.emit("原链接不可用，请重新粘贴作品链接。", "warning")
+                return
+            key = self._video_entry_keys().get(identity)
+            self.navigate("entry")
+            if key:
+                self.activateEntry(key)
+                if self._parsed_model.get_entry(key).get("status") != "parsing":
+                    self._start_entry_inspect(key, self._private_urls[key])
+            else:
+                self.appendMixedText(url)
+            self.toast.emit("请核对分集和画质，只添加失败项。原任务仍保留。", "info")
         elif action == "account":
             task = self._video_queue.tasks.get(row["taskId"], {})
             platform = (row["provider"] if row["engine"] == "pan"
@@ -7509,21 +7642,29 @@ class RealStageController(QObject):
 
     @Slot(str, str)
     def historyOpenFile(self, historyId: str, fileTaskId: str) -> None:
-        entry = self._private_history_entries.get(historyId)
-        if not entry:
-            return
-        f = next((x for x in entry.files if x.task_id == fileTaskId), None)
-        if f and f.state() == "present":
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(f.path)))
+        self._open_history_target(historyId, fileTaskId, folder=False)
 
     @Slot(str, str)
     def historyOpenFolder(self, historyId: str, fileTaskId: str) -> None:
+        self._open_history_target(historyId, fileTaskId, folder=True)
+
+    def _open_history_target(self, historyId: str, fileTaskId: str, *, folder: bool) -> None:
         entry = self._private_history_entries.get(historyId)
-        if not entry:
+        f = next((x for x in entry.files if x.task_id == fileTaskId), None) if entry else None
+        if not f:
+            self.toast.emit("历史记录已变化，请刷新后重试。", "warning")
             return
-        f = next((x for x in entry.files if x.task_id == fileTaskId), None)
-        if f and f.path.parent.exists():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(f.path.parent)))
+        target = f.path.parent if folder else f.path
+        try:
+            available = target.is_dir() if folder else f.state() == "present"
+        except OSError:
+            available = False
+        if not available:
+            self._history_debounce.start()
+            self.toast.emit("原目录不可用，请检查路径和访问权限。" if folder else
+                            "原文件已变化或不可用，请核对后重新关联。", "warning")
+        elif not QDesktopServices.openUrl(QUrl.fromLocalFile(str(target))):
+            self.toast.emit("系统无法打开目录。" if folder else "系统无法打开文件，请检查默认应用。", "warning")
 
     @Slot(str, str)
     def historyCopyPath(self, historyId: str, fileTaskId: str) -> None:
@@ -7556,18 +7697,23 @@ class RealStageController(QObject):
         f = next((x for x in entry.files if x.task_id == fileTaskId), None)
         if not f or f.state() not in {"missing", "moved", "replaced"}:
             return
+        self._pick_relocation(entry, f)
+
+    def _pick_relocation(self, entry, f, queue_key=""):
+        historyId, fileTaskId = entry.history_id, f.task_id
         picked, _ = QFileDialog.getOpenFileName(None, f"重新定位 {f.path.name}", str(f.path.parent))
         if not picked:
             self._clear_pending_relocate()
             return
-        if self._selected_history_id != historyId:
+        if (self._active_route != "queue" if queue_key else self._selected_history_id != historyId):
             self._clear_pending_relocate()
             self.toast.emit("选中记录已变化，未重新关联。", "warning")
             return
         target = Path(picked)
-        live_entry = self._private_history_entries.get(historyId)
+        live_entry = self._queue_product(queue_key) if queue_key else self._private_history_entries.get(historyId)
         live_file = next((x for x in live_entry.files if x.task_id == fileTaskId), None) if live_entry else None
-        if (live_entry is None or live_file is None or live_file.path != f.path
+        if (not live_entry or live_entry.history_id != historyId or not live_file
+                or live_file.path != f.path or live_file.stamp != f.stamp
                 or live_file.state() not in {"missing", "moved", "replaced"}):
             self._clear_pending_relocate()
             self.toast.emit("历史记录已变化，请刷新后重试。", "warning")
@@ -7584,7 +7730,7 @@ class RealStageController(QObject):
         )
         if exact_match:
             self._clear_pending_relocate()
-            if self._history_bridge.relocate(live_entry, live_file, target, confirmed=False):
+            if self._history_bridge.relocate(live_entry, live_file, target, confirmed=False, expected_stamp=stamp):
                 self._reload_history_now()
                 self.toast.emit("已重新定位文件。", "success")
             else:
@@ -7599,6 +7745,7 @@ class RealStageController(QObject):
             "只会修改历史记录中的文件路径，不会移动、复制或删除文件。是否继续？"
         )
         self._private_pending_relocate = {
+            "queueKey": queue_key,
             "historyId": historyId,
             "taskId": fileTaskId,
             "entry": live_entry,
@@ -7607,6 +7754,7 @@ class RealStageController(QObject):
             "targetStamp": stamp,
         }
         self._pending_relocate = {
+            "fromQueue": bool(queue_key),
             "active": True,
             "historyId": historyId,
             "taskId": fileTaskId,
@@ -7626,12 +7774,14 @@ class RealStageController(QObject):
         orig_file = pending["file"]
         target = pending["target"]
         picked_stamp = pending.get("targetStamp")
-        if self._selected_history_id != historyId:
+        queue_key = pending.get("queueKey")
+        if (self._active_route != "queue" if queue_key else self._selected_history_id != historyId):
             self.toast.emit("选中记录已变化，已取消重新关联。", "warning")
             return False
-        live_entry = self._private_history_entries.get(historyId)
+        live_entry = self._queue_product(queue_key) if queue_key else self._private_history_entries.get(historyId)
         live_file = next((x for x in live_entry.files if x.task_id == fileTaskId), None) if live_entry else None
-        if (live_entry is None or live_file is None or live_file.path != orig_file.path
+        if (not live_entry or live_entry.history_id != historyId or not live_file
+                or live_file.path != orig_file.path or live_file.stamp != orig_file.stamp
                 or live_file.state() not in {"missing", "moved", "replaced"}):
             self.toast.emit("历史记录已变化，已取消重新关联。", "warning")
             return False
@@ -7639,7 +7789,7 @@ class RealStageController(QObject):
         if not current_stamp or not current_stamp[0] or (picked_stamp and current_stamp != picked_stamp):
             self.toast.emit("所选文件已变化或不可用，请重新选择后再确认。", "warning")
             return False
-        if self._history_bridge.relocate(live_entry, live_file, target, confirmed=True):
+        if self._history_bridge.relocate(live_entry, live_file, target, confirmed=True, expected_stamp=picked_stamp):
             self._reload_history_now()
             self.toast.emit("已更新历史中的文件路径，文件未被移动。", "success")
             return True

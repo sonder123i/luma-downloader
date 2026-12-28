@@ -3,6 +3,8 @@ package app.link.mobile
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -27,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -64,24 +68,114 @@ private fun fmtSize(n: Long): String = when {
 }
 
 @Composable
+private fun RecoveryLinkDialog(task: GeneralTaskRow, controller: GeneralDownloadController, onClose: () -> Unit) {
+    val copy = task.canCopyVerified
+    // Never put a temporary URL in saved instance state or the new-task draft.
+    var input by remember(task.taskId) { mutableStateOf("") }
+    var error by remember(task.taskId) { mutableStateOf<String?>(null) }
+    var busy by remember(task.taskId) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text(if (copy) "重新下载副本" else "补交原链接") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm)) {
+                Text(task.filename, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(if (copy) "粘贴同一文件的 HTTPS 链接。新任务将按原 SHA-256 校验，内容不符不会保存。原记录和文件保留。"
+                    else "请粘贴原始完整链接。匹配后将核对断点并继续，不会新建任务。")
+                LumaTextField(
+                    value = input,
+                    onValueChange = { input = it; error = null },
+                    enabled = !busy,
+                    isError = error != null,
+                    placeholder = { Text(if (copy) "同一文件的 HTTPS 链接" else "原 HTTPS 文件链接") },
+                )
+                error?.let { Text(it, color = LumaTheme.palette.danger) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && input.isNotBlank(), onClick = {
+                busy = true
+                controller.submitRecovery(task, input) { reason ->
+                    busy = false
+                    if (reason == null) onClose() else error = reason
+                }
+            }) { Text(if (busy) "核对中…" else if (copy) "新建下载" else "核对并继续") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text("取消") } },
+    )
+}
+
+@Composable
 internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifier: Modifier = Modifier) {
     val st by controller.state.collectAsStateWithLifecycle()
     var showChecksum by rememberSaveable { mutableStateOf(false) }
     val p = LumaTheme.palette
     LaunchedEffect(st.ready) { if (st.ready) controller.onPageVisible() }
-    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner, controller) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) controller.onPageVisible()
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) controller.stopOpening()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            controller.stopOpening()
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
     if (!st.ready) {
         Text("正在核对文件任务与保存记录…", modifier = modifier.padding(LumaSpace.Lg), color = p.textSecondary)
         return
     }
     val tabNames = listOf("文件任务", "批量导入", "设置")
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var sortOpen by remember { mutableStateOf(false) }
+    val matches = remember(st.tasks, st.fileQuery) { st.searchRows() }
+    val visible = remember(matches, st.taskFilter, st.taskSort) { st.visibleRows(matches) }
+    val searching = searchOpen || st.fileQuery.isNotEmpty()
+    var pendingAction by remember { mutableStateOf<FileConfirmation?>(null) }
+    pendingAction?.let { confirmation ->
+        val current = confirmation.stillApplies(st)
+        AlertDialog(
+            onDismissRequest = { pendingAction = null },
+            title = { Text(confirmation.label + "？") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(LumaSpace.Sm)) {
+                    Text(confirmation.task.filename, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(if (current) confirmation.explanation else "任务已变化，请返回列表重新核对。")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = current, onClick = {
+                    pendingAction = null
+                    controller.confirmFileAction(confirmation)
+                }) { Text(confirmation.label) }
+            },
+            dismissButton = { TextButton(onClick = { pendingAction = null }) { Text("返回") } },
+        )
+    }
+    var cancelBatch by remember { mutableStateOf<Map<String, String>?>(null) }
+    cancelBatch?.let { targets ->
+        AlertDialog(
+            onDismissRequest = { cancelBatch = null },
+            title = { Text("取消 ${targets.size} 个文件任务？") },
+            text = { Text("这些任务的未完成下载将被清理，继续时可能需要重新下载。已保存的成品不受影响。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    cancelBatch = null
+                    controller.cancelSelected(targets)
+                }) { Text("确认取消", color = p.danger) }
+            },
+            dismissButton = { TextButton(onClick = { cancelBatch = null }) { Text("保留任务") } },
+        )
+    }
+    var recoveryId by remember { mutableStateOf<String?>(null) }
+    val recovery = st.tasks.firstOrNull { it.taskId == recoveryId && (it.needsOriginalLink || it.canCopyVerified) }
+    if (recovery != null) {
+        RecoveryLinkDialog(recovery, controller, onClose = { recoveryId = null })
+    } else if (recoveryId != null) {
+        LaunchedEffect(recoveryId) { recoveryId = null }
+    }
 
     Column(
         modifier = modifier
@@ -120,7 +214,23 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
 
         when (st.pageTab) {
             0 -> Column(modifier = Modifier.fillMaxSize()) {
-                Row(
+                if (searching) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LumaTextField(
+                            value = st.fileQuery,
+                            onValueChange = controller::setFileQuery,
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text("搜索文件名或扩展名", color = p.textMuted) },
+                        )
+                        TextButton(onClick = {
+                            controller.setFileQuery("")
+                            searchOpen = false
+                        }) { Text("退出搜索") }
+                    }
+                } else Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
                     verticalAlignment = Alignment.CenterVertically,
@@ -139,17 +249,56 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                         modifier = Modifier.defaultMinSize(minHeight = 50.dp),
                     ) { Text("下载") }
                 }
+                if (st.tasks.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
+                    ) {
+                        if (!searching) TextButton(onClick = { searchOpen = true }) { Text("搜索") }
+                        Box {
+                            TextButton(onClick = { sortOpen = true }) { Text("${st.taskSort.label} ▾") }
+                            DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+                                GeneralTaskSort.entries.forEach { sort ->
+                                    DropdownMenuItem(
+                                        text = { Text(sort.label) },
+                                        onClick = {
+                                            controller.setTaskSort(sort)
+                                            sortOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        GeneralTaskFilter.entries.forEach { filter ->
+                            val count = matches.count(filter::accepts)
+                            FilterChip(
+                                selected = st.taskFilter == filter,
+                                onClick = { controller.setTaskFilter(filter) },
+                                label = { Text("${filter.label} $count") },
+                            )
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (st.tasks.isNotEmpty()) {
-                        TextButton(enabled = st.tasks.any { it.taskId in st.selectedIds && it.canPause }, onClick = { controller.pauseSelected() }) { Text("批量暂停", color = p.textSecondary) }
-                        TextButton(enabled = st.enabled && st.tasks.any { it.taskId in st.selectedIds && it.canResume }, onClick = { controller.resumeSelected() }) { Text("批量继续", color = p.textSecondary) }
-                        TextButton(enabled = st.tasks.any { it.taskId in st.selectedIds && it.canCancel }, onClick = { controller.cancelSelected() }) { Text("批量取消", color = p.textMuted) }
+                    val selectable = visible.count { it.selectable }
+                    if (selectable > 0) {
+                        TextButton(onClick = controller::toggleAllVisible) {
+                            Text(if (st.selectedIds.size == selectable) "取消全选 ($selectable)" else "全选 ${st.selectedIds.size}/$selectable")
+                        }
                     }
-                    TextButton(onClick = { showChecksum = !showChecksum }) {
+                    if (st.selectedIds.isNotEmpty()) {
+                        val pause = st.pauseTargets().size
+                        val resume = st.resumeTargets().size
+                        val cancel = st.cancelTargets()
+                        TextButton(enabled = pause > 0, onClick = controller::pauseSelected) { Text("暂停 $pause") }
+                        TextButton(enabled = st.enabled && resume > 0, onClick = controller::resumeSelected) { Text("继续 $resume") }
+                        TextButton(enabled = cancel.isNotEmpty(), onClick = { cancelBatch = cancel }) { Text("取消任务 ${cancel.size}") }
+                    }
+                    if (!searching) TextButton(onClick = { showChecksum = !showChecksum }) {
                         Text(if (showChecksum) "收起校验" else if (st.checksum.isEmpty()) "添加 SHA-256 校验" else "已填校验值")
                     }
                     if (!st.enabled) {
@@ -160,7 +309,7 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                         )
                     }
                 }
-                if (showChecksum) {
+                if (!searching && showChecksum) {
                     LumaTextField(
                         value = st.checksum,
                         onValueChange = controller::setChecksum,
@@ -169,12 +318,16 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                         singleLine = true,
                     )
                 }
-                if (st.tasks.isEmpty()) {
+                if (visible.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         LumaEmptyState(
                             icon = Icons.Rounded.Download,
-                            title = "还没有通用文件下载",
-                            message = "支持 HTTPS 直链、批量导入与断点续传。",
+                            title = if (st.tasks.isEmpty()) "还没有通用文件下载" else "没有符合筛选条件的任务",
+                            message = when {
+                                st.tasks.isEmpty() -> "支持 HTTPS 直链、批量导入与断点续传。"
+                                matches.isEmpty() -> "请检查文件名或清空搜索内容。"
+                                else -> "切换到「全部」查看其他文件任务。"
+                            },
                         )
                     }
                 } else {
@@ -183,7 +336,7 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                         contentPadding = PaddingValues(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(st.tasks, key = { it.taskId }) { task ->
+                        items(visible, key = { it.taskId }) { task ->
                             val statusTint = when (task.status) {
                                 "running" -> p.accent
                                 "done", "completed" -> p.success
@@ -200,7 +353,7 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Checkbox(
+                                        if (task.selectable) Checkbox(
                                             checked = task.taskId in st.selectedIds,
                                             onCheckedChange = { controller.toggleChecked(task.taskId) },
                                         )
@@ -247,7 +400,14 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                                             Text("SHA-256  ${task.digest}", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
                                         }
                                     }
-                                    if (task.message.isNotEmpty()) {
+                                    if (task.taskId == st.productIssueId) {
+                                        Text(st.productIssue, style = MaterialTheme.typography.bodySmall, color = p.warning)
+                                    }
+                                    if (task.status == "completed" && task.message.isNotEmpty()) {
+                                        SelectionContainer {
+                                            Text(task.message, style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                                        }
+                                    } else if (task.message.isNotEmpty()) {
                                         Text(
                                             task.message,
                                             style = MaterialTheme.typography.bodySmall,
@@ -268,10 +428,29 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                                             }
                                         }
                                         if (task.canPause) TextButton(onClick = { controller.pause(task.taskId) }) { Text("暂停", color = p.textPrimary) }
+                                        if (task.needsOriginalLink) {
+                                            TextButton(enabled = st.enabled, onClick = { recoveryId = task.taskId }) {
+                                                Text("补原链接", color = p.accent)
+                                            }
+                                        }
                                         if (task.canResume) TextButton(enabled = st.enabled, onClick = { controller.resume(task.taskId) }) { Text("继续", color = p.accent) }
-                                        if (task.canCancel) TextButton(onClick = { controller.cancel(task.taskId) }) { Text("取消", color = p.textSecondary) }
-                                        if (task.canOpen) TextButton(onClick = { controller.openProduct(task.taskId) }) { Text("打开", color = p.textPrimary) }
-                                        TextButton(enabled = task.status !in setOf("running", "saving"), onClick = { controller.remove(task.taskId, false) }) { Text("移除", color = p.textMuted) }
+                                        if (task.canCancel) TextButton(onClick = { pendingAction = FileConfirmation(task, FileAction.CANCEL) }) { Text("取消", color = p.textSecondary) }
+                                        if (task.canOpen) TextButton(
+                                            enabled = st.openingId == null,
+                                            onClick = { controller.openProduct(task.taskId) },
+                                        ) { Text(if (st.openingId == task.taskId) "检查中…" else "打开") }
+                                        if (task.status == "completed") {
+                                            TextButton(onClick = controller::showDownloads) { Text("系统下载") }
+                                            if (task.canCopyVerified) {
+                                                TextButton(enabled = st.enabled, onClick = { recoveryId = task.taskId }) {
+                                                    Text("重新下载")
+                                                }
+                                            }
+                                        }
+                                        TextButton(
+                                            enabled = task.canRemoveRecord && st.openingId != task.taskId,
+                                            onClick = { pendingAction = FileConfirmation(task, FileAction.REMOVE) },
+                                        ) { Text(if (task.status == "completed") "移除记录" else "移除", color = p.textMuted) }
                                     }
                                 }
                             }

@@ -220,6 +220,42 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.row["status"], "ready")
         self.assertTrue(self.row["canEnqueue"])
 
+    def test_recover_quality_reselect_and_enqueue_only_failed_video(self):
+        queue = self.c._video_queue
+        queue.schedule = lambda: None
+        url = "https://example.org/video"
+        self.c.submitMixedText(url)
+        self.jobs[-1].metadata_ready.emit(dict(title="单集", heights=[1080]))
+        self.c.updateParams(dict(qualityHeight=1080))
+        self.assertTrue(self.c.enqueueEntry(self.c.selectedEntryKey))
+        old, = queue.tasks.values()
+        self.assertTrue(queue.commit_task(dict(old, status="failed", error="所选清晰度不可用")))
+        self.assertTrue(queue.commit_task(dict(old, id="done", url="https://example.org/other", status="completed")))
+        self.c.navigate("queue")
+        self.c.recoverTask("video:" + old["id"])
+        self.assertEqual(len(self.jobs), 2)
+        self.jobs[-1].metadata_ready.emit(dict(title="单集", heights=[480, 720]))
+        self.assertEqual(len(queue.tasks), 2)
+        self.c.updateParams(dict(qualityHeight=720))
+        self.assertTrue(self.c.enqueueEntry(self.c.selectedEntryKey))
+        self.assertEqual(queue.tasks["done"]["status"], "completed")
+        self.assertEqual(queue.tasks[old["id"]]["status"], "failed")
+        self.assertEqual([(t["url"], t["height"]) for t in queue.tasks.values() if t["status"] == "queued"],
+                         [(url, 720)])
+
+    def test_late_preview_cannot_reset_other_cards_quality(self):
+        self.c.submitMixedText("https://example.org/a\nhttps://example.org/b")
+        first, second = self.c.parsedEntriesModel.all_entries()
+        self.c.activateEntry(second["entryKey"])
+        self.jobs[1].metadata_ready.emit(dict(title="当前作品", heights=[720, 1080]))
+        self.c.updateParams(dict(qualityHeight=1080))
+        self.jobs[0].metadata_ready.emit(dict(title="另一作品", heights=[480]))
+        self.assertEqual(self.row["title"], "当前作品")
+        self.assertEqual(self.c.params["qualityHeight"], 1080)
+        other = self.c.parsedEntriesModel.get_entry(first["entryKey"])
+        self.assertEqual(other["title"], "另一作品")
+        self.assertFalse(other.get("qualityReset"))
+
     def test_conflicting_codec_and_refresh(self):
         self.c.submitMixedText("https://example.org/video")
         self.jobs[-1].metadata_ready.emit(dict(heights=[720],video_codecs={"720":["h264"]}))

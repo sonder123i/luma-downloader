@@ -181,6 +181,8 @@ class SmartBridge(QObject):
 
         # Organize state
         self._organize_preview: dict | None = None
+        self._organize_generation = 0
+        self._organize_busy = False
         self._organize_summary = "尚未生成整理预览（预览不会移动任何文件）"
         self._last_organize_run = ""
 
@@ -522,7 +524,11 @@ class SmartBridge(QObject):
     def organizeSummary(self): return self._organize_summary
 
     @Property(bool, notify=organizeChanged)
-    def canUndoOrganize(self): return bool(self._last_organize_run)
+    def canUndoOrganize(self): return bool(self._last_organize_run) and not self._organize_busy
+
+    @Property(bool, notify=organizeChanged)
+    def canExecuteOrganize(self):
+        return not self._organize_busy and bool(self._organize_preview and self._organize_preview.get("actionable"))
 
     # Bookshelf / subscription / preset / rule properties
     @Property(str, notify=shelfChanged)
@@ -1172,8 +1178,20 @@ class SmartBridge(QObject):
         except ValueError as e:
             return str(e)
 
+    @Slot()
+    def invalidateOrganizePreview(self):
+        self._organize_generation += 1
+        self._organize_preview = None
+        self._organize_model.set_rows([])
+        self._organize_summary = "请重新生成整理预览"
+        self.organizeChanged.emit()
+
     @Slot(str, str, str)
     def previewOrganizeSelected(self, template: str, base_dir: str, category: str) -> None:
+        if self._organize_busy:
+            self.toast.emit("正在核对或整理文件，请稍后再试", "info")
+            return
+        self.invalidateOrganizePreview()
         ids = self._target_ids()
         if not ids:
             self._organize_summary = "请先勾选或选中需要整理的资源"
@@ -1182,49 +1200,87 @@ class SmartBridge(QObject):
             self.organizeChanged.emit()
             return
         target_base = base_dir.strip() or (str(Path(self._detail.get("artifacts", [{}])[0].get("locator", "")).parent) if self._detail.get("artifacts") else str(self._data_dir))
-        preview = organizer.preview_organize(self.rt.store, ids, template=template or "{标题}", base_dir=target_base, category=category)
-        self._organize_preview = preview
+        preview = organizer.preview_organize(self.rt.store, ids, template=template or "{标题}",
+                                              base_dir=target_base, category=category, defer_checks=True)
+        generation = self._organize_generation
+        self._organize_busy = True
+        self._organize_summary = "正在核对源文件，尚未移动文件"
+        self._show_organize_rows(preview)
+        self.organizeChanged.emit()
+
+        def ready(payload):
+            self._organize_busy = False
+            if generation != self._organize_generation:
+                self.organizeChanged.emit()
+                return
+            checked = payload.get("result") or {}
+            if payload.get("error") or not checked.get("ok") or set(ids) != set(self._target_ids()):
+                self.invalidateOrganizePreview()
+                return
+            self._organize_preview = checked
+            self._show_organize_rows(checked)
+            self._organize_summary = (f"预览 {len(checked['items'])} 项，核对通过 {checked['actionable']} 项，"
+                                      f"本次最多执行 {min(500, checked['actionable'])} 项。尚未移动文件。")
+            self.organizeChanged.emit()
+
+        self._run_worker(lambda: organizer.check_sources(preview), ready)
+
+    def _show_organize_rows(self, preview):
         self._organize_model.set_rows([{
             "resourceId": it.get("resourceId", ""), "title": it.get("title", ""),
             "src": it.get("src", ""), "target": it.get("target", ""), "ok": bool(it.get("ok")),
             "error": it.get("error", ""), "warningsText": "；".join(it.get("warnings", [])),
             "conflictResolved": bool(it.get("conflictResolved")), "crossVolume": bool(it.get("crossVolume")),
         } for it in preview.get("items", [])])
-        self._organize_summary = f"预览 {len(preview.get('items', []))} 项 · 可执行 {preview.get('actionable', 0)} 项 · 跳过/冲突 {preview.get('errors', 0)} 项（尚未移动文件）"
-        self.organizeChanged.emit()
 
     @Slot()
     def executeOrganizeConfirmed(self) -> None:
-        if not self._organize_preview or not self._organize_preview.get("actionable"):
+        if not self.canExecuteOrganize:
             self.toast.emit("没有可执行的整理项，请先生成预览", "info")
             return
         preview = self._organize_preview
+        if set(self._target_ids()) != {it["resourceId"] for it in preview["items"]}:
+            self.invalidateOrganizePreview()
+            return
+        self._organize_busy = True
+        self._organize_preview = None
+        self._organize_summary = "正在按预览整理文件"
+        self.organizeChanged.emit()
 
         def work():
             return organizer.execute_organize(self.rt.store, preview, confirmed=True)
 
         def done(res):
+            self._organize_busy = False
             if res.get("error"):
+                self._organize_summary = "整理中断，请核对文件位置后重新预览"
+                self.organizeChanged.emit()
                 self.toast.emit(f"整理失败：{res['error']}", "warn")
                 return
             r = res["result"]
-            self._last_organize_run = r.get("runId", "")
-            self._organize_summary = f"上次整理：成功 {r['moved']} 项，失败 {r['failed']} 项（可安全撤销）"
+            if r["moved"]:
+                self._last_organize_run = r["runId"]
+            self._organize_summary = f"本次移动 {r['moved']} 项，失败 {r['failed']} 项。"
+            if r["failed"]:
+                self._organize_summary += "请核对文件和目标目录后重新预览。"
             self.organizeChanged.emit()
             self.refresh()
-            self.toast.emit("批量整理完成，文件索引已同步更新", "info")
+            self.toast.emit(self._organize_summary, "warn" if r["failed"] else "info")
         self._run_worker(work, done)
 
     @Slot()
     def undoOrganizeConfirmed(self) -> None:
-        if not self._last_organize_run:
+        if not self.canUndoOrganize:
             return
         run_id = self._last_organize_run
+        self._organize_busy = True
+        self.invalidateOrganizePreview()
 
         def work():
             return organizer.undo_organize(self.rt.store, run_id, confirmed=True)
 
         def done(res):
+            self._organize_busy = False
             r = res["result"] or {}
             if r.get("ok"):
                 self._organize_summary = f"撤销完成：恢复 {r['undone']} 项，因安全保护跳过 {r['skipped']} 项"

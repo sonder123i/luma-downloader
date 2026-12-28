@@ -26,6 +26,13 @@ Item {
         { key: "about",    label: "关于",       glyph: "account" }
     ]
 
+    function showAppUpdate() {
+        activeTab = "about"
+        settingsScroll.cancelFlick()
+        settingsScroll.contentY = 0
+        stage.openSettings()
+    }
+
     function prefBool(key, fallback) {
         if (pf && pf[key] !== undefined) return Boolean(pf[key])
         return Boolean(fallback)
@@ -1228,7 +1235,7 @@ Item {
                                             : "使用 ECDSA 签名清单与 SHA-256 校验，仅在点击时联网检查。"
                                         DesktopChip {
                                             controlName: "skipAppUpdateBtn"
-                                            visible: Boolean(appUpdateCard.upd && appUpdateCard.upd.available && !appUpdateCard.upd.canInstall && appUpdateCard.upd.status !== "downloading")
+                                            visible: Boolean(appUpdateCard.upd && appUpdateCard.upd.available && !appUpdateCard.upd.canInstall && appUpdateCard.upd.status !== "downloading" && appUpdateCard.upd.status !== "verifying" && appUpdateCard.upd.status !== "installing")
                                             label: "跳过此版"
                                             onClicked: if (appUpdateCard.upd && typeof appUpdateCard.upd.skipCurrentUpdate === "function") appUpdateCard.upd.skipCurrentUpdate()
                                         }
@@ -1246,10 +1253,13 @@ Item {
                                         }
                                         DesktopChip {
                                             controlName: "checkAppUpdateBtn"
+                                            enabled: Boolean(appUpdateCard.upd && !["checking", "downloading", "verifying", "installing"].includes(appUpdateCard.upd.status))
                                             primaryStyle: true
                                             label: {
                                                 const u = appUpdateCard.upd
                                                 if (!u) return "检查更新"
+                                                if (u.status === "verifying") return "校验中…"
+                                                if (u.status === "installing") return "安装中…"
                                                 if (u.status === "checking") return "检查中…"
                                                 if (u.status === "downloading") return u.progress + "%"
                                                 if (u.confirmInstallPending) return "确认安装"
@@ -1261,7 +1271,7 @@ Item {
                                             onClicked: {
                                                 const u = appUpdateCard.upd
                                                 if (!u) return
-                                                if (u.canInstall) u.installUpdate()
+                                                if (u.status === "ready" || u.canInstall) u.requestInstall()
                                                 else if (u.available) u.downloadUpdate()
                                                 else u.checkForUpdates()
                                             }

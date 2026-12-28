@@ -358,6 +358,14 @@ class Subscriptions(unittest.TestCase):
         def click(name):
             QTest.qWait(35)
             item = next(i for i in walk(win.contentItem()) if i.objectName() == name and i.isVisible())
+            scroll = win.findChild(QQuickItem, "settingsScroll")
+            if scroll is not None:
+                top = item.mapToItem(scroll.property("contentItem"), QPointF(0, 0)).y()
+                content_h = float(scroll.property("contentHeight"))
+                max_y = max(0.0, content_h - scroll.height())
+                if top < float(scroll.property("contentY")) or top + item.height() > float(scroll.property("contentY")) + scroll.height():
+                    scroll.setProperty("contentY", min(max_y, max(0.0, top - 80.0)))
+                    QTest.qWait(35)
             point = item.mapToScene(QPointF(item.width()/2, item.height()/2))
             QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, point.toPoint())
             QTest.qWait(35)

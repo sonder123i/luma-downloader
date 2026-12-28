@@ -40,13 +40,29 @@ def _owner_path(stage):
 
 def _write_owner(folder, stage, token):
     owner = _owner_path(stage)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    # A partial owner marker would permanently block reuse of this binding.
+    temporary = None
     try:
-        fd = os.open(str(owner), flags, 0o600)
+        fd, temporary = tempfile.mkstemp(dir=folder, prefix=".luma-owner-", suffix=".tmp")
         try:
-            os.write(fd, token.encode("ascii"))
+            payload = token.encode("ascii")
+            if os.write(fd, payload) != len(payload):
+                raise OSError("incomplete stage owner record")
+            os.fsync(fd)
         finally:
             os.close(fd)
+        if os.name == "nt":
+            os.rename(temporary, owner)  # Windows refuses an existing destination.
+            temporary = None
+        else:
+            os.link(temporary, owner)
+            os.unlink(temporary)
+            temporary = None
+            directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     except OSError:
         # Without an ownership record the folder must not be left behind.
         try:
@@ -54,6 +70,12 @@ def _write_owner(folder, stage, token):
         except OSError:
             pass
         raise
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
 
 
 def create_stage(folder):

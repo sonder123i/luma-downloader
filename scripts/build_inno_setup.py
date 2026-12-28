@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -78,15 +79,20 @@ def _extract_zip_single_root(zip_path: Path, staging: Path) -> Path:
     return staging
 
 
-def _verify_source_layout(source_dir: Path) -> None:
+def _verify_source_layout(source_dir: Path, version: str) -> None:
     required = [
         source_dir / "runtime" / "python" / "pythonw.exe",
         source_dir / "link_downloader" / "assets" / "luma.ico",
         source_dir / "LICENSE",
+        source_dir / "build-info.json",
     ]
     missing = [str(p.relative_to(source_dir)) for p in required if not p.is_file()]
     if missing:
         raise FileNotFoundError(f"Source bundle missing required file(s): {', '.join(missing)}")
+    info = json.loads((source_dir / "build-info.json").read_text(encoding="utf-8"))
+    expected = {"version": version, "format": "portable-zip", "target": "windows-x64"}
+    if not isinstance(info, dict) or any(info.get(k) != v for k, v in expected.items()):
+        raise ValueError("Portable build-info.json does not match installer version or target")
 
 
 def sha256_file(path: Path) -> str:
@@ -162,10 +168,6 @@ def main(argv: list[str] | None = None) -> int:
 
     tmp_ctx = tempfile.TemporaryDirectory(prefix="luma-inno-stage-") if args.zip else None
     try:
-        print("Building modern WPF uninstaller shell ...", flush=True)
-        ui_rc = build_modern_ui.main(["--out-dir", str(ui_dir), "--version", version, "--uninstaller-only"])
-        if ui_rc != 0:
-            return ui_rc
         if args.zip:
             zip_path = args.zip.resolve()
             if not zip_path.is_file():
@@ -174,7 +176,12 @@ def main(argv: list[str] | None = None) -> int:
         else:
             source_dir = args.source_dir.resolve()
         if not args.skip_layout_check:
-            _verify_source_layout(source_dir)
+            _verify_source_layout(source_dir, version)
+
+        print("Building modern WPF uninstaller shell ...", flush=True)
+        ui_rc = build_modern_ui.main(["--out-dir", str(ui_dir), "--version", version, "--uninstaller-only"])
+        if ui_rc != 0:
+            return ui_rc
 
         kernel_name = args.output_name + "-kernel"
         cmd = build_inno_command(

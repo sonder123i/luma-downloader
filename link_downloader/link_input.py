@@ -128,7 +128,7 @@ def pikpak_url(text: str) -> str:
     return "https://mypikpak.com/s/" + match[1] if match else ""
 
 
-def parse_with_bt(text: str):
+def parse_with_bt(text: str, *, duplicate_lines: list[int] | None = None):
     """Reserve standalone BT lines before URL scanning, including tracker URLs."""
     from . import torrent_input
     lines = text.split("\n")
@@ -147,8 +147,10 @@ def parse_with_bt(text: str):
         if key not in seen:
             extra.append(LinkCandidate(index+1, "torrent", url))
             seen.add(key)
+        elif duplicate_lines is not None:
+            duplicate_lines.append(index+1)
     results=[]
-    for item in parse_links("\n".join(lines)):
+    for item in parse_links("\n".join(lines), duplicate_lines=duplicate_lines):
         if isinstance(item,LinkCandidate) and item.source=="video":
             parsed=urlsplit(item.url)
             if parsed.scheme=="https" and parsed.netloc.lower() in ("t.me","telegram.me") and parsed.path.strip("/"):
@@ -174,7 +176,7 @@ def _unwrap_link(match):
     return f" {url} "
 
 
-def parse_links(text: str) -> tuple[LinkCandidate | InputIssue, ...]:
+def parse_links(text: str, *, duplicate_lines: list[int] | None = None) -> tuple[LinkCandidate | InputIssue, ...]:
     """Return link candidates and input issues in original position order."""
     text = re.sub(r"(?<!\S)(https?)\\://", r"\1://", text, flags=re.I)
     lines = [_MARKDOWN_URL.sub(_unwrap_link, line) for line in text.split("\n")]
@@ -203,7 +205,7 @@ def parse_links(text: str) -> tuple[LinkCandidate | InputIssue, ...]:
 
     consumed = _attach_password_lines(lines, tokens_by_line, links_by_line)
     _collect_no_url(lines, tokens_by_line, consumed, results)
-    _append_candidates(candidates, results)
+    _append_candidates(candidates, results, duplicate_lines)
 
     results.sort(key=lambda item: (item[0], item[1]))
     return tuple(item[2] for item in results)
@@ -983,6 +985,7 @@ def _collect_no_url(
 def _append_candidates(
     candidates: list[_Link],
     results: list[tuple[int, int, LinkCandidate | InputIssue]],
+    duplicate_lines: list[int] | None = None,
 ) -> None:
     groups: dict[tuple[object, ...], list[_Link]] = {}
     for link in candidates:
@@ -1015,6 +1018,8 @@ def _append_candidates(
                 InputIssue(first.line, "conflicting_password", message),
             ))
         else:
+            if duplicate_lines is not None:
+                duplicate_lines.extend(link.line for link in group[1:])
             results.append((
                 first.line,
                 first.order,

@@ -1,0 +1,18 @@
+gradle.beforeProject { p ->
+    p.layout.buildDirectory.set(p.file('../build/m1-device/candidate'))
+    p.pluginManager.withPlugin("com.android.application") {
+        p.androidComponents.finalizeDsl { dsl ->
+            if (dsl.defaultConfig.applicationId != 'app.link.mobile.m1verify') throw new GradleException('Test package only')
+            def dev = dsl.buildTypes.getByName('dev')
+            dev.shrinkResources = false
+            dev.minifyEnabled = false
+            def main = dsl.sourceSets.getByName("main")
+            main.assets.directories.clear()
+            main.assets.directories.add("src/main/assets")
+            main.jniLibs.directories.clear()
+            main.assets.directories.add(p.file("../build/m1-device/candidate/generated/webEngine/assets").absolutePath)
+            main.jniLibs.directories.add(p.file("../build/m1-device/candidate/generated/webEngine/jni").absolutePath)
+        }
+    }
+}
+

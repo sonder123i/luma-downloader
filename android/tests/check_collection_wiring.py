@@ -40,7 +40,7 @@ class CollectionWiring(unittest.TestCase):
                      "ui/components/GeminiWorkspace.kt"):
             self.assertIn("AccountsActivity::class.java", (ROOT / path).read_text(encoding="utf8"))
         activity = (ROOT / "AccountsActivity.kt").read_text(encoding="utf8")
-        self.assertIn("FLAG_SECURE", activity)
+        self.assertNotIn("FLAG_SECURE", activity)
         self.assertNotIn("addJavascriptInterface", activity)
         self.assertNotIn("evaluateJavascript", activity)
         self.assertIn("setAcceptThirdPartyCookies(this, false)", activity)

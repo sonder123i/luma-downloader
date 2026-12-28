@@ -779,6 +779,99 @@ class LanSyncLoopbackTests(unittest.TestCase):
         finally:
             qInstallMessageHandler(prev)
 
+    def test_handoff_idempotency_status_query_and_isolation(self):
+        import json as _json
+        import time
+        import urllib.request
+        import urllib.error
+        import uuid as _uuid
+        from link_downloader.lan_sync.protocol import compute_signature, sha256_hex
+        from link_downloader.lan_sync.server import LanSyncServer
+
+        events = []
+        with tempfile.TemporaryDirectory() as td:
+            srv = LanSyncServer(
+                bind_host="127.0.0.1", port=0, receive_dir=Path(td),
+                on_event=lambda k, p: events.append((k, p)),
+            )
+            port = srv.start()
+            try:
+                # Pair two distinct phones via X25519
+                from link_downloader.lan_sync.client import LanSyncClient
+                code1 = srv.pairing.generate_code()["code"]
+                c1 = LanSyncClient("127.0.0.1", port, device_id="phone_aaa111", device_name="Phone A")
+                self.assertEqual(c1.pair(code1)[0], 200)
+                code2 = srv.pairing.generate_code()["code"]
+                c2 = LanSyncClient("127.0.0.1", port, device_id="phone_bbb222", device_name="Phone B")
+                self.assertEqual(c2.pair(code2)[0], 200)
+
+                def signed_req(client, method, path, body=b"", extra_headers=None):
+                    ts = str(int(time.time()))
+                    nonce = _uuid.uuid4().hex
+                    sig = compute_signature(client.session_key_hex, method, path, ts, nonce, sha256_hex(body),
+                                            device_id=client.device_id)
+                    headers = {
+                        "X-Luma-Device": client.device_id,
+                        "X-Luma-Ts": ts,
+                        "X-Luma-Nonce": nonce,
+                        "X-Luma-Sign": sig,
+                    }
+                    if body:
+                        headers["Content-Type"] = "application/json"
+                    if extra_headers:
+                        headers.update(extra_headers)
+                    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=body or None,
+                                                 headers=headers, method=method)
+                    try:
+                        with urllib.request.urlopen(req, timeout=5) as r:
+                            return r.status, _json.loads(r.read().decode("utf-8"))
+                    except urllib.error.HTTPError as e:
+                        return e.code, _json.loads(e.read().decode("utf-8"))
+
+                payload = _json.dumps({"links": ["https://www.bilibili.com/video/BV1xx411c7mD"], "mode": "auto"}).encode("utf-8")
+                st1, r1 = signed_req(c1, "POST", "/v1/handoff", payload, {"X-Luma-Request-Id": "req-idem-001"})
+                self.assertEqual(st1, 202)
+                self.assertEqual(r1["status"], "pending")
+                hid = r1["id"]
+
+                # Replay with identical requestId from same peer -> 200 duplicate=True, single inbox item & event
+                st2, r2 = signed_req(c1, "POST", "/v1/handoff", payload, {"X-Luma-Request-Id": "req-idem-001"})
+                self.assertEqual(st2, 200)
+                self.assertTrue(r2.get("duplicate"))
+                self.assertEqual(r2["id"], hid)
+                self.assertEqual(len(srv.list_handoff_inbox()), 1)
+                self.assertEqual(sum(1 for k, _ in events if k == "handoff"), 1)
+
+                # Same requestId from a different peer is independent
+                st3, r3 = signed_req(c2, "POST", "/v1/handoff", payload, {"X-Luma-Request-Id": "req-idem-001"})
+                self.assertEqual(st3, 202)
+                self.assertNotEqual(r3["id"], hid)
+                self.assertEqual(len(srv.list_handoff_inbox()), 2)
+
+                # Owner queries status: pending -> accepted
+                sg1, g1 = signed_req(c1, "GET", f"/v1/handoff/{hid}")
+                self.assertEqual(sg1, 200)
+                self.assertEqual(g1["handoff"]["status"], "pending")
+                self.assertEqual(g1["handoff"]["linkCount"], 1)
+                self.assertNotIn("links", g1["handoff"])  # no raw URL leak
+
+                self.assertIsNotNone(srv.resolve_handoff(hid, "accepted"))
+                sg2, g2 = signed_req(c1, "GET", f"/v1/handoff/{hid}")
+                self.assertEqual(sg2, 200)
+                self.assertEqual(g2["handoff"]["status"], "accepted")
+
+                # Other peer cannot read phone A's handoff status
+                sg_other, _ = signed_req(c2, "GET", f"/v1/handoff/{hid}")
+                self.assertEqual(sg_other, 404)
+
+                # Revoked peer is immediately denied
+                srv.pairing.revoke_device("phone_aaa111")
+                sg_rev, g_rev = signed_req(c1, "GET", f"/v1/handoff/{hid}")
+                self.assertEqual(sg_rev, 401)
+                self.assertEqual(g_rev["error"], "unpaired_device")
+            finally:
+                srv.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

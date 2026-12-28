@@ -300,7 +300,7 @@ Item {
                         Text {
                             id: clrTxt
                             anchors.centerIn: parent
-                            text: "清除已完成"
+                            text: "清除全部已完成"
                             color: tokens.textSecondary
                             font.family: tokens.fontFamily
                             font.pixelSize: tokens.typeMicro
@@ -635,16 +635,22 @@ Item {
 
                                     Rectangle {
                                         objectName: "islandRemove-" + slot.taskKey
+                                        id: islandRemove
+                                        property string pending: ""
+                                        readonly property string identity: JSON.stringify([slot.taskKey, slot.status])
+                                        onIdentityChanged: pending = ""
+                                        onVisibleChanged: pending = ""
+                                        Timer { id: islandReset; interval: 4000; onTriggered: islandRemove.pending = "" }
                                         visible: slot.canDismissRecord
                                         readonly property bool discardPartial: slot.isPaused || slot.isFailed || slot.status === "cancelled"
-                                        Accessible.name: discardPartial ? "移除并清理未完成的下载" : "移出记录，保留成品"
+                                        Accessible.name: discardPartial ? (pending ? "确认清理未完成的下载" : "移除并清理未完成的下载") : "移出记录，保留成品"
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: discardPartial ? 80 : 24; height: 24; radius: 12
                                         color: xHover.hovered ? tokens.hoverFill : "transparent"
                                         HoverHandler { id: xHover; cursorShape: Qt.PointingHandCursor }
                                         Text {
                                             anchors.centerIn: parent
-                                            text: parent.discardPartial ? "移除并清理" : "×"
+                                            text: parent.discardPartial ? (parent.pending ? "确认清理？" : "移除并清理") : "×"
                                             color: xHover.hovered ? tokens.textPrimary : tokens.textMuted
                                             font.family: tokens.fontFamily
                                             font.pixelSize: 13
@@ -652,7 +658,15 @@ Item {
                                         MouseArea {
                                             anchors.fill: parent
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: stage.removeTask(slot.taskKey)
+                                            onClicked: {
+                                                if (islandRemove.discardPartial && islandRemove.pending !== islandRemove.identity) {
+                                                    islandRemove.pending = islandRemove.identity
+                                                    islandReset.restart()
+                                                    return
+                                                }
+                                                islandRemove.pending = ""
+                                                stage.removeTask(slot.taskKey)
+                                            }
                                         }
                                     }
                                 }

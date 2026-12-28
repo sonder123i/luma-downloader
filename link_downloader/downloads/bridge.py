@@ -47,6 +47,7 @@ class FileTaskModel(QAbstractListModel):
         Qt.ItemDataRole.UserRole + 19: "checked",
         Qt.ItemDataRole.UserRole + 20: "rangeSupported",
         Qt.ItemDataRole.UserRole + 21: "saveDir",
+        Qt.ItemDataRole.UserRole + 22: "needsLink",
     }
     _map = {k: v for k, v in ROLES.items()}
 
@@ -123,7 +124,7 @@ class FileTaskModel(QAbstractListModel):
         self.endResetModel()
 
     def checked_ids(self) -> list[str]:
-        return list(self._checked)
+        return [row["taskId"] for row in self._rows if row["taskId"] in self._checked]
 
 
 class BatchItemModel(QAbstractListModel):
@@ -385,6 +386,7 @@ class DownloadBridge(QObject):
                 "errorText": t.get("errorMessage") or "",
                 "canPause": t["status"] in ("running", "probing", "queued", "scheduled"),
                 "canResume": t["status"] in ("paused", "failed", "cancelled"),
+                "needsLink": t["status"] == "paused" and t.get("errorCode") == "auth_required",
                 "canCancel": t["status"] not in ("completed", "cancelled"),
                 "canOpen": t["status"] == "completed",
                 "canRetry": t["status"] in ("failed", "cancelled"),
@@ -677,10 +679,7 @@ class DownloadBridge(QObject):
         self.tasksChanged.emit()
 
     def _targets(self, task_id: str) -> list[str]:
-        checked = self._model.checked_ids()
-        if checked and (not task_id or task_id in checked):
-            return checked
-        return [task_id] if task_id else checked
+        return [task_id] if task_id else self._model.checked_ids()
 
     @Slot(str)
     def pauseTask(self, task_id: str = "") -> None:
@@ -690,24 +689,36 @@ class DownloadBridge(QObject):
     def resumeTask(self, task_id: str = "") -> None:
         self._mgr.resume(self._targets(task_id))
 
+    @Slot(str, str, result=bool)
+    def resumeWithOriginalLink(self, task_id: str, url: str) -> bool:
+        return self._mgr.resume_with_original_link(task_id, url)
+
     @Slot(str)
     def cancelTask(self, task_id: str = "") -> None:
         self._mgr.cancel(self._targets(task_id))
 
     @Slot(str)
     def retryTask(self, task_id: str = "") -> None:
-        self._mgr.retry(self._targets(task_id))
+        self._retry_targets(task_id, fresh=False)
 
     @Slot(str)
     def restartFresh(self, task_id: str = "") -> None:
-        for tid in self._targets(task_id):
-            self._mgr.retry([tid], fresh=True)
+        self._retry_targets(task_id, fresh=True)
+
+    def _retry_targets(self, task_id: str, *, fresh: bool) -> None:
+        ids = self._targets(task_id)
+        accepted = self._mgr.retry(ids, fresh=fresh)
+        self._notice = "" if accepted == len(ids) else "部分任务未重新排队，请核对任务状态、原始链接或校验值。"
         self.statusChanged.emit()
 
     @Slot(str)
     def removeTask(self, task_id: str = "") -> None:
-        self._mgr.remove(self._targets(task_id), delete_file=False)
+        ids = self._targets(task_id)
+        self._mgr.remove(ids, delete_file=False)
+        remaining = sum(self._mgr.get_task(tid) is not None for tid in ids)
+        self._notice = f"{remaining} 项未移除，请等待写入结束后重试。" if remaining else ""
         self._refresh_model()
+        self.statusChanged.emit()
 
     @Slot(str, int)
     def setPriority(self, priority: int, task_id: str = "") -> None:
@@ -832,18 +843,37 @@ class DownloadBridge(QObject):
         t = self._mgr.get_task(task_id)
         if not t or t.get("status") != "completed":
             return
-        p = Path(t["saveDir"]) / t["filename"]
-        if p.is_file():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
-        else:
-            self._notice = "文件已被移动或删除，无法直接打开。"
-            self.statusChanged.emit()
+        self._open_task_target(t, folder=False)
 
     @Slot(str)
     def openTaskFolder(self, task_id: str) -> None:
         t = self._mgr.get_task(task_id)
-        if t and t.get("saveDir"):
-            QDesktopServices.openUrl(QUrl.fromLocalFile(t["saveDir"]))
+        if t:
+            self._open_task_target(t, folder=True)
+
+    def _open_task_target(self, task: dict, *, folder: bool) -> None:
+        unavailable = "目录不可用，请检查路径和访问权限。" if folder else "文件已被移动或删除，无法直接打开。"
+        refused = "系统无法打开目录。" if folder else "系统无法打开文件，请检查默认应用。"
+        directory = task.get("saveDir")
+        name = task.get("filename")
+        target = Path(directory) if directory else None
+        if not folder:
+            target = target / name if target and name else None
+        try:
+            available = target and (target.is_dir() if folder else target.is_file())
+        except OSError:
+            available = False
+        if not available:
+            message = unavailable
+        elif not QDesktopServices.openUrl(QUrl.fromLocalFile(str(target))):
+            message = refused
+        elif self._notice == getattr(self, "_last_open_error", None):
+            message = ""
+        else:
+            return
+        self._last_open_error = message
+        self._notice = message
+        self.statusChanged.emit()
 
     # ------------------------------------------------------------------ browser inbox integration
     def attach_inbox(self, inbox) -> None:

@@ -273,6 +273,64 @@ public final class SmartLibraryChecks {
         badActs.add(mapOf("kind", "delete_file"));
         require("forbidden_action".equals(idxReloaded.evaluateRule("ruleZ", "bad-act", trig, conds, badActs, ev3, false).get("outcome")), "forbidden action accepted");
 
+        // F. Clean index boundary: same filename, same size, different content; repeat sync; remove one without touching other or disk files.
+        File cleanDir = new File(runDir, "clean-boundary");
+        File dirA = new File(cleanDir, "folder-a");
+        File dirB = new File(cleanDir, "folder-b");
+        dirA.mkdirs();
+        dirB.mkdirs();
+        File fileA = new File(dirA, "sample.bin");
+        File fileB = new File(dirB, "sample.bin");
+        byte[] bytesA = "CONTENT-AAAA-1234".getBytes(StandardCharsets.UTF_8);
+        byte[] bytesB = "CONTENT-BBBB-5678".getBytes(StandardCharsets.UTF_8);
+        require(bytesA.length == bytesB.length, "boundary test files must have equal size");
+        java.nio.file.Files.write(fileA.toPath(), bytesA);
+        java.nio.file.Files.write(fileB.toPath(), bytesB);
+        String shaA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        String shaB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+        File cleanIdxFile = new File(cleanDir, "clean-index.json");
+        SmartLibraryIndex cleanIdx = new SmartLibraryIndex(cleanIdxFile);
+        String uriA = "content://media/external/downloads/9001";
+        String uriB = "content://media/external/downloads/9002";
+        String ridA = cleanIdx.upsertResource(
+            mapOf("sourceId", "general-file", "workKey", "general:" + uriA, "itemKey", "main",
+                  "contentType", "file", "title", "sample", "workTitle", "sample"),
+            mapOf("path", uriA, "format", "bin", "size", (long) bytesA.length, "sha256", shaA,
+                  "published", true, "existsOnDisk", true, "fileState", "ok"));
+        String ridB = cleanIdx.upsertResource(
+            mapOf("sourceId", "general-file", "workKey", "general:" + uriB, "itemKey", "main",
+                  "contentType", "file", "title", "sample", "workTitle", "sample"),
+            mapOf("path", uriB, "format", "bin", "size", (long) bytesB.length, "sha256", shaB,
+                  "published", true, "existsOnDisk", true, "fileState", "ok"));
+        require(!ridA.equals(ridB), "same-name same-size different-content samples collapsed into one id");
+        require(cleanIdx.resourceCount() == 2, "clean first sync must keep both samples");
+
+        // Second sync with the exact same two items must remain idempotent (count stays 2).
+        String ridA2 = cleanIdx.upsertResource(
+            mapOf("sourceId", "general-file", "workKey", "general:" + uriA, "itemKey", "main",
+                  "contentType", "file", "title", "sample", "workTitle", "sample"),
+            mapOf("path", uriA, "format", "bin", "size", (long) bytesA.length, "sha256", shaA,
+                  "published", true, "existsOnDisk", true, "fileState", "ok"));
+        String ridB2 = cleanIdx.upsertResource(
+            mapOf("sourceId", "general-file", "workKey", "general:" + uriB, "itemKey", "main",
+                  "contentType", "file", "title", "sample", "workTitle", "sample"),
+            mapOf("path", uriB, "format", "bin", "size", (long) bytesB.length, "sha256", shaB,
+                  "published", true, "existsOnDisk", true, "fileState", "ok"));
+        require(ridA.equals(ridA2) && ridB.equals(ridB2) && cleanIdx.resourceCount() == 2,
+                "repeat sync duplicated same-name same-size entries");
+
+        // Remove only the first entry from the library; the second entry and both disk files must survive unchanged.
+        require(cleanIdx.removeFromLibrary(Arrays.asList(ridA)), "removing first boundary sample failed");
+        SmartLibraryIndex cleanReloaded = new SmartLibraryIndex(cleanIdxFile);
+        require(cleanReloaded.resourceCount() == 1, "remaining sample count mismatch after removing one");
+        require(cleanReloaded.findResource(ridA) == null && cleanReloaded.findResource(ridB) != null,
+                "removing first sample affected second sample");
+        require(Arrays.equals(bytesA, java.nio.file.Files.readAllBytes(fileA.toPath())),
+                "removing from library altered or deleted first disk file");
+        require(Arrays.equals(bytesB, java.nio.file.Files.readAllBytes(fileB.toPath())),
+                "removing from library altered or deleted second disk file");
+
         System.out.println("PASS smart-library-v1 java checks (" + checks + " assertions)");
     }
 

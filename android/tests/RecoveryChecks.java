@@ -72,6 +72,31 @@ public final class RecoveryChecks {
         check(TaskSnapshot.recovery(idle("cipher",false,false),"恢复",false,false).canRestoreSealed);
         check(TaskSnapshot.recovery(idle(null,false,true),"授权",true,false).canResume);
         check(TaskSnapshot.recovery(idle(null,true,false),"重新连接",false,false).canReconnectPan);
+        for (boolean pending : new boolean[]{true,false}) {
+            for (TransferQueue.State state : new TransferQueue.State[]{TransferQueue.State.PAUSED,null}) {
+                var stopping = TaskSnapshot.build("key","sample","已暂停",null,"cipher",false,false,true,
+                        state,true,pending,1024,2048);
+                check(stopping.waitingWriterExit && !stopping.canDiscard && !stopping.canResume);
+                check(!stopping.canRestoreSealed && !stopping.canReconnectPan);
+                check(TaskSnapshot.recovery(stopping,"resume",true,false)==stopping);
+            }
+        }
+        var panStopping = TaskSnapshot.build("key","sample","已暂停",null,null,true,false,false,
+                null,true,false,0,-1);
+        check(!panStopping.canReconnectPan && !panStopping.canDiscard);
+        check(cold.statusText.contains("50%"));
+        var near = TaskSnapshot.build("key","sample","HTTP 403",null,null,false,false,true,
+                null,false,false,Long.MAX_VALUE-1,Long.MAX_VALUE);
+        check(near.statusText.contains("99%") && near.statusText.contains("HTTP 403"));
+        var complete = TaskSnapshot.build("key","sample","已暂停",null,null,false,false,true,
+                null,false,false,2048,2048);
+        check(complete.statusText.contains("待校验") && !complete.canOpen && !complete.canForget);
+        var unknown = TaskSnapshot.build("key","sample","已暂停",null,null,false,false,true,
+                null,false,false,2048,-1);
+        check(unknown.statusText.contains("2.0 KB") && !unknown.statusText.contains("%"));
+        var malformed = TaskSnapshot.build("key","sample","下载中 · 99999999999999%",null,null,false,false,true,
+                TransferQueue.State.RUNNING,true,true,0,-1);
+        check(malformed.progressPercent==-2 && malformed.canPause);
         TaskSnapshot.Card blocked=TaskSnapshot.checking("key","sample");
         check(TaskSnapshot.recovery(blocked,"resume",true,false)==blocked && !blocked.canResume);
         TaskSnapshot.Card done=TaskSnapshot.build("key","sample","done","uri",null,false,false,false,
@@ -97,7 +122,15 @@ public final class RecoveryChecks {
         check(first>0 && queue.activate(id)<0 && queue.begin(id,first));
         queue.pause(id);
         check(queue.activate(id)<0);
+        var draining=TaskSnapshot.build(id,"sample","已暂停",null,"cipher",false,false,true,
+                queue.state(id),queue.hasWriter(id),false,0,-1);
+        check(draining.waitingWriterExit && !draining.canRestoreSealed && !draining.canDiscard);
+        check(!queue.remove(id));
         queue.end(id);
+        var released=TaskSnapshot.build(id,"sample","已暂停",null,null,false,false,true,
+                queue.state(id),queue.hasWriter(id),true,0,-1);
+        check(!released.waitingWriterExit && released.canResume && released.canDiscard);
+        check(!released.structureKey.equals(draining.structureKey));
         int next=queue.activate(id);
         check(next>first && !queue.begin(id,first) && queue.begin(id,next));
         for(String suffix:new String[]{".plan",".generation",".paused",".sealed"})

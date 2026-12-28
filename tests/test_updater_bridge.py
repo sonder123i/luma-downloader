@@ -7,10 +7,11 @@ import functools
 import hashlib
 import json
 import tempfile
+import threading
 import unittest
 import urllib.error
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from Cryptodome.Hash import SHA256
 from Cryptodome.PublicKey import ECC
@@ -131,6 +132,101 @@ class TestUpdaterBridge(unittest.TestCase):
         self.assertEqual(bridge.status, "idle")
         self.assertIn("尚未配置", bridge.message)
 
+    def _offline_updater(self, downloader=None):
+        manifest = _make_signed_manifest(self.key, "k1", self.payload)
+        return UpdaterBridge(
+            current_version="0.1.0", keys_path=self.keys_file,
+            fetcher=lambda _: manifest, download_dir=self.dl_dir,
+            downloader=downloader or (lambda url, path, size, progress: path.write_bytes(self.payload)),
+            launcher=MagicMock(), active_task_count=lambda: 1,
+        )
+
+    @patch.object(updater_bridge.threading, "Thread")
+    def test_slots_reserve_work_before_thread_runs(self, thread):
+        bridge = self._offline_updater()
+        bridge.checkForUpdates()
+        bridge.checkForUpdates()
+        self.assertEqual(thread.call_count, 1)
+        self.assertEqual(bridge.status, "checking")
+        thread.call_args.kwargs["target"]()
+        self.assertEqual(bridge.status, "available")
+
+        bridge.downloadUpdate()
+        bridge.downloadUpdate()
+        bridge.checkForUpdates()
+        self.assertFalse(bridge.skipCurrentUpdate())
+        self.assertFalse(bridge.installUpdate())
+        bridge.selectMirror(1)
+        self.assertEqual(bridge.selectedMirrorIndex, 0)
+        self.assertEqual(bridge.status, "downloading")
+        self.assertEqual(thread.call_count, 2)
+        thread.call_args.kwargs["target"]()
+        self.assertTrue(bridge.canInstall)
+        self.assertFalse(bridge.installUpdate())
+        self.assertTrue(bridge.confirmInstallPending)
+        bridge.checkForUpdates()
+        self.assertFalse(bridge.confirmInstallPending)
+        self.assertFalse(bridge.available)
+        thread.call_args.kwargs["target"]()
+        self.assertEqual(bridge.status, "available")
+
+    @patch.object(updater_bridge.threading, "Thread")
+    def test_update_start_and_storage_failure_allow_retry(self, thread):
+        bridge = self._offline_updater()
+        thread.return_value.start.side_effect = RuntimeError("private-fixture")
+        bridge.checkForUpdates()
+        self.assertEqual(bridge.status, "error")
+        self.assertNotIn("private-fixture", bridge.message)
+        thread.return_value.start.side_effect = None
+        bridge.checkForUpdates()
+        with patch.object(update_manifest, "load_trusted_keys", side_effect=OSError("private-fixture")):
+            thread.call_args.kwargs["target"]()
+        self.assertEqual(bridge.status, "error")
+        self.assertNotIn("private-fixture", bridge.message)
+        bridge.checkForUpdates()
+        thread.call_args.kwargs["target"]()
+        bridge.downloadUpdate()
+        with patch.object(Path, "mkdir", side_effect=PermissionError("private-fixture")):
+            thread.call_args.kwargs["target"]()
+        self.assertEqual(bridge.status, "error")
+        self.assertTrue(bridge.available)
+        self.assertNotIn("private-fixture", bridge.message)
+        bridge.downloadUpdate()
+        thread.call_args.kwargs["target"]()
+        self.assertTrue(bridge.canInstall)
+
+    def test_busy_download_with_live_worker(self):
+        entered = threading.Event()
+        release = threading.Event()
+        workers = []
+
+        def download(url, path, size, progress):
+            workers.append(threading.current_thread())
+            progress(40)
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("test release timed out")
+            path.write_bytes(self.payload)
+
+        bridge = self._offline_updater(downloader=download)
+        self.assertTrue(bridge.check_now_sync())
+        bridge.downloadUpdate()
+        try:
+            self.assertTrue(entered.wait(5))
+            bridge.downloadUpdate()
+            bridge.checkForUpdates()
+            self.assertFalse(bridge.installUpdate())
+            self.assertFalse(bridge.skipCurrentUpdate())
+            self.assertEqual(bridge.status, "downloading")
+            self.assertEqual(bridge.progress, 40)
+        finally:
+            release.set()
+            for worker in workers:
+                worker.join(5)
+        self.assertEqual(len(workers), 1)
+        self.assertFalse(workers[0].is_alive())
+        self.assertTrue(bridge.canInstall)
+
     def test_check_select_mirror_download_verify_and_launch(self):
         manifest = _make_signed_manifest(self.key, "k1", self.payload)
         used_urls = []
@@ -174,6 +270,164 @@ class TestUpdaterBridge(unittest.TestCase):
         self.assertEqual(args[1], "/VERYSILENT")
         self.assertIn(f"/DIR={fake_install.parent}", args)
         self.assertIn("/LUMA_RELAUNCH=1", args)
+
+    def _ready_installer(self):
+        bridge = self._offline_updater()
+        self.assertTrue(bridge.check_now_sync())
+        self.assertTrue(bridge.download_now_sync())
+        bridge._resolve_install_command = lambda path: [str(path), "/VERYSILENT"]
+        self.assertFalse(bridge.installUpdate())
+        self.assertTrue(bridge.confirmInstallPending)
+        return bridge
+
+    def test_install_rechecks_same_size_change_after_confirmation(self):
+        bridge = self._ready_installer()
+        path = bridge._downloaded_path
+        path.write_bytes(b"X" * len(self.payload))
+        self.assertFalse(bridge.installUpdate())
+        bridge._launcher.assert_not_called()
+        self.assertFalse(bridge.confirmInstallPending)
+        self.assertFalse(bridge.canInstall)
+        self.assertTrue(bridge.available)
+        self.assertEqual(bridge.status, "error")
+        self.assertEqual(path.read_bytes(), b"X" * len(self.payload))
+        self.assertTrue(bridge.download_now_sync())
+        self.assertFalse(bridge.installUpdate())
+        self.assertTrue(bridge.installUpdate())
+        bridge._launcher.assert_called_once()
+
+    def test_main_badge_opens_update_and_verifies_off_gui_thread(self):
+        import os
+        if os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            self.skipTest("Requires isolated offscreen Qt")
+        from PySide6.QtCore import QObject, QEvent, QPointF, Qt, QUrl
+        from PySide6.QtQml import QQmlApplicationEngine
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+        from link_downloader.next_ui.controller import RealStageController
+        from link_downloader.next_ui.image_provider import StageImageProvider
+
+        app = QApplication.instance() or QApplication([])
+        provider = StageImageProvider()
+        stage = RealStageController(data_dir=self.base, start_engine=False,
+                                    enable_preview_jobs=False, image_provider=provider)
+        self.addCleanup(stage.shutdown)
+        bridge = self._ready_installer()
+        bridge.cancelInstallConfirm()
+        stage._updater = bridge
+        engine = QQmlApplicationEngine()
+        engine.addImageProvider("stage", provider)
+        engine.rootContext().setContextProperty("stage", stage)
+        main = Path(__file__).resolve().parents[1] / "link_downloader/next_ui/qml/Main.qml"
+        engine.load(QUrl.fromLocalFile(str(main)))
+        win = engine.rootObjects()[0]
+        win.resize(1280, 800)
+        entered = threading.Event()
+        release = threading.Event()
+        verify = update_manifest.verify_artifact_file
+        gui = threading.current_thread()
+
+        def slow_verify(path, info):
+            if threading.current_thread() is not gui:
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError()
+            verify(path, info)
+
+        def click(name):
+            item = win.findChild(QObject, name)
+            self.assertIsNotNone(item, name)
+            self.assertTrue(item.isVisible(), name)
+            point = item.mapToScene(QPointF(item.width()/2, item.height()/2)).toPoint()
+            QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, point)
+            QTest.qWait(40)
+            return item
+
+        try:
+            QTest.qWait(120)
+            click("updateAvailableBadge")
+            self.assertTrue(stage.settingsOpen)
+            click("checkAppUpdateBtn")
+            self.assertTrue(bridge.confirmInstallPending)
+            with patch.object(update_manifest, "verify_artifact_file", slow_verify):
+                button = click("checkAppUpdateBtn")
+                self.assertTrue(entered.wait(1))
+                self.assertEqual(bridge.status, "verifying")
+                self.assertFalse(button.isEnabled())
+                self.assertFalse(bridge.skipCurrentUpdate())
+                bridge._launcher.assert_not_called()
+                release.set()
+                for _ in range(100):
+                    QTest.qWait(10)
+                    if bridge.status != "verifying":
+                        break
+            self.assertEqual(bridge.status, "installing")
+            bridge._launcher.assert_called_once()
+        finally:
+            release.set()
+            win.hide()
+            engine.deleteLater()
+            app.sendPostedEvents(engine, QEvent.DeferredDelete)
+
+    @patch.object(updater_bridge.threading, "Thread")
+    def test_install_rechecks_active_tasks_after_background_verification(self, thread):
+        bridge = self._ready_installer()
+        bridge.cancelInstallConfirm()
+        bridge._active_task_count = MagicMock(side_effect=[0, 1])
+        bridge.requestInstall()
+        self.assertEqual(bridge.status, "verifying")
+        thread.call_args.kwargs["target"]()
+        self.assertTrue(bridge.confirmInstallPending)
+        bridge._launcher.assert_not_called()
+        bridge.requestInstall()
+        thread.call_args.kwargs["target"]()
+        bridge._launcher.assert_called_once()
+
+    @patch.object(updater_bridge.threading, "Thread")
+    def test_install_rejects_file_change_before_queued_launch(self, thread):
+        bridge = self._ready_installer()
+        bridge.requestInstall()
+        stamp = bridge._verified_stamp(bridge._downloaded_path, bridge._info)
+        self.assertIsNotNone(stamp)
+        bridge._downloaded_path.write_bytes(b"changed-after-verification")
+        bridge._on_verification_done(stamp, True)
+        self.assertEqual(bridge.status, "error")
+        bridge._launcher.assert_not_called()
+
+    @patch.object(updater_bridge.threading, "Thread")
+    def test_install_verifier_start_failure_is_retryable(self, thread):
+        bridge = self._ready_installer()
+        thread.return_value.start.side_effect = RuntimeError("fixture")
+        bridge.requestInstall()
+        self.assertTrue(bridge.canInstall)
+        self.assertFalse(bridge.confirmInstallPending)
+        bridge._launcher.assert_not_called()
+
+    def test_missing_package_clears_confirmation(self):
+        bridge = self._ready_installer()
+        bridge._downloaded_path = self.base / "missing.exe"
+        self.assertFalse(bridge.installUpdate())
+        self.assertFalse(bridge.confirmInstallPending)
+        self.assertEqual(bridge.status, "error")
+        bridge._launcher.assert_not_called()
+
+    def test_launch_failure_can_retry_once_without_redownload(self):
+        bridge = self._ready_installer()
+        bridge._launcher.side_effect = PermissionError("private-fixture")
+        self.assertFalse(bridge.installUpdate())
+        self.assertNotIn("private-fixture", bridge.message)
+        self.assertTrue(bridge.canInstall)
+        bridge._launcher.side_effect = None
+        self.assertFalse(bridge.installUpdate())
+        self.assertTrue(bridge.confirmInstallPending)
+        self.assertTrue(bridge.installUpdate())
+        self.assertEqual(bridge.status, "installing")
+        self.assertFalse(bridge.installUpdate())
+        self.assertFalse(bridge.skipCurrentUpdate())
+        bridge.checkForUpdates()
+        bridge.downloadUpdate()
+        self.assertEqual(bridge.status, "installing")
+        self.assertEqual(bridge._launcher.call_count, 2)
 
     def test_corrupted_download_is_deleted_and_rejected(self):
         manifest = _make_signed_manifest(self.key, "k1", self.payload)
@@ -275,6 +529,85 @@ class TestUpdaterBridge(unittest.TestCase):
         self.assertFalse(insecure.openReleasesPage())
         self.assertEqual(len(opened), 1)
         self.assertIsNotNone(big)
+
+    def test_unreachable_fallback_preserves_primary_resume_on_retry(self):
+        cut = 7
+        size = len(self.payload)
+
+        def handler(n, req, headers, timeout):
+            if n == 1:
+                return _FakeResponse(self.payload, headers={"ETag": '"primary"'}, fail_after=cut)
+            if n == 2:
+                raise ConnectionResetError("fallback unavailable")
+            return _FakeResponse(self.payload[cut:], status=206, headers={
+                "ETag": '"primary"', "Content-Range": f"bytes {cut}-{size - 1}/{size}",
+            })
+
+        opener = _FakeOpener(handler)
+        bridge = self._offline_updater(downloader=functools.partial(
+            updater_bridge._default_download, opener=opener, validator=_noop_validator, max_attempts=1,
+        ))
+        self.assertTrue(bridge.check_now_sync())
+        bridge.selectMirror(1)
+        self.assertFalse(bridge.download_now_sync())
+        self.assertEqual(len(opener.requests), 2)
+        self.assertNotEqual(opener.requests[0]["url"], opener.requests[1]["url"])
+        self.assertNotIn("range", opener.requests[1]["headers"])
+        self.assertNotIn("if-range", opener.requests[1]["headers"])
+        target = self.dl_dir / f"Luma-Setup-{bridge.version}.exe"
+        self.assertEqual(updater_bridge._part_path(target).read_bytes(), self.payload[:cut])
+        self.assertTrue(bridge.download_now_sync())
+        self.assertEqual(opener.requests[2]["headers"]["range"], f"bytes={cut}-")
+        self.assertEqual(opener.requests[2]["headers"]["if-range"], '"primary"')
+        self.assertTrue(bridge.canInstall)
+        self.assertEqual(target.read_bytes(), self.payload)
+
+    def test_empty_fallback_keeps_previous_bytes_and_validators(self):
+        target = self.dl_dir / "Luma-Setup-test.exe"
+        responses = iter([
+            _FakeResponse(b"abcdef", headers={"ETag": '"primary"'}, fail_after=3),
+            _FakeResponse(b"", headers={"ETag": '"fallback"'}),
+            _FakeResponse(b"abcdef", headers={"ETag": '"fallback"'}, fail_after=0),
+        ])
+        opener = _FakeOpener(lambda *_: next(responses))
+        download = functools.partial(
+            updater_bridge._default_download, dest=target, expected_size=6, on_progress=lambda _: None,
+            opener=opener, validator=_noop_validator, sleep=lambda _: None,
+        )
+        with self.assertRaises(RuntimeError):
+            download("https://primary.invalid/setup", max_attempts=1)
+        meta = updater_bridge._meta_path(target).read_bytes()
+        with self.assertRaises(RuntimeError):
+            download("https://fallback.invalid/setup", max_attempts=2)
+        self.assertEqual(len(opener.requests), 3)
+        self.assertEqual(updater_bridge._part_path(target).read_bytes(), b"abc")
+        self.assertEqual(updater_bridge._meta_path(target).read_bytes(), meta)
+        self.assertFalse(target.exists())
+
+    def test_fallback_restarts_then_resumes_only_its_own_bytes(self):
+        target = self.dl_dir / "Luma-Setup-test.exe"
+        primary = "https://primary.invalid/setup"
+        fallback = "https://fallback.invalid/setup"
+        responses = iter([
+            _FakeResponse(b"xxxxxx", headers={"ETag": '"old"'}, fail_after=4),
+            _FakeResponse(b"", status=503),
+            _FakeResponse(b"abcdef", headers={"ETag": '"new"'}, fail_after=2),
+            _FakeResponse(b"cdef", status=206, headers={"ETag": '"new"', "Content-Range": "bytes 2-5/6"}),
+        ])
+        opener = _FakeOpener(lambda *_: next(responses))
+        download = functools.partial(
+            updater_bridge._default_download, dest=target, expected_size=6, on_progress=lambda _: None,
+            opener=opener, validator=_noop_validator, sleep=lambda _: None,
+        )
+        with self.assertRaises(RuntimeError):
+            download(primary, max_attempts=1)
+        download(fallback, max_attempts=3)
+        for request in opener.requests[1:3]:
+            self.assertNotIn("range", request["headers"])
+            self.assertNotIn("if-range", request["headers"])
+        self.assertEqual(opener.requests[3]["headers"]["range"], "bytes=2-")
+        self.assertEqual(opener.requests[3]["headers"]["if-range"], '"new"')
+        self.assertEqual(target.read_bytes(), b"abcdef")
 
     def test_default_download_resumes_with_range_after_interruption(self):
         payload = b"0123456789abcdef" * 400

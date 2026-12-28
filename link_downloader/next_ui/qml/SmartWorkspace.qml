@@ -726,13 +726,16 @@ Item {
                 Text { text: "命名模板（支持 {作者} {作品名} {合集} {序号:03} {标题} {扩展名} 等有限字段）"; color: root.muted; font.pixelSize: 12; Layout.columnSpan: 2 }
                 Rectangle {
                     Layout.fillWidth: true; Layout.preferredHeight: 34; radius: 8; color: root.panel; border.width: 1; border.color: root.hairline
-                    TextInput { id: orgTemplate; objectName: "smartOrgTemplate"; anchors.fill: parent; anchors.margins: 8; text: "{作者}/{序号:03} - {标题}.{扩展名}"; color: root.fg; font.pixelSize: 13; onTextChanged: if (root.sb) root.sb.previewTemplate(text, catRow.orgCat) }
+                    TextInput { id: orgTemplate; objectName: "smartOrgTemplate"; anchors.fill: parent; anchors.margins: 8; text: "{作者}/{序号:03} - {标题}.{扩展名}"; color: root.fg; font.pixelSize: 13; onTextChanged: if (root.sb) root.sb.previewTemplate(text, catRow.orgCat)
+                        onTextEdited: { root.confirmOrganizeOpen = false; root.sb.invalidateOrganizePreview() }
+                    }
                 }
                 RowLayout {
                     spacing: 6
                     Text { text: "自动分类："; color: root.muted; font.pixelSize: 12 }
                     property string orgCat: "none"
                     id: catRow
+                    onOrgCatChanged: if (root.sb) { root.confirmOrganizeOpen = false; root.sb.invalidateOrganizePreview() }
                     Chip { label: "不分类"; activeChip: catRow.orgCat === "none"; onClicked: { catRow.orgCat = "none"; root.sb.previewTemplate(orgTemplate.text, "none") } }
                     Chip { label: "按类型"; activeChip: catRow.orgCat === "type"; onClicked: { catRow.orgCat = "type"; root.sb.previewTemplate(orgTemplate.text, "type") } }
                     Chip { label: "按作者"; activeChip: catRow.orgCat === "author"; onClicked: { catRow.orgCat = "author"; root.sb.previewTemplate(orgTemplate.text, "author") } }
@@ -741,12 +744,14 @@ Item {
                 Text { text: "目标目录（留空则原地整理到原目录子目录）："; color: root.muted; font.pixelSize: 12; Layout.columnSpan: 2 }
                 Rectangle {
                     Layout.fillWidth: true; Layout.preferredHeight: 34; radius: 8; color: root.panel; border.width: 1; border.color: root.hairline
-                    TextInput { id: orgBaseDir; objectName: "smartOrgBaseDir"; anchors.fill: parent; anchors.margins: 8; color: root.fg; font.pixelSize: 12 }
+                    TextInput { id: orgBaseDir; objectName: "smartOrgBaseDir"; anchors.fill: parent; anchors.margins: 8; color: root.fg; font.pixelSize: 12
+                        onTextEdited: { root.confirmOrganizeOpen = false; root.sb.invalidateOrganizePreview() }
+                    }
                 }
                 RowLayout {
                     spacing: 8
-                    SButton { text: "生成整理预览"; primary: true; objectName: "smartOrgPreview"; onClicked: root.sb.previewOrganizeSelected(orgTemplate.text, orgBaseDir.text, catRow.orgCat) }
-                    SButton { text: "执行移动（需确认）"; enabledBtn: root.sb.organizeModel.count > 0; onClicked: root.confirmOrganizeOpen = true }
+                    SButton { text: "生成整理预览"; primary: true; objectName: "smartOrgPreview"; onClicked: { root.confirmOrganizeOpen = false; root.sb.previewOrganizeSelected(orgTemplate.text, orgBaseDir.text, catRow.orgCat) } }
+                    SButton { text: "执行移动（需确认）"; enabledBtn: root.sb.canExecuteOrganize; onClicked: root.confirmOrganizeOpen = true }
                     SButton { text: "安全撤销上次整理"; enabledBtn: root.sb.canUndoOrganize; onClicked: root.sb.undoOrganizeConfirmed() }
                 }
             }

@@ -42,6 +42,56 @@ class BridgeLogicTests(unittest.TestCase):
     def tearDown(self):
         self.bridge.shutdown()
 
+    @patch("link_downloader.downloads.bridge.QDesktopServices")
+    def test_open_completed_targets_reports_errors(self, desktop):
+        task = dict(status="completed", saveDir=str(self.tmp), filename="movie.mp4")
+        with patch.object(self.bridge._mgr, "get_task", return_value=task):
+            self.bridge.openTaskFile("id")
+            self.assertIn("移动或删除", self.bridge.noticeText)
+            desktop.openUrl.assert_not_called()
+            (self.tmp / "movie.mp4").write_bytes(b"video")
+            desktop.openUrl.return_value = False
+            self.bridge.openTaskFile("id")
+            self.assertIn("默认应用", self.bridge.noticeText)
+            desktop.openUrl.return_value = True
+            self.bridge.openTaskFolder("id")
+            self.assertEqual(self.bridge.noticeText, "")
+            task["saveDir"] = str(self.tmp / "movie.mp4")
+            self.bridge.openTaskFolder("id")
+            self.assertIn("目录不可用", self.bridge.noticeText)
+            self.assertEqual(desktop.openUrl.call_count, 2)
+
+    def test_explicit_action_never_expands_and_filtered_batch_ignores_hidden(self):
+        model = self.bridge._model
+        model.replace_rows([dict(taskId=k) for k in ("a", "b", "c")])
+        model.set_all_checked(True)
+        with patch.object(self.bridge._mgr, "retry") as retry:
+            self.bridge.restartFresh("b")
+            retry.assert_called_once_with(["b"], fresh=True)
+        model.replace_rows([dict(taskId="a")])
+        with patch.object(self.bridge._mgr, "cancel") as cancel:
+            self.bridge.cancelTask("")
+            cancel.assert_called_once_with(["a"])
+        with patch.object(self.bridge._mgr, "remove") as remove:
+            self.bridge.removeTask("a")
+            remove.assert_called_once_with(["a"], delete_file=False)
+
+    def test_rejected_retry_and_busy_removal_are_visible(self):
+        self.bridge.restartFresh("missing")
+        self.assertIn("未重新排队", self.bridge.noticeText)
+        with patch.object(self.bridge._mgr, "get_task", return_value={"status": "running"}):
+            self.bridge.removeTask("busy")
+            self.assertIn("1 项未移除", self.bridge.noticeText)
+
+    def test_fresh_retry_does_not_replace_exiting_writer(self):
+        mgr = self.bridge._mgr
+        task = {"status": "cancelled"}
+        self.bridge.shutdown()
+        with (patch.object(mgr, "_tasks", {"busy": task}), patch.object(mgr, "_active", {"busy"}),
+              patch.object(mgr, "_notify_changed")):
+            self.assertEqual(mgr.retry(["busy"], fresh=True), 0)
+            self.assertEqual(task, {"status": "cancelled"})
+
     def test_bridge_batch_and_selection_flow(self):
         r = self.bridge.parseBatchPreview(
             "https://example.invalid/a.zip\nhttps://example.invalid/a.zip\nftp://bad/b.zip")

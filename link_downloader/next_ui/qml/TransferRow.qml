@@ -49,8 +49,8 @@ Rectangle {
     readonly property var model: stage.downloadQueueModel
     readonly property bool picking: model.picking
     readonly property bool picked: picking && !!model.pickedKeys[taskKey]
-    readonly property string recoveryLabel: ({"account":"检查账号", "authorize":"重新授权",
-                                              "directory":"换目录", "scheduled":"定时重试", "waiting":"停止重试"})[recoveryAction] || ""
+    readonly property string recoveryLabel: ({"account":"检查账号", "authorize":"重新授权", "repaste":"重新粘贴",
+                                              "directory":"换目录", "reparse":"重新解析", "scheduled":"定时重试", "waiting":"停止重试"})[recoveryAction] || ""
     required property var retryAtMs
     required property var chunkMap
     required property var waveform
@@ -68,7 +68,8 @@ Rectangle {
     readonly property bool running: status === "running"
     readonly property bool failed: status === "failed"
     property string diagnosticKey: ""
-    onTaskKeyChanged: diagnosticKey = ""
+    onTaskKeyChanged: { diagnosticKey = ""; removeAction.confirmPending = false }
+    onStatusChanged: removeAction.confirmPending = false
     onExpandedChanged: if (!expanded) diagnosticKey = ""
     onFailedChanged: if (!failed) diagnosticKey = ""
     readonly property bool complete: status === "completed"
@@ -96,6 +97,7 @@ Rectangle {
             autoAttempt ? "自动重试 " + autoAttempt + "/3" : "",
             recoveryAction === "waiting" ? Math.max(0, Math.ceil((Number(retryAtMs)-clockMs)/1000)) + " 秒后重试" :
             recoveryAction === "scheduled" ? "将于 " + Qt.formatDateTime(new Date(Number(retryAtMs)), "MM-dd hh:mm") + " 自动重试" :
+            recoveryAction === "repaste" ? recoveryText :
             failed ? (errorHint || errorText) :
             running ? (speedBytesPerSec <= 0 && statusText ? statusText : transferText || statusText) :
             paused ? (transferText.split(" · 预计剩余")[0] || sizeText) : sizeText,
@@ -307,7 +309,8 @@ Rectangle {
                 glyph: task.discardPartial ? "" : "dismiss"; inset: 8
                 text: task.discardPartial ? (confirmPending ? "确认清理？" : "移除并清理") : ""
                 Accessible.name: task.discardPartial ? (confirmPending ? "再次点击确认清理未完成的下载" : "移除并清理未完成的下载") : "移出记录，保留成品"
-                onClicked: {
+                onClicked: requestRemoval()
+                function requestRemoval() {
                     if (task.discardPartial && !confirmPending) {
                         confirmPending = true
                         removeResetTimer.restart()
@@ -426,19 +429,27 @@ Rectangle {
                     text: task.priority ? "取消优先" : "优先下载"
                     onClicked: task.stage.setTaskPriority(task.taskKey, task.priority ? 0 : 1)
                 }
+                Action {
+                    objectName: "queueProduct-" + task.taskKey
+                    visible: task.complete
+                    text: "打开或重新关联成品"
+                    glyph: "file"
+                    onClicked: task.stage.relinkTask(task.taskKey)
+                }
                 Action { visible: task.canOpenLocation; text: "打开目录"; glyph: "file"; onClicked: task.stage.openSaveLocation(task.taskKey) }
                 Action { visible: task.canRetryInDirectory && task.recoveryAction !== "directory"; text: "换目录重试"; onClicked: task.stage.retryTaskInDirectory(task.taskKey) }
                 Action {
-                    visible: ["directory", "account", "scheduled", "waiting"].includes(task.recoveryAction)
+                    visible: ["directory", "account", "scheduled", "waiting", "reparse"].includes(task.recoveryAction)
                     text: "立即重试"; glyph: "retry"
                     onClicked: task.stage.retryTask(task.taskKey)
                 }
                 Action { visible: task.canCancel; text: "取消任务"; onClicked: task.stage.cancelTask(task.taskKey) }
                 Action {
                     visible: task.removable
-                    text: task.discardPartial ? "移除并清理未完成下载" : "移出队列"
+                    objectName: "queueDetailRemove-" + task.taskKey
+                    text: task.discardPartial ? (removeAction.confirmPending ? "确认清理？" : "移除并清理未完成下载") : "移出队列"
                     Accessible.name: text
-                    onClicked: task.stage.removeTask(task.taskKey)
+                    onClicked: removeAction.requestRemoval()
                 }
             }
 

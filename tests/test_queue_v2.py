@@ -87,6 +87,26 @@ class QueueV2(unittest.TestCase):
         self.assertFalse(self.m.picking)
         self.assertEqual(self.m.batchCounts["pause"],2)
 
+    def test_reparse_failed_video_preserves_workbench_and_successes(self):
+        url = "https://www.bilibili.com/video/BV1KbdA00001/"
+        self.c.appendMixedText("https://www.bilibili.com/video/BV1KbdB00002/")
+        self.video("done", status="completed", error="")
+        self.video("quality", error="所选清晰度不可用", url=url)
+        self.video("expired", error="播放地址已过期", url=url)
+        self.assertEqual(self.m.batchCounts["retry"], 0)
+        with patch.object(self.c, "_start_entry_inspect") as inspect:
+            self.c._enable_preview_jobs = True
+            for tid in ("quality", "expired"):
+                key = "video:" + tid
+                self.assertEqual(self.m.get_task(key)["recoveryAction"], "reparse")
+                self.c.recoverTask(key)
+                self.assertEqual(self.c.activeRoute, "entry")
+                self.assertEqual(len(self.c._parsed_model.all_entries()), 2)
+                inspect.assert_called_once_with(self.c._selected_entry_key, url)
+                inspect.reset_mock()
+                self.c.navigate("queue")
+        self.assertEqual([t["status"] for t in self.q.tasks.values()], ["completed", "failed", "failed"])
+
     def test_batch_rebuild_once_and_exclude_manual_cases(self):
         self.video("1")
         self.video("2")

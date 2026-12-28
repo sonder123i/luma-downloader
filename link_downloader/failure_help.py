@@ -5,6 +5,13 @@ _OPERATIONS = {
     "download_cover": "封面", "download_subtitle": "字幕", "download_danmaku": "弹幕",
     "download_web_media": "网页媒体",
 }
+# Brackets distinguish native file errors from HTTP codes and socket errors.
+# Match before generic site refusals such as "拒绝访问".
+_FILE_RULES = (
+    (("[winerror 32]", "[winerror 33]"), "文件占用", "请关闭正在使用该文件的程序，再手动重试。"),
+    (("[winerror 5]", "[errno 13]"), "写入受限", "请检查文件和保存目录的访问权限，或更换目录。"),
+    (("[winerror 39]", "[winerror 112]", "[errno 28]"), "存储空间", "清理空间或更换保存目录后重试。"),
+)
 _RULES = (
     (("空间不足", "磁盘已满", "no space left", "disk full", "enospc"), "存储空间", "清理空间或更换保存目录后重试。"),
     (("http 429", "429 too many", "频繁", "限流", "too many requests"), "请求受限", "请稍后重试，避免连续提交。"),
@@ -39,11 +46,11 @@ _NETWORK_RULES = (
 _VIDEO_NETWORK_RULES = (
     (("http 408", "http 500", "http 502", "http 503", "http 504", "connection reset"), "网络连接", "网络或站点暂时不可用，稍后重试。"),
 )
-_COMMON_RULES = _RULES + _NETWORK_RULES
-_LOCAL_RULES = _VIDEO_RULES + _RULES + _VIDEO_NETWORK_RULES + _NETWORK_RULES
+_COMMON_RULES = _FILE_RULES + _RULES + _NETWORK_RULES
+_LOCAL_RULES = _FILE_RULES + _VIDEO_RULES + _RULES + _VIDEO_NETWORK_RULES + _NETWORK_RULES
 
 ACCOUNT_ERRORS = {"登录或权限", "未登录", "会话失效", "会员权限"}
-MANUAL_ERRORS = ACCOUNT_ERRORS | {"存储空间", "写入受限", "安全验证", "请求受限", "内容保护", "地区限制", "资源不存在",
+MANUAL_ERRORS = ACCOUNT_ERRORS | {"文件占用", "存储空间", "写入受限", "安全验证", "请求受限", "内容保护", "地区限制", "资源不存在",
                                    "访问受限", "画质不可用", "资源失效", "安全连接", "视频号授权", "网页辅助"}
 
 
@@ -54,6 +61,8 @@ def classify(task):
     if isinstance(error, dict):
         error = error.get("message")
     text = error[:2048].casefold() if isinstance(error, str) else ""
+    # urllib formats HTTPError as "HTTP Error 404: Not Found".
+    text = text.replace("http error ", "http ")
     category, hint = "未分类", "请确认资源仍可访问，再重试。"
     rules = _LOCAL_RULES if task.get("provider", "video") == "video" else _COMMON_RULES
     for tokens, label, suggestion in rules:

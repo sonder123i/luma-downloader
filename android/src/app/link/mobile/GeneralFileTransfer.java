@@ -112,6 +112,7 @@ final class GeneralFileTransfer {
         }
 
         long total = expectedSize;
+        boolean requestFull = false;
         for (int attempt = 0; attempt < 4; attempt++) {
             HttpURLConnection c = null;
             try {
@@ -135,6 +136,8 @@ final class GeneralFileTransfer {
                     } finally { hooks.waiting(false); }
                 }
 
+                // Realign the request without discarding the verified local prefix.
+                long requestOffset = requestFull ? 0 : offset;
                 String currentUrl = url;
                 for (int hop = 0; hop < 6; hop++) {
                     if (hooks.cancelled()) return cancelledOutcome(part, offset);
@@ -144,8 +147,8 @@ final class GeneralFileTransfer {
                     c.setConnectTimeout(15000);
                     c.setReadTimeout(30000);
                     c.setRequestProperty("Accept-Encoding", "identity");
-                    if (offset > 0) {
-                        c.setRequestProperty("Range", "bytes=" + offset + "-");
+                    if (requestOffset > 0) {
+                        c.setRequestProperty("Range", "bytes=" + requestOffset + "-");
                         if (!expectedTag.isEmpty()) c.setRequestProperty("If-Range", expectedTag);
                     }
                     hooks.onConnection(c);
@@ -178,14 +181,9 @@ final class GeneralFileTransfer {
 
                 if (c == null) throw new RangeFile.Invalid();
                 int status = c.getResponseCode();
-                // Local prefix is no longer a valid range on this target (shortened/replaced or already complete):
-                // drop stale checkpoint metadata and retry once from byte 0 (same recovery as RangeFile).
-                if (status == 416 && offset > 0) {
-                    attempt--; // realignment to byte 0 is not a failed network attempt
-                    offset = 0;
-                    total = expectedSize > 0 ? expectedSize : -1;
-                    expectedTag = "";
-                    Files.deleteIfExists(meta.toPath());
+                if (status == 416 && requestOffset > 0) {
+                    attempt--; // One full request, never a second realignment on a fresh 416.
+                    requestFull = true;
                     continue;
                 }
                 if (status != 200 && status != 206) throw new RangeFile.HttpStatusException(status);
@@ -202,7 +200,7 @@ final class GeneralFileTransfer {
                 String header = c.getHeaderField("Content-Range");
                 String etag = GeneralFilePlan.strongTag(c.getHeaderField("ETag"));
                 String currentTarget = RangeFile.hash(currentUrl);
-                long start = status == 206 ? offset : 0;
+                long start = status == 206 ? requestOffset : 0;
                 long responseTotal = length;
                 // An open-ended request must return the entire suffix of one representation.
                 if (status == 206 || header != null) {
@@ -214,8 +212,8 @@ final class GeneralFileTransfer {
                 if (responseTotal == 0) throw new RangeFile.Invalid();
                 if (start > 0 && (etag.isEmpty() || !etag.equals(expectedTag)
                         || !target.equals(currentTarget) || (total > 0 && total != responseTotal))) {
-                    // Request a full representation before touching the existing prefix.
-                    offset = 0;
+                    // A different validator or redirect target cannot extend these bytes.
+                    requestFull = true;
                     continue;
                 }
                 hooks.checkSpace(Math.max(0, responseTotal - start));
@@ -223,23 +221,17 @@ final class GeneralFileTransfer {
                 long lastLog = System.nanoTime();
                 try (InputStream in = c.getInputStream();
                      RandomAccessFile out = new RandomAccessFile(part, "rw")) {
-                    // A crash after truncation must never pair new bytes with an old validator.
-                    if (start == 0 && meta.isFile()) Files.delete(meta.toPath());
-                    out.setLength(start);
-                    if (start == 0) digest.reset();
-                    offset = start;
-                    total = responseTotal;
-                    target = currentTarget;
-                    expectedTag = etag;
-                    out.seek(offset);
+                    boolean started = false;
                     byte[] buf = new byte[65536];
-                    long nextSave = offset + 2 * 1024 * 1024;
-                long nextSpaceCheck = offset + 16L * 1024 * 1024;
+                    long nextSave = start + 2 * 1024 * 1024;
+                    long nextSpaceCheck = start + 16L * 1024 * 1024;
                     for (int n; (n = in.read(buf)) != -1; ) {
                         if (hooks.paused()) throw new PauseException();
                         if (hooks.cancelled()) throw new InterruptedIOException("cancelled");
                         if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("interrupted");
-                        if (total > 0 && n > total - offset) throw new RangeFile.Invalid();
+                        if (n == 0) continue;
+                        if (responseTotal > 0 && n > responseTotal - (started ? offset : start))
+                            throw new RangeFile.Invalid();
                         long limit = rc.rateBps();
                         if (limit != bucket.rate()) bucket.setRate(limit);
                         bucket.acquire(n);
@@ -254,6 +246,20 @@ final class GeneralFileTransfer {
                             if (saved.pausePersistenceFailed()) return saved;
                             if (!hooks.deferOffline()) return new Outcome("paused", part, offset, "", "offline", "网络策略已限制当前连接，已保留断点。");
                             return new Outcome("waiting", part, offset, "", "offline", "等待可用网络，恢复后自动继续。");
+                        }
+                        if (!started) {
+                            // Do not truncate on headers alone: an expired link can return
+                            // an empty 200 or disconnect before the first usable byte.
+                            if (start == 0 && meta.isFile()) Files.delete(meta.toPath());
+                            out.setLength(start);
+                            if (start == 0) digest.reset();
+                            offset = start;
+                            total = responseTotal;
+                            target = currentTarget;
+                            expectedTag = etag;
+                            out.seek(offset);
+                            requestFull = false;
+                            started = true;
                         }
                         out.write(buf, 0, n);
                         digest.update(buf, 0, n);
@@ -276,6 +282,7 @@ final class GeneralFileTransfer {
                             nextSave = offset + 4 * 1024 * 1024;
                         }
                     }
+                    if (!started) throw new RangeFile.Invalid();
                     out.getFD().sync();
                     try { saveMeta(part, meta, url, expectedTag, total, offset, target, digest); }
                     catch (IOException metaErr) { if (RangeFile.isLowSpace(metaErr)) throw metaErr; }
@@ -315,7 +322,9 @@ final class GeneralFileTransfer {
                     if (sleepQuiet(400L * (attempt + 1))) continue;
                     return checkpointPause(part, meta, url, expectedTag, total, offset, target, digest);
                 }
-                return new Outcome("failed", part, offset, "", "timeout", "网络中断或超时，可从断点重试。");
+                return new Outcome("failed", part, offset, "", "timeout", offset > 0 && total > offset && !GeneralFilePlan.strongTag(expectedTag).isEmpty()
+                        ? "网络中断或超时，已保留断点，重试时会核对文件。"
+                        : "网络中断或超时，请检查连接后重试，可能需要重新下载。");
             } catch (RangeFile.HttpStatusException e) {
                 Thread.interrupted();
                 if (!e.retryable() || attempt >= 3) {
@@ -426,8 +435,9 @@ final class GeneralFileTransfer {
     private static String classifyMessage(Throwable t) {
         if (t instanceof RangeFile.HttpStatusException) {
             int code = ((RangeFile.HttpStatusException) t).status;
-            if (code == 401 || code == 403) return "访问被拒绝（HTTP " + code + "），链接可能已过期。";
-            if (code == 404 || code == 410) return "文件不存在或已失效（HTTP " + code + "）。";
+            if (code == 401 || code == 403) return "访问被拒绝（HTTP " + code + "），请核对访问权限或重新获取有效链接。";
+            if (code == 404 || code == 410) return "文件不存在或已失效（HTTP " + code + "），请核对原文件并重新获取链接。";
+            if (code == 416) return "服务器拒绝下载范围（HTTP 416），请核对原文件或更换有效链接。";
             if (code == 429) return "请求过于频繁（HTTP 429），请稍后重试。";
             return "服务器返回错误（HTTP " + code + "），请稍后重试。";
         }

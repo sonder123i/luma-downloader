@@ -320,6 +320,15 @@ public final class QueueChecks {
         check(tq.pauseToken(id('4'),newToken)==TransferQueue.State.QUEUED && tq.state(id('4'))==TransferQueue.State.PAUSED);
         check(tq.canStart(id('4')));
 
+        // Old confirmation after automatic resume and another pause (same phase).
+        int confirmed=tq.revision(id('4'));
+        int autoResumeToken=tq.activate(id('4'));
+        check(!tq.removeConfirmed(id('4'),confirmed));
+        check(tq.pauseToken(id('4'),autoResumeToken)==TransferQueue.State.QUEUED);
+        check(!tq.removeConfirmed(id('4'),confirmed));
+        check(tq.removeConfirmed(id('4'),tq.revision(id('4'))));
+        check(!tq.removeConfirmed(id('4'),confirmed));
+
         System.out.println("PASS "+count+" queue state checks");
     }
 }

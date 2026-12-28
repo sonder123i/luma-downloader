@@ -1,10 +1,16 @@
 """Atomic JSON file persistence with backup on corruption."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
 from pathlib import Path
+
+
+def source_id(task_id: str, url: str) -> str:
+    """Bind checkpoints to the exact source without storing its query."""
+    return hashlib.sha256(f"{task_id}\0{url}".encode("utf-8")).hexdigest()
 
 
 def atomic_write_json(path: Path, data) -> None:
@@ -12,13 +18,31 @@ def atomic_write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + f".{os.getpid()}.{secrets.token_hex(6)}.tmp")
     payload = json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
     try:
-        os.write(fd, payload)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    os.replace(tmp, path)
+        try:
+            pending = memoryview(payload)
+            while pending:
+                written = os.write(fd, pending)
+                if written <= 0:
+                    raise OSError("checkpoint write made no progress")
+                pending = pending[written:]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, path)
+        if os.name == "posix":
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def read_json(path: Path, default=None):

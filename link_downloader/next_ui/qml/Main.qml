@@ -494,7 +494,7 @@ Window {
                         }
                         inset: 10
                         size: 12
-                        onClicked: ctrl.openSettings()
+                        onClicked: settingsOverlay.showAppUpdate()
                     }
                     LinkButton {
                         paletteTokens: tokens
@@ -1118,6 +1118,7 @@ Window {
 
         // Settings Modal Overlay
         SettingsOverlay {
+            id: settingsOverlay
             property bool wasShown: false
             onVisibleChanged: {
                 if (visible) wasShown = true
