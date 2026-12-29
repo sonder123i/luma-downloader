@@ -211,3 +211,24 @@ def aggregate_background_task_count(
             return -1
 
     return total
+
+
+def auth_generation_changed(expected_gen: int, current_gen: int) -> bool:
+    """Return True when the controller's auth generation moved past a captured snapshot."""
+    return int(current_gen) != int(expected_gen)
+
+
+def pan_login_state_changed(
+    previous: dict[str, Any] | None,
+    *,
+    logged_in: bool,
+    expired: bool,
+) -> bool:
+    """Detect meaningful login/expiry transitions while ignoring initial snapshot seeding."""
+    if not isinstance(previous, dict):
+        return False
+    prev_active = bool(previous.get("loggedIn")) and not bool(previous.get("expired"))
+    prev_expired = bool(previous.get("expired"))
+    next_active = bool(logged_in) and not bool(expired)
+    next_expired = bool(expired)
+    return (prev_active, prev_expired) != (next_active, next_expired)

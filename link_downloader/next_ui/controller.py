@@ -4375,9 +4375,14 @@ class RealStageController(QObject):
             sub_live_sec = live_sec if sub_op == "record_live" else None
             last_task_key = ""
             enqueued = reused = 0
+            auth_aborted = False
+            start_auth_gen = self._auth_generation
             hid = str(entry.get("historyId", ""))
             _att_scope = attachment_parity.scope_state(entry)
             for s in checked:
+                if enqueue_rules.auth_generation_changed(start_auth_gen, self._auth_generation):
+                    auth_aborted = True
+                    break
                 try:
                     extra = self._output_args(entry, sub_op, s)
                 except ValueError as error:
@@ -4445,8 +4450,25 @@ class RealStageController(QObject):
                     if not existing:
                         self.entryEnqueued.emit(entryKey, last_task_key)
             if not (enqueued or reused):
-                self.toast.emit(option_error or self._video_queue.error or "入队失败。", "error")
+                if auth_aborted:
+                    self.toast.emit("账号状态已变化，已停止提交，请重新读取后再试。", "warning")
+                else:
+                    self.toast.emit(option_error or self._video_queue.error or "入队失败。", "error")
                 return False
+            if auth_aborted:
+                self.toast.emit("账号状态已变化，已停止提交剩余分集，已入队任务保持不变。", "warning")
+                self._parsed_model.update_entry(
+                    entryKey,
+                    {
+                        **(self._episode_patch(entryKey, subs) if entry["mode"] in {"collection", "parts"}
+                           else {"subItems": subs}),
+                        "canEnqueue": False,
+                    },
+                    ["subItems", "selectedCount", "selectionSummary", "canEnqueue"],
+                )
+                self.setSelectedTask(last_task_key)
+                self._rebuild_queue_model()
+                return True
             still_selectable = any(s.get("selectable", True) for s in subs)
             summary = f"已入队 {enqueued} 项。" if still_selectable else "全部选定项已加入下载队列。"
             if reused:
@@ -4575,12 +4597,16 @@ class RealStageController(QObject):
         queued = 0
         skipped: dict[str, list[str]] = {}
         directory = str(self._params.get("saveDirectory") or "")
+        start_auth_gen = self._auth_generation
 
         def skip(reason: str, key: str) -> None:
             skipped.setdefault(reason, []).append(key)
 
         for e in rows:
             key = str(e.get("entryKey") or "")
+            if enqueue_rules.auth_generation_changed(start_auth_gen, self._auth_generation):
+                skip("账号状态已变化", key)
+                break
             source = str(e.get("source") or "")
             mode = str(e.get("mode") or "single")
             if e.get("status") != "ready":
@@ -4623,7 +4649,11 @@ class RealStageController(QObject):
                     continue
                 hid = str(e.get("historyId") or "")
                 added_here = failed_here = 0
+                web_auth_aborted = False
                 for s in chosen:
+                    if enqueue_rules.auth_generation_changed(start_auth_gen, self._auth_generation):
+                        web_auth_aborted = True
+                        break
                     ik = str(s.get("itemKey") or "")
                     task = self._video_queue.enqueue(
                         url=sub_urls[ik], name=str(s.get("title") or e.get("title") or "网页媒体"),
@@ -4639,18 +4669,22 @@ class RealStageController(QObject):
                     s["checked"] = False
                     s["selectable"] = False
                     s["state"] = "done"
-                if added_here or failed_here:
+                if added_here or failed_here or web_auth_aborted:
                     still = any(s.get("selectable", True) for s in subs)
                     queued += added_here
-                    if failed_here:
+                    if web_auth_aborted:
+                        skip("账号状态已变化", key)
+                    elif failed_here:
                         skip(self._video_queue.error or "入队失败", key)
                     self._parsed_model.update_entry(
                         key,
                         {"subItems": subs,
-                         "status": "ready" if still else "queued",
+                         "status": "ready" if (still and not web_auth_aborted) else "queued",
                          "statusText": f"已加入 {added_here} 个网页媒体。" if added_here else "没有新增媒体。",
-                         "canEnqueue": still},
+                         "canEnqueue": bool(still and not web_auth_aborted)},
                         ["subItems", "selectedCount", "selectionSummary", "status", "statusText", "canEnqueue"])
+                if web_auth_aborted:
+                    break
                 continue
             raw_url = self._private_urls.get(key, "")
             if not raw_url:
@@ -7086,10 +7120,19 @@ class RealStageController(QObject):
 
     def _set_pan_login(self, provider, logged_in, expired=False):
         active = bool(logged_in and not expired)
+        changed = enqueue_rules.pan_login_state_changed(
+            self._accounts_map.get(provider), logged_in=active, expired=bool(expired)
+        )
         self._accounts_map[provider] = dict(provider=provider, loggedIn=active, expired=bool(expired))
         if self._pan_model.provider == provider and not pan_engine.is_loginless(provider):
             self._pan_model.set_account_status("logged_in" if active else "logged_out",
                                                "已登录" if active else "登录已过期" if expired else "未登录")
+        if changed:
+            self._auth_generation += 1
+            if self._pan_open_flow.dismiss_confirmation():
+                self.panConfirmChanged.emit()
+            if self._output_confirm_open:
+                self.refreshOutputConfirmation("账号状态已变化，请重新核对预览。")
 
     @Slot(str, result=bool)
     def panOpenText(self, text: str) -> bool:
