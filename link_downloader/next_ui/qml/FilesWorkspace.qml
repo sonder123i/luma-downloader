@@ -670,6 +670,10 @@ Item {
                     font.pixelSize: 12
                     color: root.tokens.textPrimary
                     wrapMode: TextEdit.NoWrap
+                    onTextChanged: {
+                        root.cb.invalidateBatchPreview()
+                        batchSummary.text = text.trim().length > 0 ? "输入已变更，请先点击「解析预览」" : ""
+                    }
                 }
             }
             RowLayout {
@@ -700,10 +704,11 @@ Item {
                     tokens: root.tokens
                     primary: true
                     text: "批量创建任务"
-                    enabled: root.cb.enabled
+                    enabled: root.cb.enabled && !root.cb.batchPreviewDirty
                     onClicked: {
-                        root.cb.createFromBatch("", root.engineChoice, "", 0)
-                        root.pageTab = 0
+                        var created = root.cb.createFromBatch("", root.engineChoice, "", 0)
+                        if (created > 0 && root.cb.batchSelectedCount() === 0)
+                            root.pageTab = 0
                     }
                 }
             }
@@ -1077,11 +1082,13 @@ Item {
                             text: "开始下载"
                             enabled: root.cb.previewInfo && !root.cb.previewInfo.loading && root.cb.enabled
                             onClicked: {
+                                var snap = root.cb.previewInfo || {}
                                 var delaySec = confirmDelayStep.value * 60
                                 var startAt = delaySec > 0 ? (Math.floor(Date.now() / 1000) + delaySec) : 0
                                 root.cb.confirmPreview(
                                     confirmNameInput.text, confirmDirInput.text, root.engineChoice,
-                                    confirmConflictSel.currentValue, confirmShaInput.text, confirmConnsStep.value, startAt)
+                                    confirmConflictSel.currentValue, confirmShaInput.text, confirmConnsStep.value,
+                                    startAt, Number(snap.probeId || 0))
                             }
                         }
                     }

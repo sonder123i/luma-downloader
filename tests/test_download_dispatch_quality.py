@@ -170,26 +170,33 @@ class DispatchTests(unittest.TestCase):
     def test_cancel_retry_during_probe_ignores_old_failure(self):
         def probe(*args, **kwargs):
             self.m.cancel(self.a)
-            self.m.retry(self.a)
+            # Single-writer: retry must be rejected while the cancelled probe is still active.
+            self.assertEqual(self.m.retry(self.a), 0)
+            self.assertEqual(self.m.get_task(self.a)["status"], "cancelled")
             raise OSError("synthetic late failure")
 
         self.probe.side_effect = probe
         self.dispatch().result(timeout=4)
-        self.assertEqual(self.m.get_task(self.a)["status"], "queued")
+        self.assertEqual(self.m.get_task(self.a)["status"], "cancelled")
         self.released()
+        # Once the exiting attempt releases the slot, retry is accepted cleanly.
+        self.assertEqual(self.m.retry(self.a), 1)
+        self.assertEqual(self.m.get_task(self.a)["status"], "queued")
 
     def test_cancel_protects_stage_and_retry_from_old_result(self):
         def run(req, plan, ctx):
             self.m.cancel(self.a)
             self.m.remove(self.a)
             self.assertTrue((self.root / ctx.binding["name"]).is_dir())
-            self.m.retry(self.a)
+            self.assertEqual(self.m.retry(self.a), 0)
             return DownloadResult(self.a, "cancelled")
 
         self.run.side_effect = run
         self.dispatch().result(timeout=4)
-        self.assertEqual(self.m.get_task(self.a)["status"], "queued")
+        self.assertEqual(self.m.get_task(self.a)["status"], "cancelled")
         self.released()
+        self.assertEqual(self.m.retry(self.a), 1)
+        self.assertEqual(self.m.get_task(self.a)["status"], "queued")
 
     def test_twenty_pause_resume_rounds_and_delayed_progress(self):
         previous = []
@@ -242,14 +249,77 @@ class DispatchTests(unittest.TestCase):
     def test_cancelled_attempt_cannot_complete_or_fail_new_retry(self):
         self.m.cancel(self.b)
         for late in ("completed", "failed"):
+            stale_emit = []
+
             def run(req, plan, ctx):
+                stale_emit.append(ctx.emit_progress)
                 self.m.cancel(self.a)
-                self.m.retry(self.a)
+                self.assertEqual(self.m.retry(self.a), 0)
                 ctx.emit_progress(DownloadProgress(self.a, ctx.attempt, "running", 99, 100))
                 return DownloadResult(self.a, late, size=99)
 
             self.run.side_effect = run
             self.dispatch().result(timeout=4)
-            self.assertEqual(self.m.get_task(self.a)["status"], "queued")
+            self.assertEqual(self.m.get_task(self.a)["status"], "cancelled")
             self.assertEqual(self.m.get_task(self.a)["downloadedBytes"], 0)
             self.released()
+            self.assertEqual(self.m.retry(self.a), 1)
+            self.assertEqual(self.m.get_task(self.a)["status"], "queued")
+
+            # Old progress callback firing during the new retry must not overwrite new state.
+            def run_new(req, plan, ctx):
+                stale_emit[-1](DownloadProgress(self.a, 1, "running", 88, 100))
+                self.assertEqual(self.m.get_task(self.a)["downloadedBytes"], 0)
+                return DownloadResult(self.a, "paused")
+
+            self.run.side_effect = run_new
+            self.dispatch().result(timeout=4)
+            self.assertEqual(self.m.get_task(self.a)["status"], "paused")
+            self.assertEqual(self.m.get_task(self.a)["downloadedBytes"], 0)
+            self.released()
+            self.assertEqual(self.m.retry(self.a), 1)
+
+    def test_transient_tick_persist_and_submit_failures_release_and_recover(self):
+        # 1) Transient persistence failure in _tick rolls back reservation and reports schedule_error.
+        with patch.object(self.m, "_persist_locked", side_effect=OSError("transient lock")):
+            self.m._tick()
+        self.assertTrue(self.m.schedule_error)
+        self.assertEqual(self.m.get_task(self.a)["status"], "queued")
+        self.assertEqual(self.m.get_task(self.b)["status"], "queued")
+        self.released()
+
+        # 2) ThreadPoolExecutor submit failure also rolls back reservation and reports schedule_error.
+        with patch.object(self.m._pool, "submit", side_effect=RuntimeError("pool unavailable")):
+            self.m._tick()
+        self.assertTrue(self.m.schedule_error)
+        self.assertEqual(self.m.get_task(self.a)["status"], "queued")
+        self.released()
+
+        # 3) Once faults clear, next _tick schedules cleanly and clears schedule_error.
+        self.run.return_value = DownloadResult(self.a, "completed", size=10)
+        self.dispatch().result(timeout=4)
+        self.assertEqual(self.m.schedule_error, "")
+        self.assertEqual(self.m.get_task(self.a)["status"], "completed")
+        self.released()
+
+    def test_create_tasks_rolls_back_all_tables_on_partial_batch_or_persist_failure(self):
+        before = len(self.m.list_tasks())
+        # Second item invalid/conflict must roll back first item (including _raw_urls & _headers).
+        with self.assertRaises(Exception):
+            self.m.create_tasks([
+                {"url": "https://example.invalid/new1.bin?token=secret1", "headers": {"Authorization": "Bearer x"}},
+                {"url": "ftp://invalid.example/bad.bin"},
+            ])
+        self.assertEqual(len(self.m.list_tasks()), before)
+        self.assertFalse(self.m._raw_urls)
+        self.assertFalse(self.m._headers)
+
+        # Persistence failure must also roll back cleanly without leaking to scheduler.
+        with patch.object(self.m, "_persist_locked", side_effect=OSError("disk busy")):
+            with self.assertRaises(OSError):
+                self.m.create_tasks([
+                    {"url": "https://example.invalid/new2.bin?token=secret2", "headers": {"Authorization": "Bearer y"}},
+                ])
+        self.assertEqual(len(self.m.list_tasks()), before)
+        self.assertFalse(self.m._raw_urls)
+        self.assertFalse(self.m._headers)

@@ -1492,7 +1492,7 @@ class SmartBridge(QObject):
             self._chapter_checked.discard(key)
         self._refresh_chapters()
 
-    @Slot(str, bool)
+    @Slot(str, str, bool)
     def bookFlag(self, work_id: str, field: str, value: bool) -> None:
         self.rt.bookshelf.set_book_flags(work_id, **({field: value} if field in ("favorite", "following") else {}))
         self._refresh_shelf()
@@ -1516,7 +1516,7 @@ class SmartBridge(QObject):
                 return f"调用漫画下载器失败：{exc}"[:100]
         return f"{plan['reason']}。请前往「漫画」页选择作品后用同一补缺失逻辑下载（当前书架已标记 {plan['count']} 项待补）。"
 
-    @Slot(str, result=str)
+    @Slot(str, str, result=str)
     def epubUpdatePlanText(self, work_id: str, mode: str) -> str:
         p = self.rt.bookshelf.plan_epub_update(work_id, mode=mode)
         return f"{p['reason']}（{p['count']} 话）"

@@ -26,6 +26,7 @@ PERSISTENT_TASK_FIELDS = frozenset({
     "scheduleStart", "scheduleEnd", "scheduleMissedPolicy", "createdAt", "updatedAt",
     "completedAt", "elapsedSec", "avgSpeedBps", "peakSpeedBps", "partName", "segments",
     "conflictPolicy", "schedulePolicyEnabled", "authRequired", "sourceId", "publishedIdentity",
+    "filenameSource",
 })
 
 # Only session-memory fields on a live request.
