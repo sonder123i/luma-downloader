@@ -35,13 +35,28 @@ final class ComicDownloadJob {
             this.book=book; this.keys=keys; this.format=format; this.mode=mode; this.direction=direction;
         }
 
+        private static boolean isSafeId(String v, int maxLen) {
+            return v != null && !v.isEmpty() && v.length() <= maxLen
+                    && !v.contains("/") && !v.contains("\\") && !v.contains("..")
+                    && v.matches("[A-Za-z0-9._:-]+");
+        }
+
         void save(File root) throws IOException {
             Set<String> requested=new HashSet<>(keys);
             if (keys.isEmpty() || keys.size()>10000 || requested.size()!=keys.size()
-                    || !"mangadex".equals(book.sourceId)) throw new IOException("invalid selection");
+                    || !isSafeId(book.sourceId, 32) || "local".equals(book.sourceId)) {
+                throw new IOException("invalid selection");
+            }
+            boolean legacyMd = "mangadex".equals(book.sourceId);
             File tmp=new File(root,"resume.tmp");
             try (FileOutputStream stream=new FileOutputStream(tmp); DataOutputStream out=new DataOutputStream(stream)) {
-                out.writeUTF("mangadex-v1"); out.writeUTF(root.getName());
+                if (legacyMd) {
+                    out.writeUTF("mangadex-v1");
+                } else {
+                    out.writeUTF("comic-v2");
+                    out.writeUTF(book.sourceId);
+                }
+                out.writeUTF(root.getName());
                 out.writeUTF(book.workId); out.writeUTF(book.title);
                 out.writeUTF(book.author); out.writeUTF(book.language);
                 out.writeUTF(format); out.writeUTF(mode); out.writeUTF(direction);
@@ -68,10 +83,20 @@ final class ComicDownloadJob {
                 if (names==null || names.length!=0) return null;
             }
             try (DataInputStream in=new DataInputStream(new FileInputStream(file))) {
-                if (!"mangadex-v1".equals(in.readUTF()) || !root.getName().equals(in.readUTF())) return null;
+                String magic = in.readUTF();
+                boolean legacyMd = "mangadex-v1".equals(magic);
+                boolean multiV2 = "comic-v2".equals(magic);
+                if (!legacyMd && !multiV2) return null;
+                String sourceId = legacyMd ? "mangadex" : in.readUTF();
+                if (!isSafeId(sourceId, 32) || "local".equals(sourceId)) return null;
+                if (!root.getName().equals(in.readUTF())) return null;
                 ComicPlan.Work b=new ComicPlan.Work();
-                b.sourceId="mangadex"; b.workId=in.readUTF(); b.title=in.readUTF();
-                if (!UUID.fromString(b.workId).toString().equalsIgnoreCase(b.workId)) return null;
+                b.sourceId=sourceId; b.workId=in.readUTF(); b.title=in.readUTF();
+                if (legacyMd) {
+                    if (!UUID.fromString(b.workId).toString().equalsIgnoreCase(b.workId)) return null;
+                } else if (!isSafeId(b.workId, 160)) {
+                    return null;
+                }
                 b.author=in.readUTF(); b.language=in.readUTF();
                 String fmt=in.readUTF(), mode=in.readUTF(), direction=in.readUTF();
                 int n=in.readInt();
@@ -80,7 +105,11 @@ final class ComicDownloadJob {
                 Set<String> keys=new LinkedHashSet<>();
                 for (int i=0;i<n;i++) {
                     String group=in.readUTF(), id=in.readUTF();
-                    if (!group.matches("lang:[a-zA-Z0-9_-]{1,32}") || !UUID.fromString(id).toString().equalsIgnoreCase(id)) return null;
+                    if (legacyMd) {
+                        if (!group.matches("lang:[a-zA-Z0-9_-]{1,32}") || !UUID.fromString(id).toString().equalsIgnoreCase(id)) return null;
+                    } else if (!isSafeId(group, 64) || !isSafeId(id, 160)) {
+                        return null;
+                    }
                     ComicPlan.Chapter chapter=new ComicPlan.Chapter(id,group,in.readUTF(),i,Collections.emptyList(),0);
                     if (!keys.add(chapter.key())) return null;
                     b.chapters.add(chapter);
@@ -148,7 +177,7 @@ final class ComicDownloadJob {
                 File[] files = dir.listFiles();
                 if (files == null) continue;
                 for (File page : files) {
-                    if (!page.getName().matches("[0-9]{4,8}[.](jpg|png)") || !page.isFile()
+                    if (!page.getName().matches("[0-9]{4,8}[.](jpg|png|webp)") || !page.isFile()
                             || Files.isSymbolicLink(page.toPath())) continue;
                     size += page.length();
                     pages.add(page);
@@ -272,11 +301,15 @@ final class ComicDownloadJob {
     }
 
     void cancel() {
+        Runnable disconnect;
         synchronized (lock) {
             cancelled = true;
             paused = false;
-            token.cancel();
+            disconnect = token.beginCancel();
             lock.notifyAll();
+        }
+        if (disconnect != null) {
+            ComicResourceBudget.runAsyncCleanup(disconnect);
         }
     }
 
@@ -542,12 +575,7 @@ final class ComicDownloadJob {
         emit();
 
         ComicPlan.Page[] ordered = new ComicPlan.Page[specs.size()];
-        int workers = Math.min(8, Math.max(1, specs.size()));
-        ExecutorService pool = Executors.newFixedThreadPool(workers, r -> {
-            Thread t = new Thread(r, "comic-page-dl");
-            t.setDaemon(true);
-            return t;
-        });
+        ExecutorService pool = ComicResourceBudget.pagePool();
         AtomicReference<Exception> firstError = new AtomicReference<>();
         List<Future<?>> futures = new ArrayList<>(specs.size());
         try {
@@ -555,17 +583,18 @@ final class ComicDownloadJob {
                 final int idx = i;
                 final ComicSource.PageSpec spec = specs.get(i);
                 futures.add(pool.submit(() -> {
+                    boolean acquired = false;
                     try {
                         if (firstError.get() != null) return;
                         checkpoint();
                         File cached = null;
                         ComicImage.Info info = null;
                         String stem = String.format(Locale.ROOT, "%04d", spec.ordinal);
-                        for (String ext : new String[]{".jpg", ".png"}) {
+                        for (String ext : new String[]{".jpg", ".png", ".webp"}) {
                             File candidate = new File(chCache, stem + ext);
                             if (!candidate.isFile()) continue;
                             try {
-                                ComicImage.Info verified = ComicImage.inspect(candidate, 50_000_000L);
+                                ComicImage.Info verified = ComicImage.inspectWithWebp(candidate, 50_000_000L);
                                 if (!verified.ext.equals(ext)) continue;
                                 info = verified;
                                 cached = candidate;
@@ -575,12 +604,15 @@ final class ComicDownloadJob {
                             }
                         }
                         if (cached == null) {
-                            byte[] bytes = fetchWithRetry(spec);
+                            if (!ComicResourceBudget.acquirePagePermit(token::isCancelled)) {
+                                throw new CancelledException();
+                            }
+                            acquired = true;
                             checkpoint();
                             File tmp = new File(chCache, String.format(Locale.ROOT, ".part-%04d-%s.tmp", spec.ordinal, UUID.randomUUID()));
                             try {
-                                info = ComicImage.inspectBytes(bytes, 50_000_000L);
-                                Files.write(tmp.toPath(), bytes);
+                                info = fetchToFileWithRetry(spec, tmp);
+                                checkpoint();
                                 File dst = new File(chCache, String.format(Locale.ROOT, "%04d%s", spec.ordinal, info.ext));
                                 Files.move(tmp.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
                                 cached = dst;
@@ -596,6 +628,8 @@ final class ComicDownloadJob {
                         emit();
                     } catch (Exception e) {
                         firstError.compareAndSet(null, e);
+                    } finally {
+                        if (acquired) ComicResourceBudget.releasePagePermit();
                     }
                 }));
             }
@@ -611,7 +645,7 @@ final class ComicDownloadJob {
                 }
             }
         } finally {
-            pool.shutdownNow();
+            for (Future<?> f : futures) f.cancel(true);
         }
         Exception err = firstError.get();
         if (err != null) throw err;
@@ -621,6 +655,33 @@ final class ComicDownloadJob {
             result.add(p);
         }
         return result;
+    }
+
+    private ComicImage.Info fetchToFileWithRetry(ComicSource.PageSpec spec, File dest) throws Exception {
+        Exception last = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            checkpoint();
+            try {
+                source.fetchPageToFile(spec, dest, token);
+                if (cancelled || token.isCancelled()) throw new CancelledException();
+                return ComicImage.inspectWithWebp(dest, 50_000_000L);
+            } catch (ComicSourceException e) {
+                if ("cancelled".equals(e.code)) {
+                    cancelled = true;
+                    throw new CancelledException();
+                }
+                last = e;
+                if (!e.retryable || attempt == 2) throw e;
+            } catch (CancelledException e) {
+                throw e;
+            } catch (Exception e) {
+                last = e;
+                if (attempt == 2) throw e;
+            }
+            try { Thread.sleep(80L * (attempt + 1)); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+        throw last;
     }
 
     private byte[] fetchWithRetry(ComicSource.PageSpec spec) throws Exception {

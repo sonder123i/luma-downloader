@@ -5,6 +5,9 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Network
 import android.os.StatFs
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -13,9 +16,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -49,6 +54,10 @@ internal data class AndroidUpdateSnapshot(
     val fraction: Float
         get() = if (total > 0) (done.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
 
+    val supportsDelta: Boolean get() = manifest?.delta != null
+
+    val eta: String? get() = AndroidUpdatePolicy.eta(total, done, speedBps)
+
     val active: Boolean
         get() = phase == AndroidUpdatePhase.PREPARING ||
             phase == AndroidUpdatePhase.WAITING_FOR_NETWORK ||
@@ -72,12 +81,148 @@ internal object AndroidUpdateManager {
 
     private val _state = MutableStateFlow(AndroidUpdateSnapshot())
     val state: StateFlow<AndroidUpdateSnapshot> = _state.asStateFlow()
-    private val _openRequests = MutableStateFlow(0)
-    val openRequests: StateFlow<Int> = _openRequests.asStateFlow()
+    private val _dialog = MutableStateFlow<AndroidUpdateManifest?>(null)
+    val dialog = _dialog.asStateFlow()
+    private val _available = MutableStateFlow<AndroidUpdateManifest?>(null)
+    val available = _available.asStateFlow()
+    val pending = MutableStateFlow<AndroidUpdateManifest?>(null)
+    val showBadge = MutableStateFlow(false)
+    val tasksBusy = MutableStateFlow(true)
+    val wifiEnabled = MutableStateFlow(false)
+    val welcome = MutableStateFlow<UpdateNote?>(null)
+    val history = MutableStateFlow<List<UpdateNote>>(emptyList())
+    val notificationInstall = MutableStateFlow(false)
+    private var automaticNetwork: Network? = null
+    private var checkedOnStartup = false
+    private var interacted = false
+
+    suspend fun checkOnStartup(context: Context) {
+        if (checkedOnStartup || interacted) return
+        val checked = runCatching { AndroidUpdater.check(context) }.getOrNull()
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        checkedOnStartup = true
+        if (interacted) return
+        _available.value = checked
+        val current = _state.value
+        val candidate = candidate(current, checked) ?: return
+        val settings = prefs(context)
+        val remindAt = settings.getLong("later_" + candidate.versionCode, 0L)
+        val paused = current.appliesTo(candidate) && current.phase == AndroidUpdatePhase.IDLE && current.done > 0
+        if (AndroidUpdatePolicy.shouldPrompt(
+                candidate.versionCode, candidate.forceUpdate,
+                current.active || (paused && remindAt == 0L),
+                settings.getInt("ignored_version", -1),
+                remindAt,
+                System.currentTimeMillis(),
+            )
+        ) {
+            showBadge.value = true
+            pending.value = candidate
+        }
+    }
+
+    fun present(context: Context, release: AndroidUpdateManifest) {
+        if (pending.value !== release || interacted) return
+        pending.value = null
+        if (!release.forceUpdate && wifiEnabled.value && !_state.value.appliesTo(release) &&
+            wifiNetwork(context) != null && context.packageName == "app.link.mobile"
+        ) {
+            start(context, release, prefetch = true)
+        } else {
+            _dialog.value = release
+        }
+    }
+
+    private fun wifiNetwork(context: Context): Network? {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val network = cm.activeNetwork ?: return null
+        val caps = cm.getNetworkCapabilities(network) ?: return null
+        return network.takeIf {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+    }
+
+    fun setWifi(context: Context, enabled: Boolean) {
+        wifiEnabled.value = enabled
+        prefs(context).edit().putBoolean("wifi", enabled).apply()
+        if (!enabled && automaticNetwork != null && _state.value.active) pause(context)
+    }
+
+    fun acknowledgeWelcome(context: Context) {
+        prefs(context).edit().remove("welcome").apply()
+        welcome.value = null
+    }
+
+    fun readyToken(context: Context): String {
+        val token = java.util.UUID.randomUUID().toString()
+        prefs(context).edit().putString("ready_token", token).apply()
+        return token
+    }
+
+    fun openNotification(context: Context, token: String?) {
+        val release = _state.value.manifest ?: return
+        requestOpenDialog()
+        if (_dialog.value?.sha256 != release.sha256) return
+        if (token != null && token == prefs(context).getString("ready_token", null) &&
+            _state.value.phase == AndroidUpdatePhase.READY
+        ) {
+            prefs(context).edit().remove("ready_token").apply()
+            notificationInstall.value = true
+        }
+    }
+
+    fun candidate(current: AndroidUpdateSnapshot, checked: AndroidUpdateManifest?): AndroidUpdateManifest? {
+        val saved = current.manifest ?: return checked
+        if (current.active || checked == null || saved.versionCode > checked.versionCode) return saved
+        return checked
+    }
+
+    suspend fun checkManually(context: Context): AndroidUpdateManifest? {
+        interacted = true
+        pending.value = null
+        val checked = AndroidUpdater.check(context)
+        if (_dialog.value != null) return candidate(_state.value, _available.value)
+        _available.value = checked
+        return candidate(_state.value, checked)
+    }
+
+    fun requestOpenDialog() {
+        interacted = true
+        pending.value = null
+        if (_dialog.value == null) _dialog.value = candidate(_state.value, _available.value)
+    }
+
+    fun dismiss(context: Context, manifest: AndroidUpdateManifest, ignore: Boolean = false) {
+        interacted = true
+        pending.value = null
+        if (!manifest.forceUpdate && !_state.value.active) {
+            val edit = prefs(context).edit()
+            if (ignore) {
+                edit.putInt("ignored_version", manifest.versionCode)
+            } else {
+                if (prefs(context).getInt("ignored_version", -1) == manifest.versionCode) edit.remove("ignored_version")
+                edit.putLong("later_" + manifest.versionCode, System.currentTimeMillis() + 86_400_000L)
+            }
+            edit.apply()
+        }
+        showBadge.value = !ignore && _state.value.active
+        notificationInstall.value = false
+        _dialog.value = null
+    }
 
     private val transfer = AndroidUpdateTransfer()
     private val installScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val installing = AtomicBoolean(false)
+    // Main-thread generation also covers a pause during package verification.
+    private var foregroundSession = 0L
+
+    fun onActivityPause() {
+        notificationInstall.value = false
+        foregroundSession++
+    }
     private val restoreLock = Any()
     @Volatile private var restored = false
 
@@ -86,7 +231,20 @@ internal object AndroidUpdateManager {
         synchronized(restoreLock) {
             if (restored) return
             val app = context.applicationContext
-            val manifest = storedManifest(app)
+            val settings = prefs(app)
+            wifiEnabled.value = settings.getBoolean("wifi", false)
+            val installed = AndroidUpdater.currentVersionCode(app)
+            val savedRelease = storedManifest(app)
+            val manifest = savedRelease?.takeIf { it.versionCode > installed }
+            val journal = UpdateJournal(settings)
+            history.value = journal.record(installed, AndroidUpdater.currentVersionName(app), savedRelease)
+            welcome.value = history.value.firstOrNull { it.code == settings.getInt("welcome", -1) }
+            if (savedRelease != null && manifest == null) {
+                settings.edit().remove(KEY_MANIFEST).remove(KEY_INSTALL_ASKED_AT).remove("ready_token").apply()
+            }
+            journal.cleanup(updateDir(app), installed, savedRelease)
+            showBadge.value = manifest != null && settings.getInt("ignored_version", -1) != manifest.versionCode &&
+                settings.getLong("later_" + manifest.versionCode, 0L) <= System.currentTimeMillis()
             if (manifest != null) {
                 val name = AndroidUpdater.downloadFileName(manifest)
                 if (name == null) {
@@ -106,7 +264,7 @@ internal object AndroidUpdateManager {
                             manifest = manifest,
                             done = manifest.size,
                             total = manifest.size,
-                            status = "安装包已下载并通过校验。",
+                            status = "安装包已下载，安装前将重新校验。",
                         )
                         else -> {
                             val saved = transfer.inspect(part, meta, manifest.size, manifest.sha256)
@@ -126,16 +284,11 @@ internal object AndroidUpdateManager {
         }
     }
 
-    fun restorableManifest(context: Context): AndroidUpdateManifest? {
-        ensureRestored(context)
-        return _state.value.manifest
-    }
-
-    fun start(context: Context, manifest: AndroidUpdateManifest) {
+    fun start(context: Context, manifest: AndroidUpdateManifest, prefetch: Boolean = false) {
         val app = context.applicationContext
         ensureRestored(app)
         val current = _state.value
-        if (current.active && current.appliesTo(manifest)) return
+        if (installing.get()) return
         if (current.active) return
         if (AndroidUpdater.downloadFileName(manifest) == null) {
             _state.value = AndroidUpdateSnapshot(
@@ -146,44 +299,50 @@ internal object AndroidUpdateManager {
             )
             return
         }
-        prefs(app).edit().putString(KEY_MANIFEST, manifest.rawJson).commit()
+        val network = if (prefetch) wifiNetwork(app) else null
+        if (prefetch && network == null) {
+            _dialog.value = manifest
+            return
+        }
+        automaticNetwork = network
+        transfer.bindWifi(network)
+        UpdateJournal(prefs(app)).track(manifest)
+        showBadge.value = true
+        prefs(app).edit()
+            .remove("ready_token")
+            .putString(KEY_MANIFEST, manifest.rawJson)
+            .remove("later_" + manifest.versionCode)
+            .commit()
         transfer.resetCancellation()
         _state.value = AndroidUpdateSnapshot(
             phase = AndroidUpdatePhase.PREPARING,
+            done = if (current.appliesTo(manifest)) current.done else 0L,
             manifest = manifest,
             total = manifest.size,
             status = "正在准备更新下载…",
         )
-        AndroidUpdateService.start(app)
+        try {
+            AndroidUpdateService.start(app)
+        } catch (_: RuntimeException) {
+            onServiceStartDenied("无法启动更新服务，请回到前台重试。")
+        }
     }
 
-    fun cancel(context: Context) {
-        requestCancel()
-        AndroidUpdateService.cancel(context.applicationContext)
+    fun pause(context: Context) {
+        AndroidUpdateService.pause(context.applicationContext)
     }
 
     fun requestCancel() {
         transfer.cancelAll()
-        val current = _state.value
-        if (current.active) {
-            _state.value = current.copy(
-                phase = AndroidUpdatePhase.IDLE,
-                speedBps = 0,
-                status = "已暂停，已下载的内容会保留。",
-                error = "",
-            )
-        }
     }
 
     fun allowMetered() {
         NetGuard.get().allowMeteredForSession(true)
     }
 
-    fun requestOpenDialog() {
-        _openRequests.value += 1
-    }
-
     fun onServiceStartDenied(message: String) {
+        automaticNetwork = null
+        transfer.bindWifi(null)
         val current = _state.value
         _state.value = current.copy(
             phase = AndroidUpdatePhase.FAILED,
@@ -194,6 +353,26 @@ internal object AndroidUpdateManager {
     }
 
     suspend fun downloadCurrent(context: Context): AndroidUpdateSnapshot {
+        val network = automaticNetwork
+        val watcher = if (network == null) null else CoroutineScope(kotlinx.coroutines.currentCoroutineContext()).launch {
+            while (true) {
+                delay(750)
+                if (network != wifiNetwork(context) || !wifiEnabled.value) {
+                    if (_state.value.phase != AndroidUpdatePhase.VERIFYING) pause(context)
+                    break
+                }
+            }
+        }
+        try {
+            return downloadAttempt(context, false)
+        } finally {
+            watcher?.cancel()
+            automaticNetwork = null
+            transfer.bindWifi(null)
+        }
+    }
+
+    private suspend fun downloadAttempt(context: Context, full: Boolean): AndroidUpdateSnapshot {
         val app = context.applicationContext
         ensureRestored(app)
         val manifest = _state.value.manifest ?: storedManifest(app)
@@ -206,17 +385,19 @@ internal object AndroidUpdateManager {
         val mirrors = AndroidUpdater.preferredMirrors(manifest)
 
         try {
-            if (file.isFile && file.length() == manifest.size && sha256(file) == manifest.sha256) {
+            if (file.isFile && file.length() == manifest.size && withContext(Dispatchers.IO) { sha256(file) } == manifest.sha256) {
                 return ready(manifest)
             }
-            if (file.exists() && file.length() != manifest.size) runCatching { file.delete() }
+            if (file.exists()) runCatching { file.delete() }.getOrNull()
             val available = runCatching {
                 StatFs(updateDir(app).absolutePath).availableBytes
             }.getOrDefault(Long.MAX_VALUE)
             val reserve = 32L * 1024L * 1024L
-            if (available < manifest.size + reserve) {
+            val retained = transfer.inspect(part, meta, manifest.size, manifest.sha256).done
+            val required = manifest.size - retained + reserve
+            if (available < required) {
                 return failed(
-                    "手机存储空间不足，至少还需要 ${formatStorage(manifest.size + reserve - available)} 空间。",
+                    "手机存储空间不足，至少还需要 ${formatStorage(required - available)} 空间。",
                     manifest,
                 )
             }
@@ -224,20 +405,35 @@ internal object AndroidUpdateManager {
                 phase = AndroidUpdatePhase.PREPARING,
                 manifest = manifest,
                 total = manifest.size,
+                done = retained,
                 status = "正在选择更快的下载线路…",
             )
 
+            if (full) withContext(Dispatchers.IO) { transfer.fullStream(part, meta, manifest) }
+            val delta = manifest.delta
+            var reused = 0L
+            if (!full && delta != null && retained == 0L) {
+                _state.value = _state.value.copy(status = "正在检查可复用的安装包内容…")
+                reused = withContext(Dispatchers.IO) {
+                    val base = File(app.applicationInfo.sourceDir)
+                    try {
+                        if (sha256(base) == delta.baseSha) transfer.seed(base, part, meta, manifest) else 0L
+                    } catch (_: IOException) { 0L }
+                }
+            }
             awaitAllowedNetwork(app)
             val ranked = transfer.rankMirrors(mirrors, manifest.size)
             _state.value = _state.value.copy(
                 phase = AndroidUpdatePhase.PREPARING,
-                status = "正在连接更新服务…",
+                done = if (full) 0L else maxOf(reused, retained),
+                status = if (full) "正在改用完整安装包…" else "正在连接更新服务…",
             )
 
             var waits = ArrayDeque(listOf(3_000L, 6_000L, 12_000L, 20_000L))
             while (true) {
                 awaitAllowedNetwork(app)
                 val before = transfer.inspect(part, meta, manifest.size, manifest.sha256).done
+                var routeStatus = if (reused > 0) "已复用 ${formatStorage(reused)}" else ""
                 try {
                     transfer.download(
                         manifest = manifest,
@@ -245,18 +441,21 @@ internal object AndroidUpdateManager {
                         meta = meta,
                         mirrors = ranked,
                         onProgress = { done, total, speed ->
-                            _state.value = _state.value.copy(
-                                phase = AndroidUpdatePhase.DOWNLOADING,
-                                manifest = manifest,
-                                done = done,
-                                total = total,
-                                speedBps = speed,
-                                status = "",
-                                error = "",
-                            )
+                            _state.update { previous ->
+                                previous.copy(
+                                    phase = AndroidUpdatePhase.DOWNLOADING,
+                                    manifest = manifest,
+                                    done = done,
+                                    total = total,
+                                    speedBps = speed,
+                                    status = routeStatus,
+                                    error = "",
+                                )
+                            }
                         },
                         onStatus = { text ->
-                            _state.value = _state.value.copy(status = text)
+                            routeStatus = text
+                            _state.update { it.copy(status = text, speedBps = 0) }
                         },
                     )
                     break
@@ -264,6 +463,9 @@ internal object AndroidUpdateManager {
                     val after = transfer.inspect(part, meta, manifest.size, manifest.sha256).done
                     if (after - before >= RETRY_PROGRESS_BYTES) {
                         waits = ArrayDeque(listOf(3_000L, 6_000L, 12_000L, 20_000L))
+                    }
+                    if (!full && exc.needsFullStream) {
+                        return downloadAttempt(app, true)
                     }
                     if (!exc.retryable || waits.isEmpty()) throw exc
                     val wait = waits.removeFirst()
@@ -291,9 +493,10 @@ internal object AndroidUpdateManager {
                 speedBps = 0,
                 status = "正在核对安装包…",
             )
-            if (sha256(part) != manifest.sha256) {
+            if (withContext(Dispatchers.IO) { sha256(part) } != manifest.sha256) {
                 runCatching { part.delete() }
                 runCatching { meta.delete() }
+                if (!full && delta != null) return downloadAttempt(app, true)
                 throw AndroidUpdateTransferException(
                     "下载的安装包校验不通过，已删除。请重试，会从头下载。",
                     retryable = false,
@@ -312,8 +515,9 @@ internal object AndroidUpdateManager {
             runCatching { meta.delete() }
             return ready(manifest)
         } catch (_: CancellationException) {
-            val current = _state.value
-            _state.value = current.copy(
+            val saved = transfer.inspect(part, meta, manifest.size, manifest.sha256)
+            _state.value = _state.value.copy(
+                done = saved.done,
                 phase = AndroidUpdatePhase.IDLE,
                 manifest = manifest,
                 speedBps = 0,
@@ -330,13 +534,14 @@ internal object AndroidUpdateManager {
         }
     }
 
-    fun install(context: Context) {
+    fun install(context: Context, canOpen: () -> Boolean = { true }) {
         val app = context.applicationContext
         ensureRestored(app)
         val snapshot = _state.value
         val manifest = snapshot.manifest ?: return
-        if (snapshot.phase != AndroidUpdatePhase.READY) return
+        if (snapshot.phase != AndroidUpdatePhase.READY || tasksBusy.value) return
         if (!installing.compareAndSet(false, true)) return
+        val session = foregroundSession
         installScope.launch {
             try {
                 val name = AndroidUpdater.downloadFileName(manifest) ?: error("安装包名称无效。")
@@ -361,6 +566,7 @@ internal object AndroidUpdateManager {
                     return@launch
                 }
                 withContext(Dispatchers.Main.immediate) {
+                    if (tasksBusy.value || session != foregroundSession || !canOpen() || _state.value !== snapshot) return@withContext
                     val pm = app.packageManager
                     if (!pm.canRequestPackageInstalls()) {
                         prefs(app).edit()
@@ -378,6 +584,8 @@ internal object AndroidUpdateManager {
                         launchInstaller(context, file)
                     }
                 }
+            } catch (_: Exception) {
+                failed("无法核对安装包，请重试。", manifest)
             } finally {
                 installing.set(false)
             }
@@ -390,11 +598,15 @@ internal object AndroidUpdateManager {
         val askedAt = prefs(app).getLong(KEY_INSTALL_ASKED_AT, 0L)
         if (askedAt <= 0L) return
         prefs(app).edit().remove(KEY_INSTALL_ASKED_AT).apply()
-        val returnedSoon = System.currentTimeMillis() - askedAt in 0..10 * 60_000L
-        if (returnedSoon && _state.value.phase == AndroidUpdatePhase.READY &&
-            app.packageManager.canRequestPackageInstalls()
-        ) {
-            install(context)
+        if (_state.value.phase != AndroidUpdatePhase.READY) return
+        val message = AndroidUpdatePolicy.permissionMessage(
+            app.packageManager.canRequestPackageInstalls(), System.currentTimeMillis() - askedAt,
+        )
+        if (message == null) {
+            requestOpenDialog()
+            notificationInstall.value = true
+        } else {
+            _state.value = _state.value.copy(error = message)
         }
     }
 
@@ -435,26 +647,14 @@ internal object AndroidUpdateManager {
         val uri = try {
             FileProvider.getUriForFile(context, "${context.packageName}.update", file)
         } catch (exc: Exception) {
-            val manifest = _state.value.manifest
-            _state.value = AndroidUpdateSnapshot(
-                phase = AndroidUpdatePhase.FAILED,
-                manifest = manifest,
-                total = manifest?.size ?: 0,
-                error = "无法把安装包交给系统安装器，请重试。",
-            )
+            _state.value = _state.value.copy(error = "安装包已保留，暂时无法打开。请重新启动微光后重试。")
             return
         }
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         if (runCatching { context.startActivity(intent) }.isFailure) {
-            val manifest = _state.value.manifest
-            _state.value = AndroidUpdateSnapshot(
-                phase = AndroidUpdatePhase.FAILED,
-                manifest = manifest,
-                total = manifest?.size ?: 0,
-                error = "打不开系统安装器，请重试或改用浏览器下载。",
-            )
+            _state.value = _state.value.copy(error = "安装包已保留。请确认系统安装器可用后重试。")
         }
     }
 
@@ -466,13 +666,14 @@ internal object AndroidUpdateManager {
         val current = runCatching {
             pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
         }.getOrNull() ?: return "无法读取当前应用信息，请稍后重试。"
-        if (incoming.packageName != context.packageName || incoming.longVersionCode <= current.longVersionCode) {
+        if (incoming.packageName != context.packageName || incoming.longVersionCode <= current.longVersionCode ||
+            incoming.longVersionCode != _state.value.manifest?.versionCode?.toLong()) {
             return "下载的安装包不是更新的版本，没有交给安装器。请重新检查更新。"
         }
         val mine = certificates(current)
         val its = certificates(incoming)
-        if (mine.isNotEmpty() && its.isNotEmpty() && mine.none { it in its }) {
-            return "当前安装的是签名不同的版本，系统不能直接覆盖。请先确认来源，再决定是否卸载后安装官方版。"
+        if (mine.isEmpty() || its.isEmpty() || mine.none { it in its }) {
+            return "无法确认签名一致，已停止安装。请从当前版本的原渠道获取更新。"
         }
         return ""
     }
@@ -495,6 +696,7 @@ internal object AndroidUpdateManager {
             total = manifest.size,
             status = "安装包已下载并通过校验。",
         )
+        showBadge.value = true
         _state.value = value
         return value
     }

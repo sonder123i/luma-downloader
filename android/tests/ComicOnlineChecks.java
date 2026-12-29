@@ -164,6 +164,7 @@ public class ComicOnlineChecks {
 
         testSearchAndErrors();
         testCatalogAndMissingChapter();
+        testComicLanguagePriority();
         testVolumeOrder(work);
         testTwoChapterCbzAndReceipts(work);
         testForgedIdentityRefused(work);
@@ -216,6 +217,62 @@ public class ComicOnlineChecks {
         ComicSource.CancelToken tok = new ComicSource.CancelToken();
         tok.cancel();
         expectCode("cancelled", () -> src.getCatalog(WORK_UUID, tok));
+    }
+
+    static void testComicLanguagePriority() {
+        List<ComicPlan.Group> mixed = Arrays.asList(
+                new ComicPlan.Group("lang:pt-br", ComicLanguage.readableLabel("pt-br")),
+                new ComicPlan.Group("lang:en", ComicLanguage.readableLabel("en")),
+                new ComicPlan.Group("lang:ja", ComicLanguage.readableLabel("ja")),
+                new ComicPlan.Group("lang:zh-hk", ComicLanguage.readableLabel("zh-hk")),
+                new ComicPlan.Group("lang:zh", ComicLanguage.readableLabel("zh"))
+        );
+        // 1) zh-CN phone + Japanese original -> zh, zh-hk, ja (orig), en, pt-br
+        List<ComicPlan.Group> zhOrder = ComicLanguage.orderGroups(mixed, "zh-CN", "ja");
+        check("lang:zh".equals(zhOrder.get(0).groupId)
+                && "lang:zh-hk".equals(zhOrder.get(1).groupId)
+                && "lang:ja".equals(zhOrder.get(2).groupId), "zh-CN prefers system lang then original ja");
+
+        // 2) zh-CN phone + NO Chinese + Japanese original -> original ja first!
+        List<ComicPlan.Group> noZh = Arrays.asList(
+                new ComicPlan.Group("lang:pt-br", ComicLanguage.readableLabel("pt-br")),
+                new ComicPlan.Group("lang:en", ComicLanguage.readableLabel("en")),
+                new ComicPlan.Group("lang:ja", ComicLanguage.readableLabel("ja"))
+        );
+        List<ComicPlan.Group> origFirst = ComicLanguage.orderGroups(noZh, "zh-CN", "ja");
+        check("lang:ja".equals(origFirst.get(0).groupId)
+                && "lang:en".equals(origFirst.get(1).groupId), "fallback to original language when system lang absent");
+
+        // 3) zh-TW phone -> zh-tw exact match first, then zh/zh-hk, then original ja
+        List<ComicPlan.Group> twMixed = Arrays.asList(
+                new ComicPlan.Group("lang:zh", ComicLanguage.readableLabel("zh")),
+                new ComicPlan.Group("lang:zh-tw", ComicLanguage.readableLabel("zh-tw")),
+                new ComicPlan.Group("lang:en", ComicLanguage.readableLabel("en")),
+                new ComicPlan.Group("lang:ja", ComicLanguage.readableLabel("ja"))
+        );
+        List<ComicPlan.Group> twOrder = ComicLanguage.orderGroups(twMixed, "zh-Hant-TW", "ja");
+        check("lang:zh-tw".equals(twOrder.get(0).groupId)
+                && "lang:zh".equals(twOrder.get(1).groupId)
+                && "lang:ja".equals(twOrder.get(2).groupId), "zh-Hant-TW prefers exact zh-tw then zh family then original");
+
+        // 4) en-US phone -> en first, then original ja, then zh
+        List<ComicPlan.Group> enOrder = ComicLanguage.orderGroups(mixed, "en-US", "ja");
+        check("lang:en".equals(enOrder.get(0).groupId)
+                && "lang:ja".equals(enOrder.get(1).groupId), "en-US prefers en then original ja");
+
+        // 5) fr-FR phone without French -> Korean original first
+        List<ComicPlan.Group> koBook = Arrays.asList(
+                new ComicPlan.Group("lang:zh", ComicLanguage.readableLabel("zh")),
+                new ComicPlan.Group("lang:en", ComicLanguage.readableLabel("en")),
+                new ComicPlan.Group("lang:ko", ComicLanguage.readableLabel("ko"))
+        );
+        List<ComicPlan.Group> frOrder = ComicLanguage.orderGroups(koBook, "fr-FR", "ko");
+        check("lang:ko".equals(frOrder.get(0).groupId), "absent system lang falls back to original ko");
+
+        // 6) Human-readable labels (no raw "语言 pt-br")
+        check("葡萄牙语（巴西）".equals(ComicLanguage.readableLabel("pt-br")), "readable pt-br label");
+        check("西班牙语（拉美）".equals(ComicLanguage.readableLabel("es-la")), "readable es-la label");
+        check(!ComicLanguage.readableLabel("vi").startsWith("语言 "), "no raw prefix for vi");
     }
 
     static void testCatalogAndMissingChapter() throws Exception {
@@ -578,6 +635,15 @@ public class ComicOnlineChecks {
         token.untrack(conn);
         token.setHeld(false);
         check(token.awaitRequest() != generation, "old request invalid after quick network recovery");
+        long g2 = token.awaitRequest();
+        token.track(conn, g2);
+        Runnable deferredClose = token.beginCancel();
+        check(token.isCancelled() && token.interrupted(g2) && deferredClose != null && closed.get() == 1,
+                "beginCancel marks cancelled synchronously and defers socket disconnect");
+        deferredClose.run();
+        check(closed.get() == 2, "deferred cancel runnable disconnects tracked socket");
+        token.untrack(conn);
+        check(new ComicSource.CancelToken().beginCancel() == null, "beginCancel returns null when no sockets tracked");
     }
 
     static void testPauseResumeCancel(File root) throws Exception {
@@ -696,6 +762,90 @@ public class ComicOnlineChecks {
         File[] o2 = out2.listFiles();
         check(o2 == null || o2.length == 0, "partial selection failure produces no merged EPUB");
         check(!"completed".equals(job2.snapshot().status), "partial selection status not completed");
+
+        // --- A08: Global bounded page concurrency & non-blocking async cancel ---
+        testA08ResourceBudgetAndAsyncCancel(root);
+    }
+
+    static void testA08ResourceBudgetAndAsyncCancel(File root) throws Exception {
+        File dir = new File(root, "t-a08"); deleteTree(dir); dir.mkdirs();
+        byte[] samplePng = tinyPng(4, 4);
+        java.util.concurrent.atomic.AtomicInteger inFlight = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger maxObserved = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.CountDownLatch disconnectCalled = new java.util.concurrent.CountDownLatch(1);
+
+        ComicSource slowBoundedSource = new ComicSource() {
+            @Override public String id() { return "sim"; }
+            @Override public String displayName() { return "Sim"; }
+            @Override public String version() { return "1"; }
+            @Override public boolean isDownloadAllowed() { return true; }
+            @Override public boolean canHandle(String u) { return true; }
+            @Override public List<SearchItem> search(String q, CancelToken c) { return Collections.emptyList(); }
+            @Override public ComicPlan.Work getCatalog(String w, CancelToken c) { return new ComicPlan.Work(); }
+            @Override public List<PageSpec> getPages(String w, String g, String ch, CancelToken c) {
+                List<PageSpec> list = new ArrayList<>();
+                for (int i = 1; i <= 10; i++) {
+                    list.add(new PageSpec(i, ch + "-p" + i, "https://uploads.mangadex.org/data/h/p" + i + ".png",
+                            "sim", w, g, ch, 10));
+                }
+                return list;
+            }
+            @Override public byte[] fetchPage(PageSpec spec, CancelToken c) throws ComicSourceException {
+                int cur = inFlight.incrementAndGet();
+                maxObserved.accumulateAndGet(cur, Math::max);
+                try {
+                    Thread.sleep(30L);
+                    c.check();
+                    return samplePng;
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new ComicSourceException("cancelled", "cancelled", false);
+                } finally {
+                    inFlight.decrementAndGet();
+                }
+            }
+        };
+
+        ComicPlan.Work work = new ComicPlan.Work();
+        work.workId = "w-a08"; work.title = "BudgetTest"; work.language = "zh"; work.direction = "ltr";
+        work.groups.add(new ComicPlan.Group("g1", "zh"));
+        work.chapters.add(new ComicPlan.Chapter("ch1", "g1", "Ch1", 1, Collections.emptyList(), 0));
+        work.chapters.add(new ComicPlan.Chapter("ch2", "g1", "Ch2", 2, Collections.emptyList(), 0));
+
+        // 1) Two concurrent ComicDownloadJobs with 10 pages each MUST NOT exceed MAX_CONCURRENT_PAGES globally
+        ComicDownloadJob j1 = new ComicDownloadJob(slowBoundedSource, work,
+                Collections.singletonList(work.chapters.get(0).key()), "cbz", "chapter", "ltr",
+                new File(dir, "out1"), new File(dir, "cache1"), new File(dir, "state1"), null);
+        ComicDownloadJob j2 = new ComicDownloadJob(slowBoundedSource, work,
+                Collections.singletonList(work.chapters.get(1).key()), "cbz", "chapter", "ltr",
+                new File(dir, "out2"), new File(dir, "cache2"), new File(dir, "state2"), null);
+        Thread t1 = new Thread(j1::run);
+        Thread t2 = new Thread(j2::run);
+        t1.start(); t2.start();
+        t1.join(15000); t2.join(15000);
+        check("completed".equals(j1.snapshot().status) && "completed".equals(j2.snapshot().status), "A08 both concurrent jobs completed");
+        check(maxObserved.get() <= ComicResourceBudget.MAX_CONCURRENT_PAGES,
+                "A08 peak concurrent pages " + maxObserved.get() + " exceeded global cap " + ComicResourceBudget.MAX_CONCURRENT_PAGES);
+        check(ComicResourceBudget.availablePagePermits() == ComicResourceBudget.MAX_CONCURRENT_PAGES,
+                "A08 all page permits released cleanly");
+
+        // 2) Cancel returns immediately (< 150ms) even when socket.disconnect() blocks for 350ms
+        ComicSource.CancelToken slowToken = new ComicSource.CancelToken();
+        java.net.HttpURLConnection slowConn = new java.net.HttpURLConnection(new java.net.URL("https://uploads.mangadex.org/slow")) {
+            @Override public void disconnect() {
+                try { Thread.sleep(350L); } catch (InterruptedException ignored) {}
+                disconnectCalled.countDown();
+            }
+            @Override public boolean usingProxy() { return false; }
+            @Override public void connect() {}
+        };
+        slowToken.track(slowConn, slowToken.awaitRequest());
+        long startNs = System.nanoTime();
+        Runnable asyncClose = slowToken.beginCancel();
+        if (asyncClose != null) ComicResourceBudget.runAsyncCleanup(asyncClose);
+        long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
+        check(elapsedMs < 150L, "A08 async cancel must not block caller thread: " + elapsedMs + "ms");
+        check(disconnectCalled.await(3, java.util.concurrent.TimeUnit.SECONDS), "A08 async disconnect executed off-thread");
     }
 
     interface ThrowingCall { void run() throws Exception; }

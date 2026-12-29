@@ -46,15 +46,31 @@ fun main() {
     check(preview.none { it.action == DockAction.Paste })
     check(classic.last().action == DockAction.Paste)
     for (tab in PreviewTab.entries) {
-        for (dock in listOf(classic, preview)) {
-            check(dock.single { it.action == tab.dockAction() }.action.destination(tab) == tab)
-        }
+        val module = tab.pinnedModuleOrNull()
+        val pinned = customWorkbenchDock(listOfNotNull(module))
+        check(pinned.single { it.action == tab.dockAction() }.action.destination(tab) == tab)
+        check(classic.count { it.action == tab.dockAction() } == if (module == null) 1 else 0)
+        check(preview.count { it.action == tab.dockAction() } ==
+            if (module == null || module == PinnedModule.Library) 1 else 0)
         check(preview[0].action.destination(tab) == PreviewTab.Home)
         check(preview[1].action.destination(tab) == PreviewTab.Queue)
         check(preview[2].action == DockAction.Library)
-        check(preview[2].action.destination(tab) == tab)
+        check(preview[2].action.destination(tab) == PreviewTab.Library)
         check(preview[3].action.destination(tab) == PreviewTab.Settings)
         check(classic.last().action.destination(tab) == PreviewTab.Home)
     }
+    // Custom pinned navigation modules
+    val comicsOnly = customWorkbenchDock(listOf(PinnedModule.Comics))
+    check(comicsOnly.map { it.label } == listOf("首页", "下载", "漫画", "我的"))
+    val dual = customWorkbenchDock(listOf(PinnedModule.Comics, PinnedModule.Library, PinnedModule.Files, PinnedModule.Comics))
+    check(dual.map { it.label } == listOf("首页", "下载", "漫画", "资源库", "我的"))
+    val empty = customWorkbenchDock(emptyList())
+    check(empty.map { it.label } == listOf("首页", "下载", "我的"))
+    check(parsePinnedModules(null) == listOf(PinnedModule.Library))
+    check(parsePinnedModules("") == emptyList<PinnedModule>())
+    check(parsePinnedModules("comics,unknown,library,files") == listOf(PinnedModule.Comics, PinnedModule.Library))
+    check(serializePinnedModules(listOf(PinnedModule.Comics, PinnedModule.Library)) == "comics,library")
+    check(PreviewTab.Comics.pinnedModuleOrNull() == PinnedModule.Comics)
+    check(PreviewTab.Home.pinnedModuleOrNull() == null)
     println("Workbench navigation checks passed")
 }

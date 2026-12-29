@@ -77,7 +77,16 @@ data class ComicUiState(
     val favoriteItems: List<ComicDiscoverItem> = emptyList(),
     val favoriteCount: Int = 0,
     val activeSourceId: String = "mangadex",
-    val availableSources: List<Pair<String, String>> = listOf("mangadex" to "MangaDex（公开 API）"),
+    val availableSources: List<Pair<String, String>> = listOf(
+        "mangadex" to "MangaDex（公开 API）",
+        "komiic" to "Komiic（需VPN）",
+        "weebcentral" to "WeebCentral（英文）",
+        "baozimh" to "包子漫画",
+        "copy4000" to "拷贝漫画 Copy4000",
+        "zaimanhua" to "再漫画",
+    ),
+    val activeWorkId: String = "",
+    val catalogLoaded: Boolean = false,
     val workTitle: String = "",
     val workAuthor: String = "",
     val workDescription: String = "",
@@ -91,12 +100,16 @@ data class ComicUiState(
     val chapterTotal: Int = 0,
     val chapterRows: List<ComicChapterRow> = emptyList(),
     val groups: List<Pair<String, String>> = emptyList(),  // groupId -> label
+    val groupCounts: Map<String, Int> = emptyMap(),
+    val originalLanguage: String = "",
+    val systemLanguageTag: String = "",
     val selectedGroup: String = "all",
     val sortDesc: Boolean = false,
     val filterText: String = "",
     val selectedKeys: List<String> = emptyList(),
     val undoAvailable: Boolean = false,
     val downloadedKeys: Set<String> = emptySet(),
+    val activeChapterStatuses: Map<String, String> = emptyMap(),
     val canSelectUndownloaded: Boolean = false,
     val hiddenSelectedCount: Int = 0,
     val previewKey: String? = null,
@@ -134,16 +147,39 @@ internal class ComicController(
     private val prefs: android.content.SharedPreferences,
 ) {
     private val mdSource = ComicMangaDex()
+    private val komiicSource = ComicKomiic()
+    private val weebCentralSource = ComicWeebCentral()
+    private val baozimhSource = ComicBaozimh()
+    private val sources: Map<String, ComicSource> = linkedMapOf(
+        mdSource.id() to mdSource,
+        komiicSource.id() to komiicSource,
+        weebCentralSource.id() to weebCentralSource,
+        baozimhSource.id() to baozimhSource,
+        "copy4000" to ComicDirectSource.copy4000(),
+        "zaimanhua" to ComicDirectSource.zaimanhua(),
+    )
+    private fun activeSource(): ComicSource = sources[_state.value.activeSourceId] ?: mdSource
+    private fun sourceFor(id: String): ComicSource? = sources[id]
+    private fun detectSource(input: String): ComicSource? = sources.values.firstOrNull { it.canHandle(input) }
     private val healthTracker = SourceHealth.Tracker()
     private var book: ComicPlan.Work? = null
+    private var activePreview: ComicDiscoverItem? = null
+    private var inFlightDetailWorkId: String? = null
     private var detailRequestGen = 0L
     private var discoverRequestGen = 0L
     private var detailToken: ComicSource.CancelToken? = null
     private var discoverToken: ComicSource.CancelToken? = null
+    private val activeTaskSignatures = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val taskChapterBindings = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Set<String>>>()
+
+    private fun cancelAsync(token: ComicSource.CancelToken?) {
+        val close = token?.beginCancel() ?: return
+        Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, close)
+    }
 
     private fun replaceDetail(token: ComicSource.CancelToken?): Long {
         detailRequestGen++
-        detailToken?.cancel()
+        cancelAsync(detailToken)
         detailToken = token
         return detailRequestGen
     }
@@ -153,9 +189,10 @@ internal class ComicController(
         // A keyword search owns both the list and the foreground busy flag.
         if (discoverToken != null && discoverToken === detailToken) {
             replaceDetail(null)
+            inFlightDetailWorkId = null
             _state.update { it.copy(busy = false) }
         } else {
-            discoverToken?.cancel()
+            cancelAsync(discoverToken)
         }
         discoverToken = token
         return discoverRequestGen
@@ -174,6 +211,8 @@ internal class ComicController(
         ComicUiState(
             enabled = prefs.getBoolean("enabled", true),
             onlineEnabled = prefs.getBoolean("onlineEnabled", true),
+            activeSourceId = prefs.getString("activeSourceId", "mangadex")
+                ?.takeIf { it in sources.keys } ?: "mangadex",
             browseMode = prefs.getString("comicBrowseMode", "update")
                 ?.takeIf { it in setOf("update", "category", "ranking") } ?: "update",
             favoriteCount = prefs.getStringSet("favoriteWorks", emptySet())?.size ?: 0,
@@ -196,7 +235,7 @@ internal class ComicController(
     private val controllerScope = kotlinx.coroutines.CoroutineScope(Dispatchers.Main.immediate + kotlinx.coroutines.SupervisorJob())
 
     init {
-        healthTracker.setDisabled(mdSource.id(), !_state.value.onlineEnabled)
+        sources.keys.forEach { healthTracker.setDisabled(it, !_state.value.onlineEnabled) }
         syncHealth()
         controllerScope.launch(Dispatchers.IO) {
             ComicPublishBridge.reconcilePending(context)
@@ -206,7 +245,7 @@ internal class ComicController(
     }
 
     private fun syncHealth() {
-        val snap = healthTracker.snapshot(mdSource.id())
+        val snap = healthTracker.snapshot(activeSource().id())
         val remSec = kotlin.math.ceil(snap.cooldownRemainingSec).toInt().coerceAtLeast(0)
         _state.update {
             it.copy(
@@ -225,7 +264,7 @@ internal class ComicController(
     }
 
     fun resetSourceCooldown() {
-        healthTracker.resetCooldown(mdSource.id())
+        healthTracker.resetCooldown(activeSource().id())
         syncHealth()
     }
 
@@ -236,8 +275,10 @@ internal class ComicController(
         jobHandles.keys.forEach { cancelFlags.add(it) }
         activeJobs.values.forEach { it.cancel() }
         replaceDetail(null)
+        inFlightDetailWorkId = null
+        activePreview = null
         discoverRequestGen++
-        discoverToken?.cancel()
+        cancelAsync(discoverToken)
         controllerScope.cancel()
         jobHandles.clear()
     }
@@ -249,7 +290,7 @@ internal class ComicController(
     }
     fun setOnlineEnabled(on: Boolean) {
         prefs.edit { putBoolean("onlineEnabled", on) }
-        healthTracker.setDisabled(mdSource.id(), !on)
+        sources.keys.forEach { healthTracker.setDisabled(it, !on) }
         _state.update { it.copy(onlineEnabled = on) }
         syncHealth()
     }
@@ -273,6 +314,8 @@ internal class ComicController(
     // ---- local import ----
     fun importLocalTree(uri: Uri) {
         val gen = replaceDetail(null)
+        inFlightDetailWorkId = null
+        activePreview = null
         _state.update { it.copy(busy = true, errorText = "", noticeText = "") }
         controllerScope.launch {
             try {
@@ -296,7 +339,8 @@ internal class ComicController(
             _state.update { it.copy(browseMode = mode, discoverBusy = false) }
             return
         }
-        val rem = healthTracker.cooldownRemaining(mdSource.id())
+        val src = activeSource()
+        val rem = healthTracker.cooldownRemaining(src.id())
         if (rem > 0.0) {
             val secs = kotlin.math.ceil(rem).toInt().coerceAtLeast(1)
             syncHealth()
@@ -307,10 +351,10 @@ internal class ComicController(
         controllerScope.launch {
             try {
                 val list = withContext(Dispatchers.IO) {
-                    mdSource.browse(mode, token)
+                    src.browse(mode, token)
                 }
                 if (gen != discoverRequestGen) return@launch
-                healthTracker.recordSuccess(mdSource.id())
+                healthTracker.recordSuccess(src.id())
                 syncHealth()
                 _state.update {
                     it.copy(
@@ -326,16 +370,17 @@ internal class ComicController(
                                 sourceId = s.sourceId,
                             )
                         },
+                        noticeText = if (list.isEmpty() && src.id() == "baozimh") "包子漫画暂无发现列表，请使用右上角搜索。" else "",
                     )
                 }
             } catch (e: ComicSourceException) {
                 if (gen != discoverRequestGen) return@launch
-                healthTracker.recordFailure(mdSource.id(), e.code, null)
+                healthTracker.recordFailure(src.id(), e.code, null)
                 syncHealth()
                 _state.update { it.copy(discoverBusy = false, errorText = humanError(e.code, e.message)) }
             } catch (e: Exception) {
                 if (gen != discoverRequestGen) return@launch
-                healthTracker.recordFailure(mdSource.id(), "network_failed", null)
+                healthTracker.recordFailure(src.id(), "network_failed", null)
                 syncHealth()
                 _state.update { it.copy(discoverBusy = false, errorText = "加载发现列表失败：请检查网络连接后重试") }
             }
@@ -343,16 +388,38 @@ internal class ComicController(
     }
 
     fun selectSource(sourceId: String) {
-        _state.update { it.copy(activeSourceId = sourceId) }
-        if (sourceId == mdSource.id()) loadDiscover(_state.value.browseMode)
+        if (sourceId !in sources.keys) return
+        prefs.edit { putString("activeSourceId", sourceId) }
+        _state.update { it.copy(activeSourceId = sourceId, discoverItems = emptyList(), errorText = "") }
+        syncHealth()
+        loadDiscover(_state.value.browseMode)
     }
 
     fun openDiscoverItem(item: ComicDiscoverItem) {
-        searchOrOpen(item.workId)
-    }
-
-    fun clearActiveWork() {
-        replaceDetail(null)
+        val src = sourceFor(item.sourceId) ?: activeSource()
+        val normId = if (src.id() == mdSource.id()) mdSourceWorkId(item.workId) else item.workId.trim()
+        if (normId.isEmpty()) return
+        if (!_state.value.onlineEnabled) {
+            _state.update { it.copy(errorText = "在线漫画来源已停用，可在上方开关重新开启。") }
+            return
+        }
+        val rem = healthTracker.cooldownRemaining(src.id())
+        if (rem > 0.0) {
+            val secs = kotlin.math.ceil(rem).toInt().coerceAtLeast(1)
+            syncHealth()
+            _state.update { it.copy(errorText = "来源冷却中，请等待约 ${secs} 秒后再试。") }
+            return
+        }
+        val favs = prefs.getStringSet("favoriteWorks", emptySet()) ?: emptySet()
+        val isFav = favs.contains("${item.sourceId}:${item.workId}") || favs.contains("${src.id()}:$normId")
+        // Ignore repeated taps on the same in-flight work instead of cancelling and restarting it.
+        if (shouldSkipDuplicateDetailLoad(inFlightDetailWorkId, _state.value.busy, normId)) {
+            if (_state.value.workTitle.isEmpty()) {
+                activePreview = item
+                _state.update { it.withDiscoverPreview(item, normId, isFav, favs.size, src.displayName()) }
+            }
+            return
+        }
         receiptProbe?.cancel()
         planJob?.cancel()
         selectionRevision++
@@ -363,27 +430,52 @@ internal class ComicController(
         selected.clear()
         undoSnapshot = null
         previewKey = null
-        _state.update {
-            it.copy(
-                downloadedKeys = emptySet(),
-                canSelectUndownloaded = false,
-                workTitle = "",
-                workAuthor = "",
-                workDescription = "",
-                workStatus = "",
-                workCoverUrl = "",
-                workUpdatedAt = "",
-                workTags = emptyList(),
-                workSourceLabel = "",
-                isFavorite = false,
-                chapterTotal = 0, chapterRows = emptyList(), planReady = false,
-                busy = false,
-                groups = emptyList(),
-                selectedKeys = emptyList(),
-                errorText = "",
-                noticeText = "",
-            )
+        activePreview = item
+        inFlightDetailWorkId = normId
+        val token = ComicSource.CancelToken()
+        val gen = replaceDetail(token)
+        _state.update { it.withDiscoverPreview(item, normId, isFav, favs.size, src.displayName()) }
+        controllerScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    src.getCatalog(normId, token)
+                }
+                if (gen != detailRequestGen) return@launch
+                inFlightDetailWorkId = null
+                healthTracker.recordSuccess(src.id())
+                syncHealth()
+                applyBook(result, isLocal = false, notice = "已加载《${result.title}》目录，共 ${result.chapters.size} 话。")
+            } catch (e: ComicSourceException) {
+                if (gen != detailRequestGen) return@launch
+                inFlightDetailWorkId = null
+                healthTracker.recordFailure(src.id(), e.code, null)
+                syncHealth()
+                _state.update { it.copy(busy = false, errorText = humanError(e.code, e.message)) }
+            } catch (e: Exception) {
+                if (gen != detailRequestGen) return@launch
+                inFlightDetailWorkId = null
+                healthTracker.recordFailure(src.id(), "network_failed", null)
+                syncHealth()
+                _state.update { it.copy(busy = false, errorText = "网络请求失败：请检查网络连接后重试") }
+            }
         }
+    }
+
+    fun clearActiveWork() {
+        replaceDetail(null)
+        inFlightDetailWorkId = null
+        activePreview = null
+        receiptProbe?.cancel()
+        planJob?.cancel()
+        selectionRevision++
+        rows = emptyList()
+        catalog = emptyList()
+        choices.clear()
+        book = null
+        selected.clear()
+        undoSnapshot = null
+        previewKey = null
+        _state.update { it.clearedWork() }
     }
 
     fun toggleFavorite() {
@@ -402,7 +494,7 @@ internal class ComicController(
                 .put("t", b.title)
                 .put("a", b.author ?: "")
                 .put("c", b.coverUrl ?: "")
-                .put("local", b.sourceId != mdSource.id())
+                .put("local", b.sourceId == "local")
             prefs.edit { putString(metaKey, meta.toString()) }
         } else {
             prefs.edit { remove(metaKey) }
@@ -459,7 +551,7 @@ internal class ComicController(
     }
 
     fun openFavoriteItem(item: ComicDiscoverItem) {
-        if (item.sourceId != mdSource.id() || item.statusText == "local") {
+        if (sourceFor(item.sourceId) == null || item.statusText == "local") {
             _state.update {
                 it.copy(
                     favoritesOpen = false,
@@ -469,12 +561,12 @@ internal class ComicController(
             return
         }
         closeFavorites()
-        searchOrOpen(item.workId)
+        openDiscoverItem(item)
     }
 
-    fun downloadSingleChapter(key: String) {
+    fun downloadSingleChapter(key: String, stayOnDetail: Boolean = false) {
         if (catalog.none { it.key == key && it.complete }) return
-        startKeys(listOf(key))
+        startKeys(listOf(key), stayOnDetail = stayOnDetail)
     }
 
     // ---- online search / link ----
@@ -485,37 +577,58 @@ internal class ComicController(
             _state.update { it.copy(errorText = "在线漫画来源已停用，可在上方开关重新开启。") }
             return
         }
-        val rem = healthTracker.cooldownRemaining(mdSource.id())
+        val detected = detectSource(text)
+        val src = detected ?: activeSource()
+        val rem = healthTracker.cooldownRemaining(src.id())
         if (rem > 0.0) {
             val secs = kotlin.math.ceil(rem).toInt().coerceAtLeast(1)
             syncHealth()
             _state.update { it.copy(errorText = "来源冷却中，请等待约 ${secs} 秒后再试。") }
             return
         }
-        val isDirectIdOrUrl = mdSource.canHandle(text) ||
-            Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$").matches(text)
+        val isDirectIdOrUrl = detected != null || src.canHandle(text)
+        val normId = if (isDirectIdOrUrl) {
+            if (src.id() == mdSource.id()) mdSourceWorkId(text) else text.trim()
+        } else ""
+        if (isDirectIdOrUrl) {
+            if (shouldSkipDuplicateDetailLoad(inFlightDetailWorkId, _state.value.busy, normId)) return
+            val existing = _state.value.discoverItems.firstOrNull {
+                it.sourceId == src.id() && (if (src.id() == mdSource.id()) mdSourceWorkId(it.workId) else it.workId.trim()) == normId
+            }
+            if (existing != null) {
+                openDiscoverItem(existing)
+                return
+            }
+            inFlightDetailWorkId = normId
+            activePreview = null
+        } else {
+            inFlightDetailWorkId = null
+            activePreview = null
+        }
         val token = ComicSource.CancelToken()
         val listGen = if (isDirectIdOrUrl) null else replaceDiscover(token)
         val gen = replaceDetail(token)
         fun stale() = gen != detailRequestGen || (listGen != null && listGen != discoverRequestGen)
         _state.update { it.copy(busy = true, discoverBusy = isDirectIdOrUrl && it.discoverBusy,
+            activeSourceId = if (detected != null) detected.id() else it.activeSourceId,
             errorText = "", noticeText = "") }
         controllerScope.launch {
             try {
                 if (isDirectIdOrUrl) {
                     val result = withContext(Dispatchers.IO) {
-                        mdSource.getCatalog(mdSourceWorkId(text), token)
+                        src.getCatalog(normId, token)
                     }
                     if (stale()) return@launch
-                    healthTracker.recordSuccess(mdSource.id())
+                    inFlightDetailWorkId = null
+                    healthTracker.recordSuccess(src.id())
                     syncHealth()
                     applyBook(result, isLocal = false, notice = "已加载《${result.title}》目录，共 ${result.chapters.size} 话。")
                 } else {
                     val list = withContext(Dispatchers.IO) {
-                        mdSource.search(text, token)
+                        src.search(text, token)
                     }
                     if (stale()) return@launch
-                    healthTracker.recordSuccess(mdSource.id())
+                    healthTracker.recordSuccess(src.id())
                     syncHealth()
                     clearActiveWork()
                     _state.update {
@@ -530,12 +643,14 @@ internal class ComicController(
                 }
             } catch (e: ComicSourceException) {
                 if (stale()) return@launch
-                healthTracker.recordFailure(mdSource.id(), e.code, null)
+                if (isDirectIdOrUrl) inFlightDetailWorkId = null
+                healthTracker.recordFailure(src.id(), e.code, null)
                 syncHealth()
                 _state.update { it.copy(busy = false, errorText = humanError(e.code, e.message)) }
             } catch (e: Exception) {
                 if (stale()) return@launch
-                healthTracker.recordFailure(mdSource.id(), "network_failed", null)
+                if (isDirectIdOrUrl) inFlightDetailWorkId = null
+                healthTracker.recordFailure(src.id(), "network_failed", null)
                 syncHealth()
                 _state.update { it.copy(busy = false, errorText = "网络请求失败：请检查网络连接后重试") }
             }
@@ -558,14 +673,35 @@ internal class ComicController(
         else -> raw ?: "来源错误（$code）"
     }
 
+    private fun systemLocaleTag(): String = try {
+        val loc = context.resources.configuration.locales
+        if (!loc.isEmpty) loc[0].toLanguageTag() else java.util.Locale.getDefault().toLanguageTag()
+    } catch (_: Throwable) {
+        java.util.Locale.getDefault().toLanguageTag()
+    }
+
+    private fun orderedGroupsFor(w: ComicPlan.Work, isLocal: Boolean): Pair<List<ComicPlan.Group>, String> {
+        val sysTag = if (isLocal) "" else systemLocaleTag()
+        val ordered = if (isLocal) w.groups else ComicLanguage.orderGroups(w.groups, sysTag, w.originalLanguage)
+        return ordered to sysTag
+    }
+
     private fun applyBook(w: ComicPlan.Work, isLocal: Boolean, notice: String) {
+        val fallbackCover = activePreview?.coverUrl
+        val fallbackAuthor = activePreview?.author
+        val (orderedGroups, sysTag) = orderedGroupsFor(w, isLocal)
         book = w
+        activePreview = null
+        inFlightDetailWorkId = null
         selected.clear()
         choices.clear()
         rows = ComicMangaDex.editionRows(w)
         indexCatalog(w)
-        val firstGroup = if (isLocal) "all" else catalog.firstOrNull { it.complete }?.groupId
-            ?: catalog.firstOrNull()?.groupId ?: "all"
+        val counts = catalog.groupingBy { it.groupId }.eachCount()
+        val firstGroup = if (isLocal) "all" else {
+            orderedGroups.firstOrNull { g -> catalog.any { it.groupId == g.groupId && it.complete } }?.groupId
+                ?: orderedGroups.firstOrNull()?.groupId ?: "all"
+        }
         undoSnapshot = null
         previewKey = null
         val favs = prefs.getStringSet("favoriteWorks", emptySet()) ?: emptySet()
@@ -573,20 +709,30 @@ internal class ComicController(
         _state.update {
             it.copy(
                 busy = false,
+                activeWorkId = w.workId,
+                catalogLoaded = true,
                 downloadedKeys = emptySet(),
+                activeChapterStatuses = chapterStatusesFor(w.workId, it.tasks),
                 workTitle = w.title,
-                workAuthor = if (w.author.isBlank()) "未知" else w.author,
+                workAuthor = when {
+                    w.author.isNotBlank() -> w.author
+                    !fallbackAuthor.isNullOrBlank() -> fallbackAuthor
+                    else -> "未知"
+                },
                 workDescription = w.description,
                 workStatus = w.statusText,
-                workCoverUrl = w.coverUrl ?: "",
+                workCoverUrl = w.coverUrl?.takeIf { it.isNotBlank() } ?: fallbackCover.orEmpty(),
                 workUpdatedAt = w.updatedAt ?: "",
                 workTags = w.tags.toList(),
-                workSourceLabel = if (isLocal) "本地目录" else "MangaDex（公开 API）",
+                workSourceLabel = if (isLocal) "本地目录" else (sourceFor(w.sourceId)?.displayName() ?: w.sourceId),
                 isFavorite = isFav,
                 favoriteCount = favs.size,
                 isLocal = isLocal,
                 chapterTotal = catalog.size,
-                groups = w.groups.map { g -> g.groupId to g.title },
+                groups = orderedGroups.map { g -> g.groupId to g.title },
+                groupCounts = counts,
+                originalLanguage = w.originalLanguage ?: "",
+                systemLanguageTag = sysTag,
                 selectedGroup = firstGroup,
                 sortDesc = false,
                 filterText = "",
@@ -600,9 +746,15 @@ internal class ComicController(
     }
 
     fun refreshCatalog() {
-        val b = book ?: return
-        if (b.sourceId != mdSource.id() || !_state.value.onlineEnabled) return
-        val rem = healthTracker.cooldownRemaining(mdSource.id())
+        val b = book
+        if (b == null) {
+            val preview = activePreview ?: return
+            openDiscoverItem(preview)
+            return
+        }
+        val src = sourceFor(b.sourceId) ?: return
+        if (!_state.value.onlineEnabled || _state.value.busy) return
+        val rem = healthTracker.cooldownRemaining(src.id())
         if (rem > 0.0) {
             val secs = kotlin.math.ceil(rem).toInt().coerceAtLeast(1)
             syncHealth()
@@ -610,13 +762,15 @@ internal class ComicController(
             return
         }
         val token = ComicSource.CancelToken()
+        inFlightDetailWorkId = b.workId
         val gen = replaceDetail(token)
-        _state.update { it.copy(busy = true) }
+        _state.update { it.copy(busy = true, errorText = "") }
         controllerScope.launch {
             try {
-                val fresh = withContext(Dispatchers.IO) { mdSource.getCatalog(b.workId, token) }
+                val fresh = withContext(Dispatchers.IO) { src.getCatalog(b.workId, token) }
                 if (gen != detailRequestGen || book !== b) return@launch
-                healthTracker.recordSuccess(mdSource.id())
+                inFlightDetailWorkId = null
+                healthTracker.recordSuccess(src.id())
                 syncHealth()
                 book = fresh
                 rows = ComicMangaDex.editionRows(fresh)
@@ -624,20 +778,29 @@ internal class ComicController(
                 selected.retainAll(valid)
                 undoSnapshot = null
                 indexCatalog(fresh)
-                _state.update { it.copy(busy = false, chapterTotal = catalog.size,
-                    selectedGroup = it.selectedGroup.takeIf { id -> fresh.groups.any { g -> g.groupId == id } }
-                        ?: catalog.firstOrNull { row -> row.complete }?.groupId ?: "all",
-                    groups = fresh.groups.map { g -> g.groupId to g.title }, noticeText = "目录已刷新，有效勾选已保留。") }
+                val (orderedGroups, sysTag) = orderedGroupsFor(fresh, isLocal = false)
+                val counts = catalog.groupingBy { it.groupId }.eachCount()
+                _state.update { it.copy(busy = false, catalogLoaded = true, chapterTotal = catalog.size,
+                    selectedGroup = it.selectedGroup.takeIf { id -> orderedGroups.any { g -> g.groupId == id } }
+                        ?: orderedGroups.firstOrNull { g -> catalog.any { row -> row.groupId == g.groupId && row.complete } }?.groupId
+                        ?: orderedGroups.firstOrNull()?.groupId ?: "all",
+                    groups = orderedGroups.map { g -> g.groupId to g.title },
+                    groupCounts = counts,
+                    originalLanguage = fresh.originalLanguage ?: "",
+                    systemLanguageTag = sysTag,
+                    noticeText = "目录已刷新，有效勾选已保留。") }
                 recomputePlan()
                 refreshDownloadedKeys()
             } catch (e: ComicSourceException) {
                 if (gen != detailRequestGen || book !== b) return@launch
-                healthTracker.recordFailure(mdSource.id(), e.code, null)
+                inFlightDetailWorkId = null
+                healthTracker.recordFailure(src.id(), e.code, null)
                 syncHealth()
                 _state.update { it.copy(busy = false, errorText = humanError(e.code, e.message)) }
             } catch (e: Exception) {
                 if (gen != detailRequestGen || book !== b) return@launch
-                healthTracker.recordFailure(mdSource.id(), "network_failed", null)
+                inFlightDetailWorkId = null
+                healthTracker.recordFailure(src.id(), "network_failed", null)
                 syncHealth()
                 _state.update { it.copy(busy = false, errorText = "刷新目录失败：请检查网络连接后重试") }
             }
@@ -652,8 +815,10 @@ internal class ComicController(
             val c = versions.firstOrNull { it.key() in selected }
                 ?: versions.firstOrNull { it.key() == choices[group] && it.selectable(true) }
                 ?: versions.first()
+            val detail = b.editionLabels[c.key()]
+                ?: if (b.sourceId == "local" || c.pages.isNotEmpty()) "${c.pages.size} 页" else "待定"
             ComicChapterRow(c.key(), c.groupId, c.title, titles[c.groupId] ?: c.groupId,
-                b.editionLabels[c.key()] ?: "${c.pages.size} 页", c.selectable(b.sourceId != "local"),
+                detail, c.selectable(b.sourceId != "local"),
                 versions.map { ComicEdition(it.key(), b.editionLabels[it.key()] ?: it.title, it.selectable(b.sourceId != "local")) })
         }
     }
@@ -700,6 +865,20 @@ internal class ComicController(
         if (checked) selected.add(key) else selected.remove(key)
         _state.update { it.copy(undoAvailable = undoSnapshot != null) }
         recomputePlan()
+    }
+    fun selectRange(fromKey: String, toKey: String): Int {
+        val visible = _state.value.chapterRows
+        val start = visible.indexOfFirst { it.key == fromKey }
+        val end = visible.indexOfFirst { it.key == toKey }
+        if (start < 0 || end < 0) return 0
+        val lo = minOf(start, end)
+        val hi = maxOf(start, end)
+        val targets = visible.subList(lo, hi + 1).filter { it.complete }.map { it.key }
+        if (targets.isEmpty()) return 0
+        snapshot()
+        selected.addAll(targets)
+        recomputePlan()
+        return targets.size
     }
     fun toggleAllVisible() {
         val vis = _state.value.chapterRows.filter { it.complete }.map { it.key }
@@ -810,11 +989,25 @@ internal class ComicController(
     }
 
     // ---- task execution with Publication ----
-    fun startSelected() {
-        if (_state.value.planReady) startKeys(selected.toList())
+    fun startSelected(stayOnDetail: Boolean = false) {
+        if (_state.value.planReady) startKeys(selected.toList(), stayOnDetail = stayOnDetail)
     }
 
-    private fun startKeys(keys: List<String>) {
+    private fun chapterStatusesFor(workId: String, tasks: List<ComicTaskItem>): Map<String, String> {
+        if (workId.isEmpty()) return emptyMap()
+        val map = LinkedHashMap<String, String>()
+        for (t in tasks) {
+            if (t.status !in setOf("queued", "resolving", "downloading", "paused", "packaging", "verifying", "running")) continue
+            val binding = taskChapterBindings[t.taskId] ?: continue
+            if (!binding.first.equals(workId, ignoreCase = true)) continue
+            for (ck in binding.second) {
+                map.putIfAbsent(ck, t.status)
+            }
+        }
+        return map
+    }
+
+    private fun startKeys(keys: List<String>, stayOnDetail: Boolean = false) {
         val b = book ?: return
         val st = _state.value
         if (keys.isEmpty()) {
@@ -825,7 +1018,23 @@ internal class ComicController(
             _state.update { it.copy(errorText = "在线来源已停用，无法开始新的下载任务。") }
             return
         }
+        val signature = "${b.workId}|${keys.sorted().joinToString(",")}|${st.format}|${st.unitMode}|${st.direction}|${st.isLocal}"
+        val duplicateActive = st.tasks.any { existing ->
+            existing.status in setOf("queued", "running", "downloading", "packaging", "verifying")
+                && activeTaskSignatures[existing.taskId] == signature
+        }
+        if (duplicateActive) {
+            _state.update {
+                it.copy(
+                    pageTab = if (stayOnDetail) it.pageTab else 1,
+                    noticeText = if (stayOnDetail) "该章节已在下载队列中。" else "相同章节任务已在进行中，已切换到任务列表。",
+                )
+            }
+            return
+        }
         val taskId = java.util.UUID.randomUUID().toString().substring(0, 12)
+        activeTaskSignatures[taskId] = signature
+        taskChapterBindings[taskId] = b.workId to keys.toSet()
         val isLocal = st.isLocal
         val fmt = st.format
         val unitMode = st.unitMode
@@ -836,7 +1045,16 @@ internal class ComicController(
             status = "queued", statusText = "等待",
             canCancel = true, totalPages = 0,
         )
-        _state.update { it.copy(tasks = listOf(item) + it.tasks, pageTab = 1, errorText = "") }
+        _state.update { cur ->
+            val nextTasks = listOf(item) + cur.tasks
+            cur.copy(
+                tasks = nextTasks,
+                pageTab = if (stayOnDetail) cur.pageTab else 1,
+                activeChapterStatuses = chapterStatusesFor(cur.activeWorkId, nextTasks),
+                noticeText = if (stayOnDetail) "下载任务已启动" else "",
+                errorText = "",
+            )
+        }
 
         launchTask(taskId) {
             val stageRoot = File(context.filesDir, "comic-staging/$taskId").apply { mkdirs() }
@@ -866,6 +1084,9 @@ internal class ComicController(
                 activeJobs.remove(taskId)
                 cancelFlags.remove(taskId)
                 jobHandles.remove(taskId)
+                activeTaskSignatures.remove(taskId)
+                taskChapterBindings.remove(taskId)
+                _state.update { cur -> cur.copy(activeChapterStatuses = chapterStatusesFor(cur.activeWorkId, cur.tasks)) }
             }
         }
         if (jobHandles.putIfAbsent(taskId, handle) != null) {
@@ -922,7 +1143,8 @@ internal class ComicController(
         val stateDir = File(stageRoot, "state").apply { mkdirs() }
         val requested = keys.toHashSet()
         val canonicalKeys = ComicPlan.defaultChapterOrder(b.chapters, b.groups).map { it.key() }.filter { it in requested }
-        val job = ComicDownloadJob(mdSource, b, canonicalKeys, fmt, unitMode, direction, outPrivate, cacheDir, stateDir) { snap ->
+        val jobSource = sourceFor(b.sourceId) ?: mdSource
+        val job = ComicDownloadJob(jobSource, b, canonicalKeys, fmt, unitMode, direction, outPrivate, cacheDir, stateDir) { snap ->
             val stage = when (snap.status) {
                 "completed", "partial_failed", "failed", "cancelled" -> "saving"
                 else -> snap.status
@@ -1050,8 +1272,16 @@ internal class ComicController(
 
     private fun updateTask(taskId: String, transform: (ComicTaskItem) -> ComicTaskItem) {
         _state.update { st ->
-            st.copy(tasks = st.tasks.map { if (it.taskId == taskId) transform(it) else it })
+            val nextTasks = st.tasks.map { if (it.taskId == taskId) transform(it) else it }
+            st.copy(
+                tasks = nextTasks,
+                activeChapterStatuses = chapterStatusesFor(st.activeWorkId, nextTasks),
+            )
         }
+    }
+
+    fun clearNotice() {
+        _state.update { if (it.noticeText.isEmpty()) it else it.copy(noticeText = "") }
     }
 
     fun pauseTask(taskId: String) { activeJobs[taskId]?.pause() }
@@ -1104,7 +1334,111 @@ internal class ComicController(
     }
 }
 
+internal fun shouldSkipDuplicateDetailLoad(
+    inFlightWorkId: String?,
+    busy: Boolean,
+    targetWorkId: String,
+): Boolean = busy && !inFlightWorkId.isNullOrBlank() && inFlightWorkId.equals(targetWorkId, ignoreCase = true)
+
+internal fun ComicUiState.withDiscoverPreview(
+    item: ComicDiscoverItem,
+    normalizedWorkId: String,
+    isFavorite: Boolean,
+    favoriteCount: Int,
+    sourceLabel: String = "MangaDex（公开 API）",
+): ComicUiState = copy(
+    busy = true,
+    activeWorkId = normalizedWorkId,
+    catalogLoaded = false,
+    downloadedKeys = emptySet(),
+    activeChapterStatuses = emptyMap(),
+    canSelectUndownloaded = false,
+    workTitle = item.title.ifBlank { "作品详情" },
+    workAuthor = item.author.ifBlank { "未知" },
+    workDescription = item.description,
+    workStatus = item.statusText,
+    workCoverUrl = item.coverUrl.orEmpty(),
+    workUpdatedAt = "",
+    workTags = emptyList(),
+    workSourceLabel = sourceLabel,
+    isFavorite = isFavorite,
+    favoriteCount = favoriteCount,
+    isLocal = false,
+    chapterTotal = 0,
+    chapterRows = emptyList(),
+    groups = emptyList(),
+    groupCounts = emptyMap(),
+    originalLanguage = "",
+    systemLanguageTag = "",
+    selectedGroup = "all",
+    sortDesc = false,
+    filterText = "",
+    selectedKeys = emptyList(),
+    undoAvailable = false,
+    hiddenSelectedCount = 0,
+    previewKey = null,
+    productCount = 0,
+    sampleName = "",
+    sizeText = "待定",
+    planReady = false,
+    planProblems = emptyList(),
+    errorText = "",
+    noticeText = "",
+)
+
+internal fun ComicUiState.clearedWork(): ComicUiState = copy(
+    activeWorkId = "",
+    catalogLoaded = false,
+    downloadedKeys = emptySet(),
+    activeChapterStatuses = emptyMap(),
+    canSelectUndownloaded = false,
+    workTitle = "",
+    workAuthor = "",
+    workDescription = "",
+    workStatus = "",
+    workCoverUrl = "",
+    workUpdatedAt = "",
+    workTags = emptyList(),
+    workSourceLabel = "",
+    isFavorite = false,
+    chapterTotal = 0,
+    chapterRows = emptyList(),
+    planReady = false,
+    busy = false,
+    groups = emptyList(),
+    selectedKeys = emptyList(),
+    undoAvailable = false,
+    hiddenSelectedCount = 0,
+    previewKey = null,
+    planProblems = emptyList(),
+    errorText = "",
+    noticeText = "",
+)
+
 private val coverSource = ComicMangaDex()
 
-internal fun loadMangaCover(url: String, thumbnail: Boolean): ByteArray? =
-    coverSource.fetchCover(url, thumbnail, ComicSource.CancelToken())
+internal fun loadMangaCover(url: String, thumbnail: Boolean): ByteArray? {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty()) return null
+    val uri = runCatching { java.net.URI.create(trimmed) }.getOrNull() ?: return null
+    val host = uri.host?.lowercase(java.util.Locale.ROOT) ?: return null
+    if (host == "uploads.mangadex.org" || host.endsWith(".mangadex.network")) {
+        return coverSource.fetchCover(trimmed, thumbnail, ComicSource.CancelToken())
+    }
+    val referer = when {
+        host == "komiic.com" || host.endsWith(".komiic.com") -> "https://komiic.com/"
+        host == "baozimh.org" || host.endsWith(".6wm.top") -> "https://baozimh.org/"
+        host.endsWith(".mangafunb.fun") -> "https://mangacopy.com/"
+        host == "images.zaimanhua.com" -> "https://www.zaimanhua.com/"
+        host == "weebcentral.com" || host.endsWith(".compsci88.com") || host.endsWith(".planeptune.us") -> "https://weebcentral.com/"
+        else -> return null
+    }
+    return runCatching {
+        val r = ComicHttpUtil.request(
+            ComicSource.CancelToken(), 0L, "GET", trimmed, null, true, referer, null,
+            "komiic.com", "*.komiic.com", "baozimh.org", "*.6wm.top", "weebcentral.com", "*.compsci88.com", "*.planeptune.us",
+            "*.mangafunb.fun", "images.zaimanhua.com",
+        )
+        if (r.status == 200 && r.body.isNotEmpty() && r.body.size <= 8 * 1024 * 1024) r.body else null
+    }.getOrNull()
+}

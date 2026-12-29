@@ -37,6 +37,50 @@ final class ComicImage {
         return inspectBytes(all, maxPixels);
     }
 
+    static Info inspectWithWebp(File file, long maxPixels) throws IOException {
+        if (!file.isFile()) throw new BadImage("missing");
+        long len = file.length();
+        if (len > 64L * 1024 * 1024) throw new BadImage("oversize");
+        byte[] all = new byte[(int) len];
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
+            in.readFully(all);
+            if (in.read() != -1) throw new BadImage("size_changed");
+        }
+        return inspectBytesWithWebp(all, maxPixels);
+    }
+
+    static Info inspectBytesWithWebp(byte[] all, long maxPixels) throws IOException {
+        if (all.length >= 20 && all[0] == 'R' && all[1] == 'I' && all[2] == 'F' && all[3] == 'F'
+                && all[8] == 'W' && all[9] == 'E' && all[10] == 'B' && all[11] == 'P') {
+            int len = all.length;
+            if (len > 64L * 1024 * 1024) throw new BadImage("oversize");
+            long riffSize = ((long) (all[4] & 0xFF)) | ((long) (all[5] & 0xFF) << 8)
+                    | ((long) (all[6] & 0xFF) << 16) | ((long) (all[7] & 0xFF) << 24);
+            if (riffSize < 12 || riffSize + 8 > len) throw new BadImage("truncated");
+            String tag = new String(all, 12, 4, java.nio.charset.StandardCharsets.US_ASCII);
+            int w, h;
+            if ("VP8X".equals(tag) && len >= 30) {
+                w = 1 + ((all[24] & 0xFF) | ((all[25] & 0xFF) << 8) | ((all[26] & 0xFF) << 16));
+                h = 1 + ((all[27] & 0xFF) | ((all[28] & 0xFF) << 8) | ((all[29] & 0xFF) << 16));
+            } else if ("VP8L".equals(tag) && len >= 25 && (all[20] & 0xFF) == 0x2F) {
+                int bits = (all[21] & 0xFF) | ((all[22] & 0xFF) << 8)
+                        | ((all[23] & 0xFF) << 16) | ((all[24] & 0xFF) << 24);
+                w = 1 + (bits & 0x3FFF);
+                h = 1 + ((bits >>> 14) & 0x3FFF);
+            } else if ("VP8 ".equals(tag) && len >= 30
+                    && (all[23] & 0xFF) == 0x9D && (all[24] & 0xFF) == 0x01 && (all[25] & 0xFF) == 0x2A) {
+                w = ((all[26] & 0xFF) | ((all[27] & 0xFF) << 8)) & 0x3FFF;
+                h = ((all[28] & 0xFF) | ((all[29] & 0xFF) << 8)) & 0x3FFF;
+            } else {
+                throw new BadImage("corrupt");
+            }
+            if (w <= 0 || h <= 0) throw new BadImage("corrupt");
+            if ((long) w * h > maxPixels) throw new BadImage("oversize");
+            return new Info(w, h, ".webp", len, sha256(all));
+        }
+        return inspectBytes(all, maxPixels);
+    }
+
     static Info inspectBytes(byte[] all, long maxPixels) throws IOException {
         int len = all.length;
         if (len > 64L * 1024 * 1024) throw new BadImage("oversize");

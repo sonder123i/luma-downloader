@@ -37,6 +37,7 @@ public final class AndroidUpdateManifest {
     public final boolean forceUpdate;
     public final List<Mirror> mirrors;
     public final String rawJson;
+    final AndroidUpdateDelta delta;
 
     public static final class Mirror {
         public final String id;
@@ -59,7 +60,9 @@ public final class AndroidUpdateManifest {
             String releaseNotes,
             boolean forceUpdate,
             List<Mirror> mirrors,
+            AndroidUpdateDelta delta,
             String rawJson) {
+        this.delta = delta;
         this.version = version;
         this.versionCode = versionCode;
         this.size = size;
@@ -179,6 +182,7 @@ public final class AndroidUpdateManifest {
                 releaseNotes,
                 (Boolean) force,
                 mirrors,
+                AndroidUpdateDelta.parse(root.get("androidReuse"), size),
                 text);
     }
 

@@ -413,7 +413,15 @@ private fun loadCoverBitmap(context: Context, url: String, referer: String?, cac
     var conn: HttpURLConnection? = null
     return try {
         val input: InputStream? = when {
-            url.startsWith("https://uploads.mangadex.org/covers/") ->
+            url.startsWith("https://uploads.mangadex.org/covers/")
+                || url.contains("komiic.com/")
+                || url.contains("baozimh.org/")
+                || url.contains(".mangafunb.fun/")
+                || url.startsWith("https://images.zaimanhua.com/")
+                || url.contains(".6wm.top/")
+                || url.contains("weebcentral.com/")
+                || url.contains(".compsci88.com/")
+                || url.contains(".planeptune.us/") ->
                 app.link.mobile.loadMangaCover(url, thumbnail)?.inputStream()
             url.startsWith("content://") -> context.contentResolver.openInputStream(url.toUri())
             url.startsWith("file://") -> {

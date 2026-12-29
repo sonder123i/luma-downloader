@@ -131,8 +131,8 @@ android {
         minSdk = 31
         targetSdk = 35
         buildConfigField("boolean", "WEB_ENGINE", (!lite).toString())
-        versionCode = 14
-        versionName = "0.1.0-beta.3"
+        versionCode = 15
+        versionName = "0.1.0-beta.4"
     }
 
     if (linkAppId.get() == "app.link.mobile.prism") {

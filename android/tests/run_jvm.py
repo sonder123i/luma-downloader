@@ -44,12 +44,12 @@ SUITE_CONFIG = {
     "range": {
         "script": "android/tests/check_range.py",
         "timeout": 180.0,
-        "description": "续传/拒绝拼接 19 个场景（JVM + 127.0.0.1 回环，固定最后运行）",
+        "description": "续传/拒绝拼接 20 个场景（JVM + 127.0.0.1 回环，固定最后运行）",
     },
 }
 
 PARSER_REFERENCE = (10, 6)
-RANGE_REFERENCE = 19
+RANGE_REFERENCE = 20
 A09_SUITE_REFERENCE = (
     ("core", 51),
     ("batch", 33),
@@ -93,6 +93,8 @@ RANGE_SCENARIO_PATTERNS = (
         r"^PASS SocketTimeout retries and probe timeout single-stream fallback$")),
     ("transient vs non-retry", re.compile(
         r"^PASS transient 503 retry vs non-retry 403/404/LowSpace$")),
+    ("A01 delayed fallback truncation", re.compile(
+        r"^PASS A01 delayed truncation preserves checkpoint on failed fallback and replaces cleanly$")),
 )
 RANGE_EXPECTED_ORDER = (
     ("retry after",) + tuple(f"mode {index}" for index in range(8))
@@ -702,7 +704,7 @@ def analyze_range_output(returncode: int, stdout: str, stderr: str,
     actual = [_range_scenario_id(line) for line in lines]
     if any(item is None for item in actual):
         return "FAIL", (
-            "异常：存在未识别的场景输出行（参考为 8 个模式与 11 项固定场景）"
+            "异常：存在未识别的场景输出行（参考为 8 个模式与 12 项固定场景）"
         ), ""
     if len(lines) != RANGE_REFERENCE:
         return "FAIL", (

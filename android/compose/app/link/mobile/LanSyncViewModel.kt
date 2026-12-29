@@ -45,7 +45,7 @@ internal data class LanSyncUiState(
     val resolveError: String = "",
     val resolving: Boolean = false,
     val resolveResult: LanResolveResult? = null,
-    val statusText: String = "未配对。可粘贴电脑端配对 URI（含 TLS 指纹），或手动填写内网地址、端口、配对码与指纹。",
+    val statusText: String = "手机和电脑请连接同一局域网。可查找附近电脑、粘贴配对链接或手动填写。",
     val busy: Boolean = false,
     val paired: Boolean = false,
     val tlsActive: Boolean = false,

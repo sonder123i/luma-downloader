@@ -13,7 +13,7 @@ jdk = Path(os.environ["JAVA_HOME"]) / "bin"
 
 SUITES = [
     ("core", ["DirectBatch.java", "DocumentCopy.java", "ErrorMapper.java", "LinkPlanner.java",
-              "RangeFile.java", "SegmentedRangeDownloader.java", "ServiceExit.java", "ShareParser.java", "Sources.java",
+              "RetryBudget.java", "RangeFile.java", "SegmentedRangeDownloader.java", "ServiceExit.java", "ShareParser.java", "Sources.java",
               "TaskSnapshot.java", "TransferQueue.java"],
      ["CoreChecks.java"], "app.link.mobile.CoreChecks"),
     ("batch", ["DirectBatch.java", "ShareParser.java"],
