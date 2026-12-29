@@ -23,6 +23,7 @@ def main() -> int:
             src / "ComicImage.java",
             src / "ComicArchive.java",
             src / "ComicSource.java",
+            src / "ComicResourceBudget.java",
             src / "ComicMangaDex.java",
             src / "ComicDownloadJob.java",
             tests / "ComicOnlineChecks.java",

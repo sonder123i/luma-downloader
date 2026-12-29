@@ -447,7 +447,9 @@ class SmartLibraryStore:
                 conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
                 conn.execute("COMMIT")
             except BaseException:
-                conn.execute("ROLLBACK")
+                if conn.in_transaction:
+                    with contextlib.suppress(sqlite3.Error):
+                        conn.execute("ROLLBACK")
                 conn.close()
                 raise
         else:
@@ -538,6 +540,13 @@ class SmartLibraryStore:
                 dst.close()
         return target
 
+    def _isolate_broken_connection(self) -> None:
+        conn = self._conn
+        self._conn = None
+        if conn is not None:
+            with contextlib.suppress(sqlite3.Error):
+                conn.close()
+
     @contextlib.contextmanager
     def tx(self):
         # Re-entrant lock serializes concurrent UI + worker access to the shared
@@ -547,12 +556,17 @@ class SmartLibraryStore:
             conn.execute("BEGIN IMMEDIATE")
             try:
                 yield conn
-            except BaseException:
-                with contextlib.suppress(sqlite3.Error):
-                    conn.execute("ROLLBACK")
-                raise
-            else:
                 conn.execute("COMMIT")
+            except BaseException:
+                if conn.in_transaction:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        self._isolate_broken_connection()
+                    else:
+                        if conn.in_transaction:
+                            self._isolate_broken_connection()
+                raise
 
     # ------------------------------------------------------------------
     # Writes: works, resources, artifacts, receipts

@@ -188,3 +188,87 @@ class EpisodeActionTests(unittest.TestCase):
             *subs, dict(self.rows[0], itemKey="parts:12", number=12, checked=True)]})
         self.assertEqual(self.c.undoEpisodeSelection("fixture"), 1)
         self.assertEqual(self.model.visibleCheckedKeys(), ["parts:12"])
+
+    def test_auth_change_mid_episode_batch_stops_remaining_and_preserves_enqueued(self):
+        self.prepare_submission()
+        self.c.setSubItemsBatch("fixture", ["parts:1", "parts:5", "parts:9"], [])
+        self.c.parsedEntriesModel.update_entry("fixture", {"site": "bilibili"})
+        orig_enqueue = self.c._video_queue.enqueue
+        seen_urls = []
+
+        def enqueue_and_switch(**kwargs):
+            seen_urls.append(kwargs["url"])
+            result = orig_enqueue(**kwargs)
+            if len(seen_urls) == 1:
+                self.c.authorization_changed("bilibili")
+            return result
+
+        self.c._video_queue.enqueue = enqueue_and_switch
+        toasts = []
+        self.c.toast.connect(lambda msg, level: toasts.append((msg, level)))
+        self.assertTrue(self.c.enqueueEntry("fixture"))
+        # Only episode 1 submitted; episodes 5 & 9 stopped; already-accepted task preserved.
+        self.assertEqual(len(seen_urls), 1)
+        self.assertEqual(len(self.c._video_queue.tasks), 1)
+        self.assertIn("账号状态已变化", toasts[-1][0])
+        self.assertFalse(self.c.parsedEntriesModel.get_entry("fixture")["canEnqueue"])
+
+    def test_auth_change_mid_add_all_ready_stops_remaining_entries(self):
+        self.c.updateParams({"saveDirectory": self.folder})
+        self.c._video_queue.schedule = lambda: None
+        entries = []
+        for idx in (1, 2, 3):
+            key = f"single_{idx}"
+            url = f"https://www.bilibili.com/video/BV1AuthBatch0{idx}"
+            self.c._private_urls[key] = url
+            entries.append(dict(
+                entryKey=key, source="video", mode="single", status="ready", site="bilibili",
+                title=f"video {idx}", canEnqueue=True, subItems=[],
+                qualities=[dict(value=720, label="720P", codecs=["h264"])],
+            ))
+        self.c.parsedEntriesModel.append_entries(entries)
+        orig_enqueue = self.c._video_queue.enqueue
+        seen_urls = []
+
+        def enqueue_and_switch(**kwargs):
+            seen_urls.append(kwargs["url"])
+            result = orig_enqueue(**kwargs)
+            if len(seen_urls) == 1:
+                self.c.authorization_changed("bilibili")
+            return result
+
+        self.c._video_queue.enqueue = enqueue_and_switch
+        self.c.addAllReady()
+        self.assertEqual(len(seen_urls), 1)
+        self.assertEqual(len(self.c._video_queue.tasks), 1)
+        self.assertIn("账号状态已变化", self.c._batch_report["skipped"])
+
+    def test_output_confirmation_invalidated_on_auth_change(self):
+        self.prepare_submission()
+        self.c.setSubItemsBatch("fixture", [], ["parts:5"])
+        self.c.parsedEntriesModel.update_entry("fixture", {"site": "bilibili"})
+        self.assertTrue(self.c.openOutputConfirmation("fixture"))
+        old_token = self.c.outputConfirm["token"]
+        self.c.authorization_changed("bilibili")
+        self.assertTrue(self.c.outputConfirm.get("stale"))
+        self.assertFalse(self.c.submitOutputConfirmation(old_token))
+        self.assertFalse(self.c._video_queue.tasks)
+
+    def test_pan_login_state_transition_bumps_auth_generation_and_dismisses_confirm(self):
+        gen0 = self.c._auth_generation
+        # Initial snapshot population does not count as an account transition.
+        self.c._set_pan_login("baidu", True, False)
+        self.assertEqual(self.c._auth_generation, gen0)
+        # Same state repeated is also a no-op.
+        self.c._set_pan_login("baidu", True, False)
+        self.assertEqual(self.c._auth_generation, gen0)
+        # Transitioning to expired/logged out bumps auth generation & dismisses pending pan confirmation.
+        dismissed = []
+        orig_dismiss = self.c._pan_open_flow.dismiss_confirmation
+        self.c._pan_open_flow.dismiss_confirmation = lambda: (dismissed.append(True) or True)
+        try:
+            self.c._set_pan_login("baidu", False, True)
+        finally:
+            self.c._pan_open_flow.dismiss_confirmation = orig_dismiss
+        self.assertEqual(self.c._auth_generation, gen0 + 1)
+        self.assertEqual(len(dismissed), 1)

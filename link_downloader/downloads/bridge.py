@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -127,6 +128,16 @@ class FileTaskModel(QAbstractListModel):
         return [row["taskId"] for row in self._rows if row["taskId"] in self._checked]
 
 
+def _redact_batch_text(text: str) -> str:
+    """Redact credentials, queries and fragments from any batch preview row."""
+    if not text:
+        return ""
+    if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", text):
+        return redact_url(text)
+    cleaned = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://\S+", lambda m: redact_url(m.group(0)), text)
+    return cleaned.split("?", 1)[0].split("#", 1)[0]
+
+
 class BatchItemModel(QAbstractListModel):
     ROLES = {
         Qt.ItemDataRole.UserRole + 1: "rowKey",
@@ -140,6 +151,7 @@ class BatchItemModel(QAbstractListModel):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._rows: list[dict] = []
+        self._exec_urls: dict[int, str] = {}
 
     def roleNames(self):
         return {k: QByteArray(v.encode("utf-8")) for k, v in self.ROLES.items()}
@@ -155,12 +167,18 @@ class BatchItemModel(QAbstractListModel):
     def set_items(self, items: list[dict]) -> None:
         self.beginResetModel()
         self._rows = []
+        self._exec_urls = {}
         for i, item in enumerate(items):
+            exec_url = item.get("url") or ""
+            raw_display = exec_url or item.get("raw", "")
+            status = item.get("status", "")
+            if status == "valid" and exec_url:
+                self._exec_urls[i] = exec_url
             self._rows.append({
-                "rowKey": i, "url": item.get("url") or item.get("raw", ""),
-                "status": item.get("status", ""), "reason": item.get("reason", ""),
+                "rowKey": i, "url": _redact_batch_text(raw_display),
+                "status": status, "reason": item.get("reason", ""),
                 "category": item.get("category", "file"),
-                "checked": bool(item.get("selected") and item.get("status") == "valid"),
+                "checked": bool(item.get("selected") and status == "valid"),
             })
         self.endResetModel()
 
@@ -184,8 +202,29 @@ class BatchItemModel(QAbstractListModel):
         self.beginResetModel()
         self.endResetModel()
 
+    def selected_entries(self) -> list[tuple[int, str]]:
+        out = []
+        for r in self._rows:
+            if r["checked"] and r["status"] == "valid":
+                raw = self._exec_urls.get(r["rowKey"])
+                if raw:
+                    out.append((r["rowKey"], raw))
+        return out
+
     def selected_urls(self) -> list[str]:
-        return [r["url"] for r in self._rows if r["checked"] and r["status"] == "valid"]
+        return [u for _, u in self.selected_entries()]
+
+    def mark_submitted(self, succeeded_keys: set[int]) -> None:
+        if not succeeded_keys:
+            return
+        self.beginResetModel()
+        for r in self._rows:
+            if r["rowKey"] in succeeded_keys:
+                r["checked"] = False
+                r["status"] = "existing"
+                r["reason"] = "已创建任务"
+                self._exec_urls.pop(r["rowKey"], None)
+        self.endResetModel()
 
 
 class DownloadBridge(QObject):
@@ -210,6 +249,7 @@ class DownloadBridge(QObject):
         self._mgr = DownloadManager(base_dir / "general_downloads")
         self._model = FileTaskModel(self)
         self._batch_model = BatchItemModel(self)
+        self._batch_preview_dirty = False
         self._filter_status = "all"
         self._filter_category = "all"
         self._search = ""
@@ -219,7 +259,9 @@ class DownloadBridge(QObject):
         self._notice = ""
         self._error_text = ""
         self._preview_info: dict[str, Any] = {}
+        self._preview_snapshot: dict[str, Any] = {}
         self._preview_url = ""
+        self._probe_seq = 0
         self._preview_open = False
         self._preview_advanced = False
         self._selected_task_id = ""
@@ -241,6 +283,8 @@ class DownloadBridge(QObject):
         self._ui_signal.connect(self._on_ui_signal)
         self._mgr.start()
 
+        self._last_storage_error = self._mgr.storage_error
+        self._last_schedule_error = self._mgr.schedule_error
         self._dirty = True
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(400)
@@ -277,15 +321,26 @@ class DownloadBridge(QObject):
 
     @Slot(str, object)
     def _on_ui_signal(self, kind: str, payload: Any) -> None:
-        self._busy = False
         if kind == "probe_ok":
-            self._preview_info = payload
+            req_id, public_info, snapshot = payload
+            if req_id != self._probe_seq or not self._preview_open:
+                return
+            self._busy = False
+            self._preview_info = dict(public_info)
+            self._preview_snapshot = dict(snapshot)
             self._preview_open = True
             self._error_text = ""
             self.previewChanged.emit()
+            self.statusChanged.emit()
         elif kind == "probe_err":
-            self._error_text = str(payload)
+            req_id, msg = payload
+            if req_id != self._probe_seq:
+                return
+            self._busy = False
+            self._error_text = str(msg)
             self._preview_open = False
+            self._preview_info = {}
+            self._preview_snapshot = {}
             self.previewChanged.emit()
             self.statusChanged.emit()
         elif kind == "completed_batch":
@@ -294,6 +349,7 @@ class DownloadBridge(QObject):
             count, errs = payload
             self._preview_open = False
             self._preview_info = {}
+            self._preview_snapshot = {}
             self.previewChanged.emit()
             if errs:
                 self._notice = f"已创建 {count} 个任务，{errs} 项未创建（{self._last_create_err[:60]}）"
@@ -417,6 +473,12 @@ class DownloadBridge(QObject):
         self._model.replace_rows(self._format_rows())
         self.tasksChanged.emit()
         self.modelChanged.emit()
+        storage_err = self._mgr.storage_error
+        schedule_err = self._mgr.schedule_error
+        if storage_err != self._last_storage_error or schedule_err != self._last_schedule_error:
+            self._last_storage_error = storage_err
+            self._last_schedule_error = schedule_err
+            self.statusChanged.emit()
         if self._selected_task_id:
             self._detail = self._build_detail(self._selected_task_id)
             self.detailsChanged.emit()
@@ -432,7 +494,7 @@ class DownloadBridge(QObject):
 
     @Property(bool, notify=statusChanged)
     def enabled(self):
-        return self._enabled
+        return self._enabled and not self._mgr.storage_error
 
     @Property(bool, notify=statusChanged)
     def clipboardEnabled(self):
@@ -448,7 +510,7 @@ class DownloadBridge(QObject):
 
     @Property(str, notify=statusChanged)
     def errorText(self):
-        return self._error_text
+        return self._mgr.storage_error or self._mgr.schedule_error or self._error_text
 
     @Property("QVariantMap", notify=previewChanged)
     def previewInfo(self):
@@ -472,8 +534,14 @@ class DownloadBridge(QObject):
 
     @Slot()
     def closePreview(self) -> None:
+        self._probe_seq += 1
+        self._busy = False
         self._preview_open = False
+        self._preview_info = {}
+        self._preview_snapshot = {}
+        self._preview_url = ""
         self.previewChanged.emit()
+        self.statusChanged.emit()
 
     @Slot()
     def shutdown(self) -> None:
@@ -508,6 +576,25 @@ class DownloadBridge(QObject):
     def queuedCount(self):
         return sum(1 for t in self._mgr.list_tasks() if t.get("status") == "queued")
 
+    def active_task_count(self) -> int:
+        """Count active/queued/exiting file tasks for safe update/exit checks.
+
+        Returns -1 when task storage is unreadable/in error so callers take the
+        conservative confirmation path instead of assuming 0 active tasks.
+        """
+        if self._mgr.storage_error:
+            return -1
+        tasks = self._mgr.list_tasks()
+        seen: set[str] = set()
+        for t in tasks:
+            if t.get("status") in ("running", "probing", "queued", "cancelling"):
+                seen.add(str(t.get("id") or ""))
+        active_map = getattr(self._mgr, "_active", None)
+        if isinstance(active_map, dict):
+            for tid in list(active_map.keys()):
+                seen.add(str(tid))
+        return len(seen)
+
     @Property("QVariantMap", notify=statusChanged)
     def settings(self):
         return self._mgr.settings()
@@ -519,6 +606,9 @@ class DownloadBridge(QObject):
     # ------------------------------------------------------------------ slots
     @Slot(bool)
     def setEnabled(self, enabled: bool) -> None:
+        if self._mgr.storage_error:
+            self.statusChanged.emit()
+            return
         self._enabled = bool(enabled)
         self._write_pref("filesDownloadEnabled", self._enabled)
         self._mgr.update_settings({"manager_enabled": self._enabled})
@@ -543,10 +633,24 @@ class DownloadBridge(QObject):
         valid = [e.url for e in entries if e.status == "valid"]
         return "\n".join(valid[:50])
 
+    @Property(bool, notify=batchChanged)
+    def batchPreviewDirty(self) -> bool:
+        return self._batch_preview_dirty
+
+    @Slot()
+    def invalidateBatchPreview(self) -> None:
+        changed = (not self._batch_preview_dirty) or (self._batch_model.rowCount() > 0)
+        self._batch_preview_dirty = True
+        if self._batch_model.rowCount() > 0:
+            self._batch_model.set_items([])
+        if changed:
+            self.batchChanged.emit()
+
     @Slot(str, result="QVariantMap")
     def parseBatchPreview(self, text: str) -> dict:
         existing = [t["url"] for t in self._mgr.list_tasks()]
         entries = [e.to_dict() for e in parse_batch(text or "", existing_urls=existing)]
+        self._batch_preview_dirty = False
         self._batch_model.set_items(entries)
         valid = sum(1 for e in entries if e["status"] == "valid")
         dup = sum(1 for e in entries if e["status"] in ("duplicate", "existing"))
@@ -570,18 +674,42 @@ class DownloadBridge(QObject):
 
     @Slot(str, str, str, int, result=int)
     def createFromBatch(self, save_dir: str = "", engine: str = "auto", sha256: str = "", connections: int = 0) -> int:
-        urls = self._batch_model.selected_urls()
-        if not urls:
+        if self._mgr.storage_error:
+            self.statusChanged.emit()
+            return 0
+        if self._batch_preview_dirty:
+            self._error_text = "批量输入已修改，请先点击「解析预览」后再创建任务。"
+            self.statusChanged.emit()
+            return 0
+        entries = self._batch_model.selected_entries()
+        if not entries:
             self._error_text = "请至少勾选一个有效链接。"
             self.statusChanged.emit()
             return 0
-        items = [{"url": u, "save_dir": save_dir or self._mgr.settings().get("save_dir") or str(Path.home() / "Downloads"),
-                  "engine": engine or "auto", "expected_sha256": sha256 or "",
-                  "connections": connections or 0,
-                  "category": "file"} for u in urls]
-        return self.createTasks(items)
+        target_dir = save_dir or self._mgr.settings().get("save_dir") or str(Path.home() / "Downloads")
+        self._last_create_err = ""
+        items = [
+            {
+                "url": url, "save_dir": target_dir,
+                "engine": engine or "auto", "expected_sha256": sha256 or "",
+                "connections": connections or 0, "category": "file",
+                "filename_source": "auto",
+            }
+            for _row_key, url in entries
+        ]
+        res = self._mgr.create_tasks_batch(items, auto_start=True)
+        ok_ids = res["created_ids"]
+        ok_keys = {entries[i][0] for i in res["created_indices"]}
+        if res["failed"]:
+            first_err = next(iter(res["failed"].values()))
+            self._last_create_err = first_err
+        if ok_keys:
+            self._batch_model.mark_submitted(ok_keys)
+            self.batchChanged.emit()
+        self._ui_signal.emit("created", (len(ok_ids), max(0, len(entries) - len(ok_ids))))
+        return len(ok_ids)
 
-    @Slot(str, str, str, result="QVariantMap")
+    @Slot(str, str, result="QVariantMap")
     def previewTxtImport(self, path: str = "", save_dir: str = "") -> dict:
         if not path:
             p, _ = QFileDialog.getOpenFileName(None, "选择链接列表 TXT", "", "文本文件 (*.txt);;所有文件 (*)")
@@ -720,18 +848,34 @@ class DownloadBridge(QObject):
         self._refresh_model()
         self.statusChanged.emit()
 
-    @Slot(str, int)
+    @Slot(int, str)
     def setPriority(self, priority: int, task_id: str = "") -> None:
-        self._mgr.set_priority(self._targets(task_id), priority)
+        if isinstance(priority, bool):
+            return
+        try:
+            prio = int(priority)
+        except (TypeError, ValueError):
+            return
+        if task_id is not None and not isinstance(task_id, str):
+            return
+        self._mgr.set_priority(self._targets(task_id or ""), prio)
 
     @Slot(int, str)
     def setTaskPriority(self, priority: int, task_id: str = "") -> None:
         self.setPriority(priority, task_id)
 
-    @Slot(str, int)
+    @Slot(int, str)
     def setTaskSpeedLimit(self, bps: int, task_id: str = "") -> None:
+        if isinstance(bps, bool):
+            return
+        try:
+            limit = int(bps)
+        except (TypeError, ValueError):
+            return
+        if task_id is not None and not isinstance(task_id, str):
+            return
         targets = self._targets(task_id) if task_id else None
-        self._mgr.set_speed_limit(targets, bps)
+        self._mgr.set_speed_limit(targets, limit)
         self.statusChanged.emit()
 
     @Slot("QVariantMap")
@@ -755,24 +899,39 @@ class DownloadBridge(QObject):
         return {}
 
     def _start_probe(self, url: str, engine: str = "auto") -> None:
+        if self._mgr.storage_error:
+            self.statusChanged.emit()
+            return {}
         urls = [u.strip() for u in (url or "").splitlines() if u.strip()]
         if not urls:
             self._error_text = "请输入下载链接。"
             self.statusChanged.emit()
             return {}
         if len(urls) > 1:
+            self._probe_seq += 1
+            self._busy = False
+            self._preview_open = False
+            self._preview_info = {}
+            self._preview_snapshot = {}
+            self.previewChanged.emit()
+            self.statusChanged.emit()
             self.parseBatchPreview("\n".join(urls))
             return {}
         single = urls[0]
+        self._probe_seq += 1
+        req_id = self._probe_seq
         self._preview_url = single
+        self._preview_snapshot = {}
         self._preview_info = {
-            "url": single, "displayUrl": redact_url(single), "filename": Path(single.split("?")[0].rstrip("/")).name or "探测中…",
+            "probeId": req_id, "displayUrl": redact_url(single),
+            "filename": Path(single.split("?")[0].rstrip("/")).name or "探测中…",
             "sizeText": "探测中…", "loading": True, "engine": engine, "engineLabel": "自动选择",
         }
         self._preview_open = True
         self._error_text = ""
-        self.previewChanged.emit()
         self._busy = True
+        self.previewChanged.emit()
+        self.statusChanged.emit()
 
         def worker():
             try:
@@ -781,8 +940,20 @@ class DownloadBridge(QObject):
                              else "单连接（小文件）" if (info.get("size") or 0) < 4 * 1024 * 1024 and info.get("size") is not None
                              else "单连接顺序下载")
                 engine_label = {"auto": "自动", "native": "原生引擎", "aria2": "aria2（可选）"}.get(engine, engine)
-                self._post_ui("probe_ok", {
-                    **info,
+                snapshot = {
+                    "probeId": req_id, "url": single, "filename": info.get("filename") or "download",
+                    "size": info.get("size"), "etag": info.get("etag") or "",
+                    "mime_type": info.get("mime_type") or "", "category": info.get("category") or "other",
+                    "range_supported": bool(info.get("range_supported")),
+                    "resume_supported": bool(info.get("resume_supported")),
+                    "engine": engine,
+                }
+                public_info = {
+                    k: v for k, v in info.items() if k != "url"
+                }
+                public_info.update({
+                    "probeId": req_id,
+                    "displayUrl": redact_url(single),
                     "sizeText": format_size(info.get("size")),
                     "engine": engine, "engineLabel": engine_label,
                     "strategyText": plan_text,
@@ -790,31 +961,50 @@ class DownloadBridge(QObject):
                     "domain": redact_url(single).split("://")[-1].split("/")[0],
                     "loading": False,
                 })
+                self._post_ui("probe_ok", (req_id, public_info, snapshot))
             except Exception as exc:
                 msg = getattr(exc, "message", None) or "无法获取文件信息，请检查链接或网络。"
-                self._post_ui("probe_err", msg)
+                self._post_ui("probe_err", (req_id, msg))
 
         threading.Thread(target=worker, daemon=True, name="luma-file-probe").start()
         return {}
 
-    @Slot(str, str, str, str, str, str, int, result=str)
+    @Slot(str, str, str, str, str, int, float, result=str)
+    @Slot(str, str, str, str, str, int, float, int, result=str)
     def confirmPreview(self, filename: str = "", save_dir: str = "", engine: str = "auto",
                        conflict: str = "rename", sha256: str = "", connections: int = 0,
-                       schedule_at: int = 0) -> str:
-        info = dict(self._preview_info or {})
-        url = info.get("url") or self._preview_url
+                       schedule_at: float = 0, probe_id: int = 0) -> str:
+        if self._mgr.storage_error:
+            self.statusChanged.emit()
+            return ""
+        if not self._preview_open or not self._preview_info or self._preview_info.get("loading"):
+            return ""
+        snap = dict(self._preview_snapshot or self._preview_info)
+        current_id = int(snap.get("probeId") or 0)
+        if current_id and current_id != self._probe_seq:
+            return ""
+        if probe_id and current_id and int(probe_id) != current_id:
+            return ""
+        url = snap.get("url") or self._preview_url
         if not url:
             return ""
+        self._probe_seq += 1
+        self._preview_open = False
+        self._preview_info = {}
+        self._preview_snapshot = {}
+        self.previewChanged.emit()
         folder = save_dir.strip() or self._mgr.settings().get("save_dir") or str(Path.home() / "Downloads")
         folder_path = Path(folder)
-        rules_cat = category_folder(str(folder_path), info.get("category") or "other", self._category_rules)
+        rules_cat = category_folder(str(folder_path), snap.get("category") or "other", self._category_rules)
+        manual_name = filename.strip()
         items = [{
-            "url": url, "filename": filename.strip() or info.get("filename") or "download",
-            "save_dir": rules_cat, "size": info.get("size"), "etag": info.get("etag") or "",
-            "mimeType": info.get("mime_type") or "", "category": info.get("category") or "other",
-            "range_supported": bool(info.get("range_supported")),
-            "resume_supported": bool(info.get("resume_supported")),
-            "engine": engine or info.get("engine") or "auto",
+            "url": url, "filename": manual_name or snap.get("filename") or "download",
+            "filename_source": "manual" if manual_name else "auto",
+            "save_dir": rules_cat, "size": snap.get("size"), "etag": snap.get("etag") or "",
+            "mimeType": snap.get("mime_type") or "", "category": snap.get("category") or "other",
+            "range_supported": bool(snap.get("range_supported")),
+            "resume_supported": bool(snap.get("resume_supported")),
+            "engine": engine or snap.get("engine") or "auto",
             "conflict_policy": conflict or "rename", "expected_sha256": sha256.strip(),
             "connections": connections or self._mgr.settings().get("default_connections", 4),
             "schedule_start": float(schedule_at) if schedule_at else 0.0,
@@ -824,13 +1014,10 @@ class DownloadBridge(QObject):
 
     def createTasks(self, items: list[dict]) -> list[str]:
         self._last_create_err = ""
-        ok = []
-        for item in items:
-            try:
-                ids = self._mgr.create_tasks([item], auto_start=True)
-                ok.extend(ids)
-            except Exception as exc:
-                self._last_create_err = getattr(exc, "message", None) or str(exc)
+        res = self._mgr.create_tasks_batch(items, auto_start=True)
+        ok = res["created_ids"]
+        if res["failed"]:
+            self._last_create_err = next(iter(res["failed"].values()))
         self._ui_signal.emit("created", (len(ok), max(0, len(items) - len(ok))))
         return ok
 

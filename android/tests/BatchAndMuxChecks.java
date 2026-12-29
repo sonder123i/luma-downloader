@@ -19,7 +19,10 @@ final class BatchAndMuxChecks {
         check(accepted.remaining().equals(Set.of(12L, 14L, 15L)), "failed and interrupted CIDs are retained");
         check(accepted.summary().contains("其中 1 集") && accepted.summary().contains("其余 3 集"),
             "actual accepted quality fallback and retained counts");
-        check(new BiliMultiSelect.TargetQuality(80).label().contains("1080P")
+        check(new BiliMultiSelect.TargetQuality(120).shortLabel().equals("4K")
+            && new BiliMultiSelect.TargetQuality(116).shortLabel().equals("1080P60")
+            && new BiliMultiSelect.TargetQuality(112).shortLabel().equals("1080P+")
+            && new BiliMultiSelect.TargetQuality(80).label().contains("1080P")
             && new BiliMultiSelect.TargetQuality(64).shortLabel().equals("720P")
             && new BiliMultiSelect.TargetQuality(32).shortLabel().equals("480P")
             && !new BiliMultiSelect.TargetQuality(127).label().contains("127P"), "Bili quality codes are not heights");

@@ -584,3 +584,49 @@ class R02StoreAndOrganizerTests(SmartBase):
         self.assertEqual(dst_only.read_bytes(), b"bbb")
         self.assertEqual(both_src.read_bytes(), b"ccc")
         self.assertEqual(both_dst.read_bytes(), b"ddd")
+
+    def test_w10_tx_commit_failure_rolls_back_and_subsequent_tx_succeeds(self):
+        import sqlite3
+        s = self.open_store("w10_tx_fault.sqlite3")
+        deny_commit = [True]
+
+        def authorizer(action, arg1, arg2, dbname, source):
+            if deny_commit[0] and action == sqlite3.SQLITE_TRANSACTION and str(arg1).upper() == "COMMIT":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        s.conn.set_authorizer(authorizer)
+        with self.assertRaises(sqlite3.DatabaseError):
+            with s.tx() as db:
+                db.execute(
+                    "INSERT INTO organize_runs(run_id,created_at,status,plan_json,result_json) VALUES('w10_fail',1,'running','{}','{}')"
+                )
+        # Transaction must be cleanly rolled back: no lingering open transaction, no partial row.
+        self.assertFalse(s.conn.in_transaction)
+        row = s.conn.execute("SELECT COUNT(*) FROM organize_runs WHERE run_id='w10_fail'").fetchone()[0]
+        self.assertEqual(row, 0)
+
+        # Revoke fault -> subsequent transaction succeeds without nested-transaction error!
+        deny_commit[0] = False
+        s.conn.set_authorizer(None)
+        with s.tx() as db:
+            db.execute(
+                "INSERT INTO organize_runs(run_id,created_at,status,plan_json,result_json) VALUES('w10_ok',2,'done','{}','{}')"
+            )
+        self.assertFalse(s.conn.in_transaction)
+        ok_row = s.conn.execute("SELECT COUNT(*) FROM organize_runs WHERE run_id='w10_ok'").fetchone()[0]
+        self.assertEqual(ok_row, 1)
+
+        # If BOTH COMMIT and ROLLBACK are denied, connection is safely isolated (closed & cleared)
+        def deny_commit_and_rollback(action, arg1, arg2, dbname, source):
+            if action == sqlite3.SQLITE_TRANSACTION and str(arg1).upper() in ("COMMIT", "ROLLBACK"):
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        s.conn.set_authorizer(deny_commit_and_rollback)
+        with self.assertRaises(sqlite3.DatabaseError):
+            with s.tx() as db:
+                db.execute(
+                    "INSERT INTO organize_runs(run_id,created_at,status,plan_json,result_json) VALUES('w10_iso',3,'running','{}','{}')"
+                )
+        self.assertIsNone(s._conn)

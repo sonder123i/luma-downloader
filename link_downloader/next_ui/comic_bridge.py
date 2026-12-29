@@ -1357,6 +1357,40 @@ class ComicBridge(QObject):
         folder = t["row"].get("outputDir") if t else self._output_dir
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
+    _ACTIVE_TASK_STATUSES = frozenset({
+        "queued", "running", "downloading", "packaging", "exporting", "cancelling",
+    })
+
+    def active_task_count(self) -> int:
+        """Count active or queued comic download/export tasks."""
+        with self._lock:
+            count = 0
+            for t in self._tasks.values():
+                row = t.get("row") or {}
+                status = str(row.get("status") or "")
+                thread = t.get("thread")
+                if status in self._ACTIVE_TASK_STATUSES or (
+                    thread is not None
+                    and getattr(thread, "is_alive", lambda: False)()
+                    and status not in ("paused", "completed", "failed", "partial_failed", "cancelled")
+                ):
+                    count += 1
+            return count
+
+    def shutdown(self) -> None:
+        """Best-effort pause active comic jobs on app exit without discarding checkpoints."""
+        with self._lock:
+            items = list(self._tasks.values())
+        for t in items:
+            row = t.get("row") or {}
+            if str(row.get("status") or "") in self._ACTIVE_TASK_STATUSES:
+                obj = t.get("runner") or t.get("job")
+                if obj is not None and hasattr(obj, "pause"):
+                    try:
+                        obj.pause()
+                    except Exception:
+                        pass
+
     def _refresh_tasks_model(self) -> None:
         rows = []
         with self._lock:

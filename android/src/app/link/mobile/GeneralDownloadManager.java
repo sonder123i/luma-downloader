@@ -45,7 +45,14 @@ public final class GeneralDownloadManager {
         private volatile long savedOffset, savedTotal;
         private volatile boolean missingOriginal;
         public boolean requiresOriginalLink() {
-            return missingOriginal && needsLink() && previewable();
+            return missingOriginal && needsLink() && resumableStatus();
+        }
+        /** Unified recovery rule (A09): true iff the task can resume directly without supplying a link. */
+        public boolean canResumeDirectly() {
+            return resumableStatus() && !needsLink();
+        }
+        private boolean resumableStatus() {
+            return ST_PAUSED.equals(status) || ST_FAILED.equals(status) || ST_CANCELLED.equals(status);
         }
         private boolean previewable() { return ST_PAUSED.equals(status) || ST_FAILED.equals(status); }
         private boolean hasPreview() { return previewable() && savedOffset > 0; }
@@ -54,11 +61,13 @@ public final class GeneralDownloadManager {
 
         private static final String NEED_LINK = "请重新提交原链接以核对并继续下载。";
         private static final String NEED_LINK_WITH_PART = "已找到断点，请重新提交原链接以核对进度。";
+        private static final String RE_ADD_LINK = "缺少原链接记录，请重新添加下载。";
         private static final String CHECK_PART = "已找到断点，继续时将核对文件和来源。";
 
         private void recoveryHint() {
             missingOriginal = needsLink() && sourceHash.matches("[A-Za-z0-9_-]{43}");
-            String hint = needsLink() ? (hasPreview() ? NEED_LINK_WITH_PART : NEED_LINK)
+            String hint = needsLink()
+                    ? (missingOriginal ? (hasPreview() ? NEED_LINK_WITH_PART : NEED_LINK) : RE_ADD_LINK)
                     : hasPreview() ? CHECK_PART : "";
             if (!ST_FAILED.equals(status)) {
                 if (!hint.isEmpty()) message = hint;
@@ -66,7 +75,7 @@ public final class GeneralDownloadManager {
             }
             // A settings change can persist the decorated message. Replace an old
             // suffix when the checkpoint disappears or the user repeats Resume.
-            for (String prior : new String[]{NEED_LINK, NEED_LINK_WITH_PART, CHECK_PART}) {
+            for (String prior : new String[]{NEED_LINK, NEED_LINK_WITH_PART, RE_ADD_LINK, CHECK_PART}) {
                 if (message.equals(prior)) message = "";
                 else if (message.endsWith(" · " + prior))
                     message = message.substring(0, message.length() - (" · " + prior).length());
@@ -200,8 +209,22 @@ public final class GeneralDownloadManager {
         }
 
         void stop(String reason) {
+            Runnable cleanup = revokeForStop(reason);
+            if (cleanup != null) cleanup.run();
+        }
+
+        /** Non-blocking stop for service onDestroy/onTimeout: revokes under short lock, cleans up off-thread (A08). */
+        void stopAsync(String reason) {
+            Runnable cleanup = revokeForStop(reason);
+            if (cleanup != null) ComicResourceBudget.runAsyncCleanup(cleanup);
+        }
+
+        private Runnable revokeForStop(String reason) {
+            final List<Task> toPersist = new ArrayList<>();
+            final List<HttpURLConnection> toDisconnect = new ArrayList<>();
+            final List<Thread> toInterrupt = new ArrayList<>();
             synchronized (GeneralDownloadManager.this) {
-                if (session != this) return;
+                if (session != this) return null;
                 ready = false;
                 for (Task task : tasks.values()) {
                     task.resumePending = false;
@@ -210,14 +233,24 @@ public final class GeneralDownloadManager {
                     task.status = ST_PAUSED;
                     task.message = reason;
                     task.errorCode = "service_stopped";
-                    saveMeta(task);
+                    toPersist.add(task);
                     HttpURLConnection connection = activeConns.get(task.id);
-                    if (connection != null) connection.disconnect();
+                    if (connection != null) toDisconnect.add(connection);
                     Thread w = task.worker;
-                    if (w != null && w != Thread.currentThread()) w.interrupt();
+                    if (w != null && w != Thread.currentThread()) toInterrupt.add(w);
                 }
-                detach();
+                current = session = null;
             }
+            for (Thread w : toInterrupt) w.interrupt();
+            return () -> {
+                for (HttpURLConnection conn : toDisconnect) {
+                    try { conn.disconnect(); } catch (RuntimeException ignored) {}
+                }
+                for (Task task : toPersist) {
+                    saveMeta(task);
+                }
+                shutdown();
+            };
         }
 
         private void detach() {
@@ -1190,19 +1223,30 @@ public final class GeneralDownloadManager {
         t.status = ST_DONE;
     }
 
+    private void markPublishedMissing(Task t, String uri, String displayName) {
+        t.sealed = "";
+        t.productUri = uri;
+        t.filename = displayName;
+        t.message = "成品已发布，但文件已被移动或删除";
+        t.errorCode = "";
+        if (t.completedAt == 0) t.completedAt = System.currentTimeMillis();
+        t.status = ST_DONE;
+    }
+
     private boolean restoreIndex(Task t, GeneralStore store) {
-        String uri = store.publishedUri();
-        String name = store.publishedName();
+        String uri = store.indexedUri();
+        String name = store.indexedName();
         if (uri == null || !uri.startsWith("content://media/") || name == null || name.isEmpty()) return false;
-        // Verify the MediaStore row still exists and is not a leftover pending row before claiming completion.
-        android.content.ContentResolver cr = context.getContentResolver();
-        try (android.database.Cursor c = cr.query(Uri.parse(uri), new String[]{"is_pending"},
-                null, null, null)) {
-            if (c == null || !c.moveToFirst() || c.getColumnCount() != 1 || c.isNull(0) || c.getInt(0) != 0)
-                throw new IllegalStateException("unverified publication");
+        PublicationStoreSupport.ReceiptStatus st = store.receiptStatus();
+        if (st == PublicationStoreSupport.ReceiptStatus.PRESENT) {
+            markPublished(t, uri, name);
+            return true;
         }
-        markPublished(t, uri, name);
-        return true;
+        if (st == PublicationStoreSupport.ReceiptStatus.MISSING_AFTER_PUBLISH) {
+            markPublishedMissing(t, uri, name);
+            return true;
+        }
+        throw new IllegalStateException("unverified publication");
     }
 
     private void recoverPendingPublications() {
@@ -1213,7 +1257,7 @@ public final class GeneralDownloadManager {
             if (!Publication.journal(d).exists() && (task == null || ST_DONE.equals(task.status))) continue;
             try {
                 GeneralStore store = new GeneralStore(context, d.getName());
-                Publication.State recovered = Publication.recover(d, store);
+                Publication.State recovered = store.reconcile();
                 if (recovered == Publication.State.CHECK) {
                     lastPersistenceError = "部分任务的发布恢复未完成，请打开任务页核对成品。";
                 } else if (task != null && restoreIndex(task, store)) {

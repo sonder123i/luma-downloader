@@ -5,8 +5,8 @@ Correctness invariants:
    identity encoding, and matching strong ETag (or If-Range validator).
 2. Segment progress records only the committed byte count on disk; the ledger is only
    advanced after the corresponding bytes are flushed to the OS.
-3. Resume verifies stage ownership token, part size, ETag and URL identity before any
-   append; any ETag mismatch or missing strong ETag refuses splicing.
+3. Resume also verifies the bytes of every committed prefix before appending.
+   Old ledgers without digests must match a fresh, validated range from the source.
 4. Publishing is a same-volume no-overwrite rename from an owned stage directory.
 """
 from __future__ import annotations
@@ -30,6 +30,7 @@ from .transport import open_url, retry_after_seconds
 
 CHUNK = 256 * 1024
 RETRY_DELAYS = (0.25, 0.6, 1.2)
+CHECKPOINT_VERSION = 3
 
 
 class _StopTransfer(Exception):
@@ -43,6 +44,54 @@ def _check_stop(ctx):
         raise _StopTransfer("cancelled")
     if ctx.is_paused():
         raise _StopTransfer("paused")
+
+
+def _hash_prefix(stream, length, ctx, *, whole=None, remote=False):
+    """Hash exactly the committed range, never the holes between segments."""
+    digest = hashlib.sha256()
+    while length:
+        _check_stop(ctx)
+        block = stream.read(min(CHUNK, length))
+        if not block:
+            if remote:
+                raise DownloadError("connect_failed", "验证旧断点时网络连接中断，可稍后重试。", retryable=True)
+            raise DownloadError("resume_incompatible")
+        if len(block) > length:
+            raise DownloadError("range_untrusted" if remote else "resume_incompatible")
+        if remote and ctx.pacer is not None:
+            try:
+                ctx.pacer.acquire(len(block), lambda: ctx.is_cancelled() or ctx.is_paused())
+            except InterruptedError:
+                _check_stop(ctx)
+                raise _StopTransfer("cancelled")
+            _check_stop(ctx)
+        digest.update(block)
+        if whole is not None:
+            whole.update(block)
+        length -= len(block)
+    return digest
+
+
+def _verified_digest(stream, ctx, segments, proofs):
+    """Compare disk with the received bytes in the existing final SHA-256 pass."""
+    whole = hashlib.sha256()
+    if segments:
+        for (start, end), proof in zip(segments, proofs, strict=True):
+            if stream.tell() != start:
+                raise DownloadError("resume_incompatible")
+            actual = _hash_prefix(stream, end - start + 1, ctx, whole=whole)
+            if actual.digest() != proof.digest():
+                raise DownloadError("resume_incompatible")
+        if stream.read(1):
+            raise DownloadError("resume_incompatible")
+    else:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            _check_stop(ctx)
+            whole.update(block)
+        if whole.digest() != proofs[0].digest():
+            raise DownloadError("resume_incompatible")
+    _check_stop(ctx)
+    return whole.hexdigest()
 
 
 def _write_at(fd_path: Path, offset: int, data: bytes) -> None:
@@ -150,6 +199,62 @@ class NativeEngine:
                 if self._ops.get(key) is op:
                     del self._ops[key]
 
+    def _restore_proofs(self, request, ctx, part, saved, segments, counts):
+        proofs = [hashlib.sha256() for _ in counts]
+        if not any(counts):
+            return proofs
+        version = saved.get("version")
+        if type(version) is not int or version not in (1, 2, CHECKPOINT_VERSION):
+            raise DownloadError("resume_incompatible")
+        try:
+            local = part.open("rb")
+        except OSError as exc:
+            raise DownloadError("plan_missing", "无法读取本地断点文件，请检查磁盘或权限后重试。", retryable=True) from exc
+        with local:
+            for i, count in enumerate(counts):
+                if not count:
+                    continue
+                start = segments[i][0] if segments else 0
+                try:
+                    local.seek(start)
+                    proof = _hash_prefix(local, count, ctx)
+                except OSError as exc:
+                    raise DownloadError("plan_missing", "无法读取本地断点文件，请检查磁盘或权限后重试。", retryable=True) from exc
+                entry = saved["segments"][i] if segments else saved
+                if version == CHECKPOINT_VERSION:
+                    expected = entry.get("sha256")
+                else:
+                    # Neither a strong ETag nor the digest of the current disk bytes
+                    # proves the integrity of a v1/v2 partial file.
+                    _check_stop(ctx)
+                    try:
+                        response, ignored = self._read_range_response(
+                            request, start, start + count - 1, request.size, request.etag, ctx)
+                    except TimeoutError as exc:
+                        raise DownloadError("timeout", "验证旧断点时连接或读取超时，可稍后重试。", retryable=True) from exc
+                    except InterruptedError:
+                        _check_stop(ctx)
+                        raise _StopTransfer("cancelled")
+                    except OSError as exc:
+                        raise DownloadError("connect_failed", "验证旧断点时网络连接中断，可稍后重试。", retryable=True) from exc
+                    try:
+                        if ignored:
+                            raise DownloadError("resume_incompatible")
+                        expected = _hash_prefix(response, count, ctx, remote=True).hexdigest()
+                    except TimeoutError as exc:
+                        raise DownloadError("timeout", "验证旧断点时连接或读取超时，可稍后重试。", retryable=True) from exc
+                    except InterruptedError:
+                        _check_stop(ctx)
+                        raise _StopTransfer("cancelled")
+                    except OSError as exc:
+                        raise DownloadError("connect_failed", "验证旧断点时网络连接中断，可稍后重试。", retryable=True) from exc
+                    finally:
+                        response.close()
+                if proof.hexdigest() != expected:
+                    raise DownloadError("resume_incompatible")
+                proofs[i] = proof
+        return proofs
+
     def _run(self, request, plan, ctx, op) -> DownloadResult:
         folder = Path(request.save_dir).resolve(strict=True)
         if not folder.is_dir():
@@ -180,7 +285,7 @@ class NativeEngine:
             saved.get("sourceId") == identity if "sourceId" in saved else saved.get("url") == request.url
         )
         if not request.force_fresh and same_source:
-            if "url" in saved:
+            if "url" in saved and saved.get("version") in (1, 2):
                 saved.pop("url")
                 saved.update(version=2, sourceId=identity)
                 atomic_write_json(meta_path, saved)
@@ -193,23 +298,49 @@ class NativeEngine:
                     if strategy == "segmented":
                         saved_segs = saved.get("segments") or []
                         if (saved.get("strategy") == "segmented" and part.is_file()
+                                and part.stat().st_size <= expected_total
                                 and len(saved_segs) == len(segments)
                                 and all(isinstance(item, dict) and (item.get("start"), item.get("end")) == (a, b)
                                         for (a, b), item in zip(segments, saved_segs))):
                             for i, ((a, b), item) in enumerate(zip(segments, saved_segs)):
-                                done = int(item.get("done", 0))
-                                if 0 < done <= b - a + 1 and a + done <= part.stat().st_size:
-                                    done_counts[i] = done
+                                done = item["done"]
+                                if (type(done) is not int or not 0 <= done <= b - a + 1
+                                        or (done and a + done > part.stat().st_size)):
+                                    raise ValueError("invalid committed range")
+                                done_counts[i] = done
                     elif saved.get("strategy") == "single":
-                        off = int(saved.get("offset", 0))
-                        if part.is_file() and 0 <= off <= min(part.stat().st_size, expected_total):
+                        off = saved.get("offset", 0)
+                        if type(off) is int and part.is_file() and 0 <= off <= min(part.stat().st_size, expected_total):
                             single_offset = off
-                except (TypeError, ValueError, OSError):
+                except (KeyError, TypeError, ValueError, OSError):
                     done_counts = [0] * len(segments)
                     single_offset = 0
 
         if part.is_file() and part.stat().st_size and not single_offset and not any(done_counts):
             exc = DownloadError("resume_incompatible")
+            return DownloadResult(task_id=request.task_id, status="failed", engine_used=self.engine_id,
+                                  error_code=exc.code, error_message=exc.message, error_action=exc.action)
+
+        # No truncation or replacement of the ledger until every prefix is verified.
+        verify_counts = done_counts or [single_offset]
+        if any(verify_counts):
+            ctx.emit_progress(DownloadProgress(
+                task_id=request.task_id, attempt=ctx.attempt, status="verifying",
+                downloaded_bytes=single_offset + sum(done_counts), total_bytes=expected_total,
+                speed_bps=0, connections=plan.connections, stage="verify",
+            ))
+        try:
+            proofs = self._restore_proofs(request, ctx, part, saved, segments, verify_counts)
+        except _StopTransfer as stop:
+            if stop.kind == "cancelled":
+                self._discard_stage(stage, token, folder)
+            return DownloadResult(
+                task_id=request.task_id, status=stop.kind, engine_used=self.engine_id,
+                size=single_offset + sum(done_counts), error_code=stop.kind,
+                error_message="已取消，未生成成品。" if stop.kind == "cancelled" else "已暂停，断点已保留。",
+            )
+        except (DownloadError, OSError) as error:
+            exc = error if isinstance(error, DownloadError) else DownloadError("connect_failed", retryable=True)
             return DownloadResult(task_id=request.task_id, status="failed", engine_used=self.engine_id,
                                   error_code=exc.code, error_message=exc.message, error_action=exc.action)
 
@@ -224,11 +355,13 @@ class NativeEngine:
 
         def build_meta() -> dict:
             return {
-                "version": 2, "sourceId": identity, "size": size_ref[0], "etag": etag,
+                "version": CHECKPOINT_VERSION, "sourceId": identity, "size": size_ref[0], "etag": etag,
                 "strategy": strategy,
-                "segments": [{"start": s[0], "end": s[1], "done": d} for s, d in zip(segments, done_counts)]
+                "segments": [{"start": s[0], "end": s[1], "done": d, "sha256": proof.hexdigest()}
+                             for s, d, proof in zip(segments, done_counts, proofs, strict=True)]
                 if strategy == "segmented" else [],
                 "offset": offset_ref[0] if strategy != "segmented" else 0,
+                **({"sha256": proofs[0].hexdigest()} if strategy == "single" else {}),
             }
 
         last_save = [0.0]
@@ -277,7 +410,8 @@ class NativeEngine:
         try:
             if strategy == "segmented":
                 try:
-                    self._run_segmented(request, ctx, op, part, segments, done_counts, save_meta, counter, report, size_ref)
+                    self._run_segmented(request, ctx, op, part, segments, done_counts, save_meta,
+                                        counter, report, size_ref, proofs, meta_lock)
                 except DownloadError as seg_err:
                     if seg_err.code == "fallback_single":
                         if any(done_counts):
@@ -287,10 +421,11 @@ class NativeEngine:
                         counter.reset_to(0)
                         strategy = "single"
                         segments = []
+                        proofs = [hashlib.sha256()]
                         save_meta(force=True)
                         offset_ref[0] = 0
                         self._run_single(request, ctx, op, part, offset_ref, size_ref, etag,
-                                         lambda: save_meta(False), counter, report)
+                                         lambda: save_meta(False), counter, report, proofs)
                         save_meta(force=True)
                     else:
                         save_meta(force=True)
@@ -298,7 +433,7 @@ class NativeEngine:
             else:
                 if not single_offset or single_offset != expected_total:
                     self._run_single(request, ctx, op, part, offset_ref, size_ref, etag,
-                                     lambda: save_meta(False), counter, report)
+                                     lambda: save_meta(False), counter, report, proofs)
                 save_meta(force=True)
         except _StopTransfer as stop:
             save_meta(force=True)
@@ -334,14 +469,14 @@ class NativeEngine:
                 error_message="文件大小与服务器声明不一致，未发布。", error_action="restart_fresh",
             )
 
-        digest = hashlib.sha256()
         try:
             with part.open("rb") as stream:
                 identity_at_hash = file_identity(os.fstat(stream.fileno()))
-                for block in iter(lambda: stream.read(1024 * 1024), b""):
-                    _check_stop(ctx)
-                    digest.update(block)
-                _check_stop(ctx)
+                sha = _verified_digest(stream, ctx, segments, proofs)
+        except DownloadError as exc:
+            return DownloadResult(task_id=request.task_id, status="failed", engine_used=self.engine_id,
+                                  size=actual_size, error_code=exc.code, error_message=exc.message,
+                                  error_action=exc.action)
         except _StopTransfer as stop:
             if stop.kind == "cancelled":
                 self._discard_stage(stage, token, folder)
@@ -349,7 +484,6 @@ class NativeEngine:
                                   size=actual_size, error_code=stop.kind,
                                   error_message="校验阶段已取消。" if stop.kind == "cancelled"
                                   else "已暂停校验，临时文件已保留。")
-        sha = digest.hexdigest()
         if request.expected_sha256 and sha.lower() != request.expected_sha256.lower():
             self._discard_stage(stage, token, folder)
             return DownloadResult(
@@ -395,21 +529,19 @@ class NativeEngine:
         except Exception:
             a_start = -1
 
+        if resp.status not in (200, 206, 416):
+            resp.close()
+            from .errors import from_http
+            raise from_http(resp.status, retry_after_seconds(h))
+        if resp.status == 416:
+            resp.close()
+            raise DownloadError("range_untrusted", "服务器返回 416（范围不可满足）。")
         if not strong_tag(etag) or h.get("ETag") != etag:
             resp.close()
             raise DownloadError("resource_changed")
         if resp.status == 200:
             resp._luma_ignored_range = True  # type: ignore[attr-defined]
             return resp, True
-        if resp.status == 416:
-            resp.close()
-            raise DownloadError("range_untrusted", "服务器返回 416（范围不可满足）。")
-        if resp.status != 206:
-            resp.close()
-            if resp.status in (429, 503, 500, 502, 504, 408):
-                from .errors import from_http
-                raise from_http(resp.status, retry_after_seconds(h))
-            raise DownloadError("range_untrusted", f"分段请求返回异常 HTTP {resp.status}。")
         expected_len = (end - start + 1) if end is not None else (expected_size - start if expected_size is not None else cr_len)
         content_len = h.get("Content-Length")
         enc = (h.get("Content-Encoding") or "identity").lower()
@@ -421,7 +553,8 @@ class NativeEngine:
             raise DownloadError("range_untrusted", "服务器返回的 Content-Range 与请求不一致。")
         return resp, False
 
-    def _run_single(self, request, ctx, op, part: Path, offset_ref: list[int], size_ref: list, etag: str, save_meta, counter, report):
+    def _run_single(self, request, ctx, op, part: Path, offset_ref: list[int], size_ref: list, etag: str,
+                    save_meta, counter, report, proofs):
         offset = offset_ref[0]
         expected_total = size_ref[0]
         max_attempts = max(1, int(ctx.auto_retries) + 1)
@@ -458,9 +591,12 @@ class NativeEngine:
                             first_chunk = resp.read(CHUNK)
                             if not first_chunk:
                                 raise DownloadError("connect_failed", retryable=True)
+                            if expected_total is not None and len(first_chunk) > expected_total:
+                                raise DownloadError("range_untrusted")
                             offset = 0
                             counter.reset_to(0)
                             offset_ref[0] = 0
+                            proofs[0] = hashlib.sha256()
                         elif (h.get("Content-Range") != f"bytes {offset}-{expected_total - 1}/{expected_total}"
                               or h.get("Content-Length") != str(expected_total - offset)
                               or h.get("Transfer-Encoding")):
@@ -499,6 +635,7 @@ class NativeEngine:
                             offset += len(chunk)
                             pending_save += len(chunk)
                             stream.flush()
+                            proofs[0].update(chunk)
                             counter.add(len(chunk))
                             offset_ref[0] = offset
                             if pending_save >= 2 * 1024 * 1024:
@@ -540,11 +677,20 @@ class NativeEngine:
                     raise DownloadError("connect_failed", "网络连接多次中断，可稍后从断点继续。", retryable=True) from exc
                 time.sleep(RETRY_DELAYS[min(attempt_idx - 1, len(RETRY_DELAYS) - 1)])
 
-    def _run_segmented(self, request, ctx, op, part: Path, segments, done_counts, save_meta, counter, report, size_ref):
+    def _run_segmented(self, request, ctx, op, part: Path, segments, done_counts, save_meta,
+                       counter, report, size_ref, proofs, meta_lock):
         etag = request.etag or ""
         part.touch(exist_ok=True)
-        work_lock = threading.Lock()
         fallback_flag = threading.Event()
+
+        def commit(index, position, data):
+            _write_at(part, position, bytes(data))
+            # Snapshotting a new offset with the old digest would invalidate a
+            # perfectly good checkpoint when another range finishes concurrently.
+            with meta_lock:
+                proofs[index].update(data)
+                done_counts[index] = position + len(data) - segments[index][0]
+            data.clear()
 
         def worker(seg_index: int, start: int, end: int) -> None:
             max_attempts = max(2, int(ctx.auto_retries) + 1)
@@ -553,7 +699,7 @@ class NativeEngine:
                 _check_stop(ctx)
                 if fallback_flag.is_set():
                     raise DownloadError("fallback_single", "服务器忽略 Range，回退单连接顺序下载。")
-                with work_lock:
+                with meta_lock:
                     cur_done = done_counts[seg_index]
                 cur_start = start + cur_done
                 seg_end = end
@@ -575,10 +721,7 @@ class NativeEngine:
                             chunk = resp.read(min(CHUNK, seg_end - pos + 1))
                             if not chunk:
                                 if local_buf:
-                                    _write_at(part, batch_start, bytes(local_buf))
-                                    with work_lock:
-                                        done_counts[seg_index] = (batch_start + len(local_buf)) - start
-                                    local_buf.clear()
+                                    commit(seg_index, batch_start, local_buf)
                                 save_meta(force=True)
                                 raise DownloadError("segment_eof", "分段响应提前中断。", retryable=True)
                             ctx.pacer.acquire(len(chunk), lambda: op.cancelled.is_set())
@@ -586,11 +729,8 @@ class NativeEngine:
                             pos += len(chunk)
                             counter.add(len(chunk))
                             if len(local_buf) >= 4 * 1024 * 1024 or pos > seg_end:
-                                _write_at(part, batch_start, bytes(local_buf))
-                                with work_lock:
-                                    done_counts[seg_index] = (batch_start + len(local_buf)) - start
+                                commit(seg_index, batch_start, local_buf)
                                 batch_start = pos
-                                local_buf.clear()
                                 save_meta(force=True)
                             report()
                     finally:
@@ -603,7 +743,7 @@ class NativeEngine:
                     raise
                 except DownloadError as exc:
                     save_meta(force=True)
-                    if exc.code in ("range_untrusted", "resource_changed", "fallback_single"):
+                    if not exc.retryable or exc.code in ("range_untrusted", "resource_changed", "fallback_single"):
                         if exc.code in ("range_untrusted", "resource_changed"):
                             fallback_flag.set()
                         raise

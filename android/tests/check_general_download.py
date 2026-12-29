@@ -34,11 +34,10 @@ def main() -> int:
         work = Path(work)
         out = work / "classes"
         out.mkdir()
+        sys.path.insert(0, str(tests))
+        from jvm_sources import GENERAL_TRANSFER_CORE, java_paths
         files = [
-            src / "RangeFile.java",
-            src / "SegmentedRangeDownloader.java",
-            src / "GeneralFilePlan.java",
-            src / "GeneralFileTransfer.java",
+            *java_paths(GENERAL_TRANSFER_CORE),
             tests / "GeneralDownloadChecks.java",
             tests / "GeneralRangeLiveChecks.java",
             tests / "GeneralTransferLiveChecks.java",

@@ -749,84 +749,25 @@ def _resource_host(host):
 
 
 def _download(item, title, stage, progress, pacer=None):
+    from . import gallery_download
     kind = item["kind"]
-    family = KIND_FAMILIES[kind]
-    label = f"正在下载{KIND_PROGRESS[kind]}…"
-    try:
-        _final, response = web_media.open_public(
-            item["url"],
-            allow_query=True,
-            accept=f"{family}*",
-            page=False,
-            allowed=_resource_host,
-            message=RESOURCE_BLOCKED,
-        )
-    except web_media.WebMediaError as error:
-        raise KuaishouError(MEDIA_FAILED) from error
-
-    last = [0.0]
-
-    def report(percent):
-        if progress is None:
-            return
-        now = time.monotonic()
-        if now - last[0] < web_media.PROGRESS_INTERVAL:
-            return
-        last[0] = now
-        progress(label, percent)
-
-    total = 0
-    part = None
-    try:
-        try:
-            if response.status != 200:
-                raise KuaishouError(MEDIA_FAILED)
-            encoding = response.headers.get("content-encoding", "identity")
-            if encoding.strip().lower() not in {"", "identity"}:
-                raise KuaishouError(MEDIA_FAILED)
-            content_type = response.headers.get("content-type", "")
-            if not web_media.declared_type(content_type).startswith(family):
-                raise KuaishouError(MEDIA_TYPE)
-            length = response.content_length
-            needs_check = length is None or response.chunked
-            if length is not None and length > web_media.MEDIA_LIMIT:
-                raise KuaishouError(MEDIA_TOO_LARGE)
-            filename = _filename(item, title, content_type)
-            part = stage / f".{filename}.part"
-            if progress is not None:
-                progress(label, 0)
-            with open(part, "xb") as handle:
-                for chunk in response.body_chunks(web_media.MEDIA_LIMIT):
-                    if pacer is not None:
-                        pacer.consume(len(chunk))
-                    total += len(chunk)
-                    handle.write(chunk)
-                    if length:
-                        report(min(99, int(total * 100 / length)))
-        finally:
-            response.close()
-        if total <= 0:
-            raise KuaishouError(MEDIA_EMPTY)
-        if length is not None and total != length:
-            raise KuaishouError(MEDIA_FAILED)
-        if needs_check:
-            try:
-                web_media.verify_media_integrity(part, filename)
-            except web_media.WebMediaError as error:
-                raise KuaishouError(str(error)) from error
-        part.replace(stage / filename)
-    except web_media.WebMediaError as error:
-        _discard(part)
-        if str(error) == web_media.PAGE_TOO_LARGE:
-            raise KuaishouError(MEDIA_TOO_LARGE) from error
-        raise KuaishouError(MEDIA_FAILED) from error
-    except OSError as error:
-        _discard(part)
-        raise KuaishouError(MEDIA_FAILED) from error
-    except BaseException:
-        _discard(part)
-        raise
-    return filename
+    return gallery_download.download_gallery_resource(
+        url=item["url"],
+        family=KIND_FAMILIES[kind],
+        label=f"正在下载{KIND_PROGRESS[kind]}…",
+        stage=stage,
+        allowed_host=_resource_host,
+        filename_fn=lambda ct: _filename(item, title, ct),
+        error_cls=KuaishouError,
+        resource_blocked=RESOURCE_BLOCKED,
+        media_failed=MEDIA_FAILED,
+        media_type=MEDIA_TYPE,
+        media_too_large=MEDIA_TOO_LARGE,
+        media_empty=MEDIA_EMPTY,
+        progress=progress,
+        pacer=pacer,
+        media_mod=web_media,
+    )
 
 
 def _filename(item, title, content_type):

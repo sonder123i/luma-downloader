@@ -12,6 +12,156 @@ final class PublicMedia {
     /** Bilibili CDN rejects browser-mobile UAs with HTTP 403; use standard desktop Chrome UA for media bytes. */
     static final String MEDIA_UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
     static final String API="https://api.bilibili.com/x/";
+    static final int DASH_4K_FNVAL = 16 | 128;
+    static final int AUTO_DASH_QN = 120;
+    static final long STREAM_SWITCH_TTL_MS = 5L * 60L * 1000L;
+    private static final long WBI_TTL_MS = 10L * 60L * 1000L;
+    private static final int[] WBI_MIXIN_TAB = {
+        46,47,18,2,53,8,23,32,15,50,10,31,58,3,45,35,
+        27,43,5,49,33,9,42,19,29,28,14,39,12,38,41,13,
+        37,48,7,16,24,55,40,61,26,17,0,1,60,51,30,4,
+        22,25,54,21,56,59,6,63,57,62,11,36,20,34,44,52
+    };
+    private static String wbiImgKey;
+    private static String wbiSubKey;
+    private static long wbiFetchedAtMs;
+
+    static String qualityLabel(int q) {
+        switch(q) {
+            case 120: return "超清 4K";
+            case 116: return "高清 1080P60";
+            case 112: return "高清 1080P+";
+            case 80: return "高清 1080P";
+            case 64: return "高清 720P";
+            case 32: return "清晰 480P";
+            case 16: return "流畅 360P";
+            default: return "画质 "+q;
+        }
+    }
+    static String dashPlayurlPath(String bvid,long cid,int requested) {
+        int qn=requested>0?requested:AUTO_DASH_QN;
+        return "player/playurl?bvid="+bvid+"&cid="+cid+"&qn="+qn+"&fnver=0&fnval="+DASH_4K_FNVAL+"&fourk=1";
+    }
+    static String wbiMixinKey(String imgKey,String subKey) {
+        String combined=(imgKey==null?"":imgKey.trim())+(subKey==null?"":subKey.trim());
+        if(combined.length()<64)throw new IllegalArgumentException("WBI key too short");
+        StringBuilder out=new StringBuilder(32);
+        for(int i=0;i<32;i++)out.append(combined.charAt(WBI_MIXIN_TAB[i]));
+        return out.toString();
+    }
+    private static String md5Hex(String text) {
+        try {
+            byte[] digest=java.security.MessageDigest.getInstance("MD5").digest(text.getBytes(StandardCharsets.UTF_8));
+            char[] hex=new char[digest.length*2];
+            char[] alphabet="0123456789abcdef".toCharArray();
+            for(int i=0;i<digest.length;i++) {
+                int v=digest[i]&0xff;
+                hex[i*2]=alphabet[v>>>4];
+                hex[i*2+1]=alphabet[v&0x0f];
+            }
+            return new String(hex);
+        } catch(java.security.NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("MD5 unavailable",missing);
+        }
+    }
+    static String wbiDashPlayurlPath(String bvid,long cid,int requested,String imgKey,String subKey,long wtsSec) {
+        if(bvid==null || !bvid.matches("BV[A-Za-z0-9]{10}"))throw new IllegalArgumentException("invalid bvid");
+        int qn=requested>0?requested:AUTO_DASH_QN;
+        String query="bvid="+bvid+"&cid="+cid+"&fnval="+DASH_4K_FNVAL+"&fnver=0&fourk=1&qn="+qn+"&wts="+wtsSec;
+        return "player/wbi/playurl?"+query+"&w_rid="+md5Hex(query+wbiMixinKey(imgKey,subKey));
+    }
+    private static String wbiKeyFromUrl(String rawUrl) {
+        if(rawUrl==null || rawUrl.trim().isEmpty())return null;
+        try {
+            URI uri=URI.create(rawUrl.trim());
+            String host=uri.getHost()==null?"":uri.getHost().toLowerCase(Locale.ROOT);
+            int port=uri.getPort();
+            if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getRawUserInfo()!=null
+                    || (port!=-1 && port!=443)
+                    || !(host.equals("hdslb.com") || host.endsWith(".hdslb.com")))return null;
+            String path=uri.getPath();
+            if(path==null || path.isEmpty())return null;
+            int slash=path.lastIndexOf('/');
+            String name=slash>=0?path.substring(slash+1):path;
+            int dot=name.lastIndexOf('.');
+            String stem=dot>0?name.substring(0,dot):name;
+            return stem.length()>=32 && stem.matches("[A-Za-z0-9]+")?stem:null;
+        } catch(IllegalArgumentException bad) {
+            return null;
+        }
+    }
+    static String[] parseWbiKeys(JSONObject navReply) {
+        if(navReply==null)return null;
+        int code=navReply.optInt("code",-999);
+        if(code!=0 && code!=-101)return null;
+        JSONObject data=navReply.optJSONObject("data");
+        JSONObject wbiImg=data==null?null:data.optJSONObject("wbi_img");
+        if(wbiImg==null)return null;
+        String img=wbiKeyFromUrl(wbiImg.optString("img_url",""));
+        String sub=wbiKeyFromUrl(wbiImg.optString("sub_url",""));
+        if(img==null || sub==null)return null;
+        return new String[]{img,sub};
+    }
+    static synchronized void clearWbiCache() {
+        wbiImgKey=null;
+        wbiSubKey=null;
+        wbiFetchedAtMs=0L;
+    }
+    private static String[] fetchWbiKeys(String ref,android.net.Network network,
+                                         java.util.function.BooleanSupplier cancelled)throws InterruptedIOException {
+        long now=System.currentTimeMillis();
+        synchronized(PublicMedia.class) {
+            if(wbiImgKey!=null && wbiSubKey!=null && now-wbiFetchedAtMs>=0L && now-wbiFetchedAtMs<WBI_TTL_MS) {
+                return new String[]{wbiImgKey,wbiSubKey};
+            }
+        }
+        if(Thread.currentThread().isInterrupted() || (cancelled!=null && cancelled.getAsBoolean()))
+            throw new InterruptedIOException("cancelled");
+        HttpURLConnection c=null;
+        try {
+            c=connect(network,URI.create(API+"web-interface/nav"),ref);
+            if(cancelled!=null && cancelled.getAsBoolean())throw new InterruptedIOException("cancelled");
+            int status=c.getResponseCode();
+            if(status!=200)return null;
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+            try(InputStream input=c.getInputStream()) {
+                byte[] buf=new byte[8192];
+                for(int n;(n=input.read(buf))!=-1;) {
+                    if(cancelled!=null && cancelled.getAsBoolean())throw new InterruptedIOException("cancelled");
+                    if(bytes.size()+n>1048576)return null;
+                    bytes.write(buf,0,n);
+                }
+            }
+            String[] keys=parseWbiKeys(new JSONObject(bytes.toString(StandardCharsets.UTF_8.name())));
+            if(keys!=null) {
+                synchronized(PublicMedia.class) {
+                    wbiImgKey=keys[0];
+                    wbiSubKey=keys[1];
+                    wbiFetchedAtMs=System.currentTimeMillis();
+                }
+            }
+            return keys;
+        } catch(InterruptedIOException stop) {
+            if(isCancellationException(stop,cancelled))throw stop;
+            return null;
+        } catch(IOException | JSONException | SecurityException ignored) {
+            return null;
+        } finally {
+            if(c!=null)c.disconnect();
+        }
+    }
+    static final long STREAM_FALLBACK_BUDGET_MS=25000L;
+    static boolean isCancelled(java.util.function.BooleanSupplier cancelled) {
+        return Thread.currentThread().isInterrupted() || (cancelled!=null && cancelled.getAsBoolean());
+    }
+    static boolean isCancellationException(InterruptedIOException stop,java.util.function.BooleanSupplier cancelled) {
+        if(isCancelled(cancelled))return true;
+        return !(stop instanceof java.net.SocketTimeoutException);
+    }
+    interface ApiTransport {
+        String[] wbiKeys(String referer)throws Exception;
+        JSONObject request(String path,String referer)throws Exception;
+    }
     static final class Problem extends IOException {
         Problem(String message){ super(message); }
     }
@@ -227,27 +377,82 @@ final class PublicMedia {
         String key=id.startsWith("BV")?"bvid="+id:"aid="+id.substring(2);
         return new Video(request("web-interface/view?"+key,"https://www.bilibili.com/video/"+id+"/",network,cancelled),id,page,expandSeason);
     }
+    static long estimateDashBytes(long videoBw,long audioBw,long durationSec) {
+        if(durationSec<=0L || videoBw<=0L)return -1L;
+        double bytes=((double)videoBw+Math.max(0L,audioBw))*(double)durationSec/8.0;
+        if(!Double.isFinite(bytes) || bytes<1.0 || bytes>(double)Long.MAX_VALUE)return -1L;
+        return (long)bytes;
+    }
+    private static final class DashTrack {
+        final List<String> urls;
+        final String codec;
+        final long bandwidth;
+        DashTrack(List<String> urls,String codec,long bandwidth) {
+            this.urls=Collections.unmodifiableList(new ArrayList<>(urls));
+            this.codec=codec;
+            this.bandwidth=Math.max(0L,bandwidth);
+        }
+    }
     static final class Stream {
         final LinkedHashMap<Integer,String> choices=new LinkedHashMap<>();
+        final LinkedHashMap<Integer,String> lockedChoices=new LinkedHashMap<>();
+        final LinkedHashMap<Integer,String> unsupportedCodecChoices=new LinkedHashMap<>();
         final int quality;
         final String url;
         String audio;
         final long size;
+        final long estimatedBytes;
+        final String videoCodec;
+        final long fetchedAtMs;
         final List<String> videoAlternates = new ArrayList<>();
         final List<String> audioAlternates = new ArrayList<>();
+        private final Map<Integer,DashTrack> dashTracks;
+        private final long dashDurationSec;
+        private final long audioBandwidth;
+
+        private Stream(Stream src,int targetQuality,DashTrack track) {
+            this.choices.putAll(src.choices);
+            this.lockedChoices.putAll(src.lockedChoices);
+            this.unsupportedCodecChoices.putAll(src.unsupportedCodecChoices);
+            this.quality=targetQuality;
+            this.url=track.urls.get(0);
+            this.videoAlternates.addAll(track.urls.subList(1,track.urls.size()));
+            this.audio=src.audio;
+            this.audioAlternates.addAll(src.audioAlternates);
+            this.size=-1L;
+            this.videoCodec=track.codec;
+            this.fetchedAtMs=src.fetchedAtMs;
+            this.dashTracks=src.dashTracks;
+            this.dashDurationSec=src.dashDurationSec;
+            this.audioBandwidth=src.audioBandwidth;
+            this.estimatedBytes=estimateDashBytes(track.bandwidth,src.audioBandwidth,src.dashDurationSec);
+        }
+        Stream switchQuality(int targetQuality) {
+            return switchQuality(targetQuality,System.currentTimeMillis());
+        }
+        Stream switchQuality(int targetQuality,long nowMs) {
+            if(dashTracks.isEmpty() || audio==null || !dashTracks.containsKey(targetQuality))return null;
+            if(nowMs-fetchedAtMs<0L || nowMs-fetchedAtMs>=STREAM_SWITCH_TTL_MS)return null;
+            return new Stream(this,targetQuality,dashTracks.get(targetQuality));
+        }
         Stream(JSONObject data)throws Exception {this(data,0);}
         Stream(JSONObject data,int requested)throws Exception {
+            this.fetchedAtMs=System.currentTimeMillis();
             int reported=data.getInt("quality");
             JSONArray ids=data.optJSONArray("accept_quality"), labels=data.optJSONArray("accept_description");
             if(ids!=null)for(int i=0;i<ids.length();i++) {
                 int q=ids.getInt(i);
-                if(q>0)choices.put(q,labels==null?"画质 "+q:labels.optString(i,"画质 "+q));
+                if(q>0) {
+                    String rawLabel=(labels==null || i>=labels.length() || labels.isNull(i))?"":labels.optString(i,"").trim();
+                    choices.put(q,rawLabel.isEmpty()?qualityLabel(q):rawLabel);
+                }
             }
-            if(!choices.containsKey(reported))choices.put(reported,"画质 "+reported);
+            if(!choices.containsKey(reported))choices.put(reported,qualityLabel(reported));
             JSONObject dash=data.optJSONObject("dash");
             if(dash!=null) {
-                Map<Integer,List<String>> avcLists=new LinkedHashMap<>();
-                Map<Integer,List<String>> hevcLists=new LinkedHashMap<>();
+                Map<Integer,DashTrack> avcTracks=new LinkedHashMap<>();
+                Map<Integer,DashTrack> hevcTracks=new LinkedHashMap<>();
+                LinkedHashSet<Integer> unsupportedTrackIds=new LinkedHashSet<>();
                 JSONArray tracks=dash.getJSONArray("video");
                 for(int i=0;i<tracks.length();i++) {
                     JSONObject t=tracks.getJSONObject(i);
@@ -256,23 +461,47 @@ final class PublicMedia {
                     if(id<=0)continue;
                     List<String> cands=trackCandidates(t);
                     if(cands.isEmpty())continue;
+                    long bw=t.optLong("bandwidth",0L);
                     if(codecs.startsWith("avc1")) {
-                        avcLists.putIfAbsent(id,cands);
+                        avcTracks.putIfAbsent(id,new DashTrack(cands,"H.264",bw));
                     } else if(codecs.startsWith("hev1") || codecs.startsWith("hvc1")) {
-                        hevcLists.putIfAbsent(id,cands);
+                        hevcTracks.putIfAbsent(id,new DashTrack(cands,"H.265",bw));
+                    } else {
+                        unsupportedTrackIds.add(id);
                     }
                 }
                 // Prefer AVC per quality. Never mix codecs in a byte-range failover list.
-                Map<Integer,List<String>> videos=new LinkedHashMap<>(avcLists);
-                hevcLists.forEach(videos::putIfAbsent);
+                Map<Integer,DashTrack> videos=new LinkedHashMap<>(avcTracks);
+                hevcTracks.forEach(videos::putIfAbsent);
+                LinkedHashMap<Integer,String> allChoices=new LinkedHashMap<>(choices);
                 choices.keySet().retainAll(videos.keySet());
-                for(int q:videos.keySet())choices.putIfAbsent(q,"画质 "+q);
+                for(int q:videos.keySet())choices.putIfAbsent(q,qualityLabel(q));
                 if(videos.isEmpty())throw new Problem("当前没有兼容的 H.264 / H.265 视频轨道。");
-                quality=videos.containsKey(requested)?requested:videos.containsKey(reported)?reported:Collections.max(videos.keySet());
-                List<String> selected=videos.get(quality);
-                url=selected.get(0);
-                videoAlternates.addAll(selected.subList(1,selected.size()));
+                Map<Integer,String> sortedChoices=new TreeMap<>(Collections.reverseOrder());
+                sortedChoices.putAll(choices);
+                choices.clear();
+                choices.putAll(sortedChoices);
+                int maxAvail=Collections.max(videos.keySet());
+                Map<Integer,String> unsupported=new TreeMap<>(Collections.reverseOrder());
+                for(int q:unsupportedTrackIds) {
+                    if(!videos.containsKey(q)) {
+                        String lbl=allChoices.getOrDefault(q,qualityLabel(q));
+                        unsupported.put(q,lbl);
+                    }
+                }
+                unsupportedCodecChoices.putAll(unsupported);
+                Map<Integer,String> locked=new TreeMap<>(Collections.reverseOrder());
+                for(Map.Entry<Integer,String> entry:allChoices.entrySet()) {
+                    int q=entry.getKey();
+                    if(!videos.containsKey(q) && !unsupported.containsKey(q) && q>maxAvail)locked.put(q,entry.getValue());
+                }
+                lockedChoices.putAll(locked);
+                quality=videos.containsKey(requested)?requested:videos.containsKey(reported)?reported:maxAvail;
+                DashTrack selected=videos.get(quality);
+                url=selected.urls.get(0);
+                videoAlternates.addAll(selected.urls.subList(1,selected.urls.size()));
                 size=-1;
+                videoCodec=selected.codec;
                 JSONArray sound=dash.optJSONArray("audio");
                 long best=-1;
                 JSONObject bestAudio=null;
@@ -289,6 +518,12 @@ final class PublicMedia {
                     for(String u:ac)if(!u.equals(audio))audioAlternates.add(u);
                 }
                 if(url==null || audio==null)throw new Problem("此画质缺少兼容的 H.264/H.265 视频或 AAC 音轨。");
+                long dur=dash.optLong("duration",0L);
+                if(dur<=0L)dur=data.optLong("timelength",0L)/1000L;
+                this.dashDurationSec=Math.max(0L,dur);
+                this.audioBandwidth=best>0L?best:0L;
+                this.estimatedBytes=estimateDashBytes(selected.bandwidth,this.audioBandwidth,this.dashDurationSec);
+                this.dashTracks=Collections.unmodifiableMap(videos);
                 return;
             }
             quality=reported;
@@ -298,6 +533,11 @@ final class PublicMedia {
                 throw new Problem("此分集未提供可用的单文件 MP4 或兼容音画轨道。");
             JSONObject file=d.getJSONObject(0);
             url=file.getString("url");size=file.optLong("size",-1);
+            estimatedBytes=-1L;
+            videoCodec="";
+            dashTracks=Collections.emptyMap();
+            dashDurationSec=0L;
+            audioBandwidth=0L;
             if(!Sources.trustedBiliCdn(URI.create(url)))
                 throw new Problem("媒体地址不是支持的 HTTPS 视频源。");
             for(String candidate:trackCandidates(file))if(!candidate.equals(url))videoAlternates.add(candidate);
@@ -339,9 +579,16 @@ final class PublicMedia {
         options.put(single.quality,single.choices.get(single.quality));
         selected.choices.clear();
         selected.choices.putAll(options);
+        if(selected!=dash && !dash.lockedChoices.isEmpty()) {
+            selected.lockedChoices.putAll(dash.lockedChoices);
+        }
+        selected.lockedChoices.keySet().removeAll(options.keySet());
         return selected;
     }
     static Stream stream(Video v,Part p,int requested)throws Exception { return stream(v,p,requested,null,null); }
+    static Stream streamForRecovery(Video v,Part p,RecoveryPlan plan)throws Exception {
+        return streamForRecovery(v,p,plan,null,null);
+    }
     /** Fetch only the compatible DASH audio track (never combined with a durl single-file MP4 without audio). */
     static Stream audioStream(Video v,Part p)throws Exception { return audioStream(v,p,null,null); }
     static Stream audioStream(Video v,Part p,android.net.Network network,java.util.function.BooleanSupplier cancelled)throws Exception {
@@ -350,9 +597,16 @@ final class PublicMedia {
     }
     static Stream fromDashOnly(JSONObject data)throws Exception { return new Stream(data,64); }
     static String pgcRequestUrl(long epId,long cid,String bvid,int quality) {
+        return pgcRequestUrl(epId,cid,bvid,quality,false);
+    }
+    static String pgcRequestUrl(long epId,long cid,String bvid,int quality,boolean singleFile) {
         if(epId<=0)throw new IllegalArgumentException("invalid epId");
-        StringBuilder sb=new StringBuilder("https://api.bilibili.com/pgc/player/web/v2/playurl?fnval=16&qn=")
-            .append(quality>0?quality:64).append("&fourk=1&ep_id=").append(epId);
+        int fnval=singleFile?0:DASH_4K_FNVAL;
+        StringBuilder sb=new StringBuilder("https://api.bilibili.com/pgc/player/web/v2/playurl?fnver=0&fnval=")
+            .append(fnval).append("&qn=")
+            .append(quality>0?quality:AUTO_DASH_QN);
+        if(!singleFile)sb.append("&fourk=1");
+        sb.append("&ep_id=").append(epId);
         if(cid>0)sb.append("&cid=").append(cid);
         if(bvid!=null && bvid.matches("BV[A-Za-z0-9]{10}"))sb.append("&bvid=").append(bvid);
         return sb.toString();
@@ -420,8 +674,25 @@ final class PublicMedia {
     }
     static Stream pgcStream(long epId,long cid,String bvid,int requested,android.net.Network network,
                             java.util.function.BooleanSupplier cancelled)throws Exception {
-        int quality=requested<=0?64:requested;
-        String endpoint=pgcRequestUrl(epId,cid,bvid,quality);
+        return pgcStream(epId,cid,bvid,requested,false,network,cancelled);
+    }
+    static Stream pgcStreamForRecovery(long epId,long cid,String bvid,RecoveryPlan plan,
+                                       android.net.Network network,
+                                       java.util.function.BooleanSupplier cancelled)throws Exception {
+        if(plan==null || plan.kind!=RecoveryPlan.Kind.PGC || plan.epId!=epId)
+            throw new Problem("番剧恢复身份不匹配，已拒绝恢复。");
+        Stream stream=pgcStream(epId,cid,bvid,plan.quality,!plan.separateAudio,network,cancelled);
+        if(!plan.accepts(stream.quality,stream.audio!=null)) {
+            throw new Problem(plan.separateAudio
+                ?"原番剧音画分轨规格已不可用，请重新选择。"
+                :"原番剧单文件规格已不可用，请重新选择。");
+        }
+        return stream;
+    }
+    private static Stream pgcStream(long epId,long cid,String bvid,int requested,boolean singleFile,
+                                    android.net.Network network,
+                                    java.util.function.BooleanSupplier cancelled)throws Exception {
+        String endpoint=pgcRequestUrl(epId,cid,bvid,requested,singleFile);
         HttpURLConnection c=connect(network,URI.create(endpoint),pgcReferer(epId));
         try {
             if(cancelled!=null && cancelled.getAsBoolean())throw new InterruptedIOException("cancelled");
@@ -438,7 +709,7 @@ final class PublicMedia {
             }
             JSONObject reply=new JSONObject(bytes.toString(StandardCharsets.UTF_8.name()));
             JSONObject info=pgcVideoInfo(reply);
-            return new Stream(info,quality);
+            return new Stream(info,requested);
         } finally { c.disconnect(); }
     }
     /** Resolves a PGC episode's cid/bvid via the public season view endpoint. */
@@ -494,27 +765,171 @@ final class PublicMedia {
             return new Part(foundNumber,cid,title,dur,bvid,1,pic);
         } finally { c.disconnect(); }
     }
+    private static boolean mayBeWbiRejected(String message) {
+        if(message==null)return true;
+        return message.contains("-403") || message.contains("-352") || message.contains("HTTP 412");
+    }
     static Stream stream(Video v,Part p,int requested,android.net.Network network,java.util.function.BooleanSupplier cancelled)throws Exception {
-        int quality=requested==0?64:requested;
-        String query="player/playurl?bvid="+p.bvid+"&cid="+p.cid+"&qn="+quality+"&fnval=";
-        Stream single=null;
+        ApiTransport transport=new ApiTransport() {
+            @Override public String[] wbiKeys(String referer)throws Exception {
+                return fetchWbiKeys(referer,network,cancelled);
+            }
+            @Override public JSONObject request(String path,String referer)throws Exception {
+                return PublicMedia.request(path,referer,network,cancelled);
+            }
+        };
+        return stream(v,p,requested,cancelled,transport,System::currentTimeMillis,STREAM_FALLBACK_BUDGET_MS);
+    }
+    static Stream stream(Video v,Part p,int requested,java.util.function.BooleanSupplier cancelled,
+                         ApiTransport transport,java.util.function.LongSupplier clock,long budgetMs)throws Exception {
+        // Prefer DASH (WBI-signed first, then non-WBI) to avoid 1-2 extra legacy round-trips per inspect.
+        long startMs=clock.getAsLong();
+        String ref=v.ref(p);
+        Exception dashError=null;
+        if(isCancelled(cancelled))throw new InterruptedIOException("cancelled");
+        String[] wbi=null;
         try {
-            single=new Stream(request(query+"0",v.ref(p),network,cancelled));
-        } catch(Problem | JSONException ignored){}
-        if(Thread.currentThread().isInterrupted() || (cancelled!=null && cancelled.getAsBoolean()))throw new InterruptedIOException();
-        if(single==null) {
+            wbi=transport.wbiKeys(ref);
+        } catch(InterruptedIOException stop) {
+            if(isCancellationException(stop,cancelled))throw stop;
+        } catch(IOException | JSONException | SecurityException ignored) {}
+        if(wbi!=null && (budgetMs<=0 || clock.getAsLong()-startMs<budgetMs)) {
             try {
-                single=new Stream(request(query+"1",v.ref(p),network,cancelled));
-            } catch(Problem | JSONException ignored){}
-            if(Thread.currentThread().isInterrupted() || (cancelled!=null && cancelled.getAsBoolean()))throw new InterruptedIOException();
+                String wbiPath=wbiDashPlayurlPath(p.bvid,p.cid,requested,wbi[0],wbi[1],clock.getAsLong()/1000L);
+                return new Stream(transport.request(wbiPath,ref),requested);
+            } catch(InterruptedIOException stop) {
+                if(isCancellationException(stop,cancelled))throw stop;
+                dashError=stop;
+            } catch(IOException | JSONException err) {
+                dashError=err;
+                if(!(err instanceof Problem) || mayBeWbiRejected(err.getMessage()))clearWbiCache();
+            }
+        }
+        if(isCancelled(cancelled))throw new InterruptedIOException("cancelled");
+        if(budgetMs>0 && clock.getAsLong()-startMs>=budgetMs) {
+            throw dashError!=null?dashError:new Problem("获取媒体流超时，请稍后重试。");
         }
         try {
-            Stream dash=new Stream(request(query+"16",v.ref(p),network,cancelled),requested);
-            return combine(single,dash,requested);
+            return new Stream(transport.request(dashPlayurlPath(p.bvid,p.cid,requested),ref),requested);
+        } catch(InterruptedIOException stop) {
+            if(isCancellationException(stop,cancelled))throw stop;
+            dashError=stop;
         } catch(IOException | JSONException error) {
-            if(single==null)throw error;
+            dashError=error;
         }
-        return single;
+        if(isCancelled(cancelled))throw new InterruptedIOException("cancelled");
+        if(budgetMs>0 && clock.getAsLong()-startMs>=budgetMs) {
+            throw dashError!=null?dashError:new Problem("获取媒体流超时，请稍后重试。");
+        }
+        // Fallback to legacy single-file MP4 (fnval=0 then fnval=1) when DASH is unavailable.
+        int singleQuality=requested<=0?64:requested;
+        String singleQuery="player/playurl?bvid="+p.bvid+"&cid="+p.cid+"&qn="+singleQuality+"&fnval=";
+        for(String fnval:new String[]{"0","1"}) {
+            if(isCancelled(cancelled))throw new InterruptedIOException("cancelled");
+            if(budgetMs>0 && clock.getAsLong()-startMs>=budgetMs)break;
+            try {
+                return new Stream(transport.request(singleQuery+fnval,ref));
+            } catch(InterruptedIOException stop) {
+                if(isCancellationException(stop,cancelled))throw stop;
+            } catch(IOException | JSONException ignored) {}
+        }
+        throw dashError!=null?dashError:new Problem("此分集未提供可用的单文件 MP4 或兼容音画轨道。");
+    }
+    /**
+     * Recovery-specific stream resolution (A02): matches the original task's exact
+     * track topology (single-file MP4 vs DASH separate audio) and identity first,
+     * never silently splicing a different spec when both or only the other exist.
+     */
+    static Stream streamForRecovery(Video v,Part p,RecoveryPlan plan,
+                                    android.net.Network network,
+                                    java.util.function.BooleanSupplier cancelled)throws Exception {
+        ApiTransport transport=new ApiTransport() {
+            @Override public String[] wbiKeys(String referer)throws Exception {
+                return fetchWbiKeys(referer,network,cancelled);
+            }
+            @Override public JSONObject request(String path,String referer)throws Exception {
+                return PublicMedia.request(path,referer,network,cancelled);
+            }
+        };
+        return streamForRecovery(v,p,plan,cancelled,transport,System::currentTimeMillis,STREAM_FALLBACK_BUDGET_MS);
+    }
+    static Stream streamForRecovery(Video v,Part p,RecoveryPlan plan,
+                                    java.util.function.BooleanSupplier cancelled,
+                                    ApiTransport transport,
+                                    java.util.function.LongSupplier clock,
+                                    long budgetMs)throws Exception {
+        if(plan==null || plan.kind!=RecoveryPlan.Kind.BILI
+                || p==null || v==null
+                || !plan.bv.equals(p.bvid) || plan.cid!=p.cid) {
+            throw new Problem("原分集身份不匹配，已拒绝恢复，请重新选择分集。");
+        }
+        long startMs=clock.getAsLong();
+        String ref=v.ref(p);
+        if(!plan.separateAudio) {
+            // Original task was single-file MP4: query single-file endpoints ONLY (fnval=0, then fnval=1).
+            String singleQuery="player/playurl?bvid="+p.bvid+"&cid="+p.cid+"&qn="+plan.quality+"&fnval=";
+            Exception lastError=null;
+            for(String fnval:new String[]{"0","1"}) {
+                if(isCancelled(cancelled))throw new InterruptedIOException("cancelled");
+                if(budgetMs>0 && clock.getAsLong()-startMs>=budgetMs)break;
+                try {
+                    Stream candidate=new Stream(transport.request(singleQuery+fnval,ref));
+                    if(plan.accepts(candidate.quality,candidate.audio!=null)) {
+                        return candidate;
+                    }
+                    lastError=new Problem("原单文件规格（画质 "+plan.quality+"）已不可用，请重新选择下载。");
+                } catch(InterruptedIOException stop) {
+                    if(isCancellationException(stop,cancelled))throw stop;
+                    lastError=stop;
+                } catch(IOException | JSONException err) {
+                    lastError=err;
+                }
+            }
+            if(lastError instanceof Problem)throw lastError;
+            throw new Problem("原单文件规格已不可用，请重新选择下载。");
+        }
+        // Original task was DASH (separate audio): query DASH endpoints ONLY (WBI, then non-WBI).
+        Exception lastError=null;
+        if(isCancelled(cancelled))throw new InterruptedIOException("cancelled");
+        String[] wbi=null;
+        try {
+            wbi=transport.wbiKeys(ref);
+        } catch(InterruptedIOException stop) {
+            if(isCancellationException(stop,cancelled))throw stop;
+        } catch(IOException | JSONException | SecurityException ignored) {}
+        if(wbi!=null && (budgetMs<=0 || clock.getAsLong()-startMs<budgetMs)) {
+            try {
+                String wbiPath=wbiDashPlayurlPath(p.bvid,p.cid,plan.quality,wbi[0],wbi[1],clock.getAsLong()/1000L);
+                Stream candidate=new Stream(transport.request(wbiPath,ref),plan.quality);
+                if(plan.accepts(candidate.quality,candidate.audio!=null)) {
+                    return candidate;
+                }
+                lastError=new Problem("原音画分轨规格（画质 "+plan.quality+"）已不可用，请重新选择下载。");
+            } catch(InterruptedIOException stop) {
+                if(isCancellationException(stop,cancelled))throw stop;
+                lastError=stop;
+            } catch(IOException | JSONException err) {
+                lastError=err;
+                if(!(err instanceof Problem) || mayBeWbiRejected(err.getMessage()))clearWbiCache();
+            }
+        }
+        if(isCancelled(cancelled))throw new InterruptedIOException("cancelled");
+        if(budgetMs<=0 || clock.getAsLong()-startMs<budgetMs) {
+            try {
+                Stream candidate=new Stream(transport.request(dashPlayurlPath(p.bvid,p.cid,plan.quality),ref),plan.quality);
+                if(plan.accepts(candidate.quality,candidate.audio!=null)) {
+                    return candidate;
+                }
+                lastError=new Problem("原音画分轨规格（画质 "+plan.quality+"）已不可用，请重新选择下载。");
+            } catch(InterruptedIOException stop) {
+                if(isCancellationException(stop,cancelled))throw stop;
+                lastError=stop;
+            } catch(IOException | JSONException err) {
+                lastError=err;
+            }
+        }
+        if(lastError instanceof Problem)throw lastError;
+        throw new Problem("原音画分轨规格已不可用，请重新选择下载。");
     }
     static String cloud(String shared)throws Exception {
         URI u=URI.create(shared);

@@ -871,6 +871,15 @@ class DesktopController(QObject):
             for task in raw.values():
                 if isinstance(task, dict) and task.get("status") in ACTIVE_STATUSES:
                     count += 1
+        for attr in ("_files_bridge", "_comic_bridge"):
+            bridge = getattr(self._ctrl, attr, None)
+            if bridge is not None and hasattr(bridge, "active_task_count"):
+                try:
+                    n = int(bridge.active_task_count())
+                    if n > 0:
+                        count += n
+                except Exception:
+                    pass
         return count
 
     # ------------------------------------------------------------------ prompt

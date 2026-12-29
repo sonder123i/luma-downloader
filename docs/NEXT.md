@@ -1,15 +1,9 @@
-# [公测发布准备](history/PUBLIC-BETA-PREP-20261228.md) · [RC3 交付](history/RC3-DELIVERY.md) · **本地提交与 Windows `v0.2.0` Draft 更新中，Android 签名脚本已就绪**。本地提交 `4433fe9`（154 文件，未推送，已排除根目录临时文件与参考素材，扫描 0 秘密）。本机外部签名库已确认存在（未读内容、未建新密钥）；运行 `scripts/sign_android_beta3.ps1` 交互输入密码即可通过 `android/build.py --prompt` 构建 `beta.3 (14)` 正式通用 APK。`android/update/stable.json` 保持 `beta.2 (13)` 未动。
-- **Windows 更新（未打包）**  检查和下载入口立即锁定忙碌状态，避免连点重复写包。启动、配置读取或建目录失败可重试。切镜像不跨站发送续传头，备用站连接失败或空响应保留原断点，收到数据才从头替换。主窗口更新提示直达「关于」，安装前后台复核大小与 SHA-256，回到界面线程检查文件变化和新增任务。启动失败可重试。test_updater_bridge、test_update_manifest 与设置确认共 40 项离线通过，含 Main.qml 离屏点击、真实校验线程与模拟启动器。未验联网、真实安装及大包性能。
-- **Windows 选集提交（未打包）**  范围按实际序号匹配，批量撤销保留后续手选与新增项。所选链接缺失时阻止部分入队、误下母卡或生成单集确认。test_episode_actions 等 28 项离屏模拟通过，含旧确认拒绝、图集与分集回归。固定种子 23 的 200 组区间对照通过。未验真实站点、下载与安装版。  [同条目刷新](WINDOWS-PARSER-V2.md) 按分集键重建索引，重新应用搜索、分组和隐藏已选。修复等长重排后第 1 集误选第 2 集。test_episode_refresh 等 11 项离线通过，覆盖实际 EpisodePicker.qml 筛选全选、撤销、单选与模拟入队。未验真实站点与安装版。
-- **Windows 队列 12/28（未打包）**  识别 WinError、Errno 文件错误和 HTTP Error 状态码。文件占用停止网络重试，磁盘满可换目录。test_queue_mixed_failure、test_failure_help、test_queue_repaste、test_queue_v2、test_queue_recovery_hint 共 46 项离线通过，Main.qml 离屏点击「换目录」「重试」分流通过，错误与执行动作模拟。[临时链接恢复](WINDOWS-QUEUE-V2.md) 增加「重新粘贴」。缺失会话链接时跳过批量和自动重试，保留暂存恢复。离屏模拟重开队列并点击 Main.qml 主按钮通过，原任务保留。test_queue_repaste、test_queue_v2、test_queue_mixed_failure、test_queue_recovery_hint 共 27 项通过。未测安装版、真实授权或网络下载。
-- **Windows 去重（未打包）**  重启后的临时链接占位记录不再拦截同地址普通任务，新建附件继承重新粘贴标记。test_queue_repaste 新增 3 例及隐私、输入、音轨去重相关 13 例离线通过。模拟断点字节保留，未验证真实续传。
-- **旧版附件兼容（未打包）**  加载时按主任务编号与保存地址补齐内存中的重新粘贴标记，不单独触发写盘。批量继续与重试在入队前复查链接。离屏模拟 32 项通过，含 test_queue_repaste 的旧格式重开、原文件字节不变、错配排除、暂存保护及保存失败回滚。未读真实队列。
-- **Android 开发版**  [早间跨端验收](history/ANDROID-SELECTION-ACCEPTANCE-20261228.md) 播放列表入口 7 项、Windows 离线 78 项通过。[B 站选集](history/ANDROID-BILI-BATCH-20261228.md) 前 50 集均失败时可核对后 10 集，取消保留未接收项，重复提交受拦截。定向编译、选集 85 项及真实协程 11 项通过，服务回执模拟。未验完整变体和真机。普通文件批量导入保留待恢复原链接和多链接歧义行，兼容大写协议，活动任务拒绝冲突或新增校验值。GeneralDownloadChecks 101 项及 GeneralManagerChecks 通过，控制器按链接和校验值共同识别草稿，保护提交后编辑及切页提示。「补原链接」按任务和完整来源核对，错链不建任务，批量继续跳过缺链接项。check_general_manager.py 模拟网络通过。JDK 21 与 Kotlin/Compose 2.5.0 定向编译通过（512 MiB，5 个 Java 源文件、控制器、任务页和 GeneralSubmissionChecks.kt，复用 Debug 依赖）。七种筛选、文件名搜索、可操作项全选、批量计数及五种排序不改调度，完成路径可选取。单项取消和移除需确认，批量取消拒绝过期选择。[成品打开与校验副本](history/ANDROID-FILE-PRODUCTS-20261228.md) 支持系统下载、中文类型识别、读取失败提示和按原摘要重新下载，地址核验移出队列锁。Kotlin 103 次断言通过，含模拟异步返回、选择隔离和文件异常。管理器模拟重启后仍拒绝内容变化的副本。未跑全量 Gradle、真机点击或公网下载。普通文件失败重启、提前暂停可显示断点，批量继续保留失败原因，手动暂停清除自动等待提示。check_general_manager.py 通过（修复前曾超时，修复后两次通过），S02 策略 20 项通过。实际 JVM 调度与文件，模拟 Android 服务和网络。续传回退时延迟截断，空响应或完整请求失败保留原断点。check_general_download.py 98 项契约检查通过（模拟 200 空响应、416→403/416、206 变化→410 等），本机回环 12 MiB 合成文件断线续传、暂停与 416 回退通过。未验公网和真机。TaskSnapshot 在暂停或中断且旧写入未退出时禁用恢复与清理。已知总量显示缓存比例，缓存齐全标待校验，异常百分比回退不定进度。JVM 离线 RecoveryChecks 111、CoreChecks 51、QueueChecks 118 项通过，含真实队列暂停与恢复、模拟断点。未验 Compose、真机或实际续传。[解析器只读预检](../BUILDING.md) 增加 --check-only。实测 r2 的 12 个原生库、1055 个解析器条目，隔离准备的 17 个文件摘要与现有产物一致，报告逐字节一致。脚本新增暂存、备份、报告最后替换和失败回滚。test_engine_preflight 15 项通过，含写入、替换及恢复失败模拟。未测断电、强杀、APK 或真机。
-## Android 0.1.0-beta.2 公开发布
-- 应用内更新已按真正对标项目 `MoyerZhang-Claude/link-downloader` 主线 `a5bdd54` 实现；媒体下载内核保持不变。
-- 版本码 13，唯一完整通用 APK；正式签名包已通过 R8、Lint Vital、16 KB 对齐、v2 签名、权限、包身份和许可核验。
-- 生产更新清单 `android/update/stable.json` 固定 ECDSA 公钥验签通过；线路顺序为 R2、GitHub，浏览器仅在应用内更新失败时兜底。
-- 本次按公开源码提交、`android-v0.1.0-beta.2` 预发布标签、公开 GitHub 预发布、R2 同步顺序完成；预发布不占用 Windows 稳定版 Latest。
-- 同版附件包含唯一 APK、应用源码 ZIP、Git 归档、解析引擎源码、原生源码审查包、预构建原生运行库、对应源码清单和 SHA256SUMS。
-- 已复用离线更新清单/篡改拒绝、Kotlin/Java 编译和此前下载内核证据，未重复跑站点或媒体回归。
-- 未验范围：真机上的 R2/GitHub 更新下载、锁屏续传、权限返回与系统安装覆盖尚未执行整链路验收。
+# 当前交接 · NEXT
+
+- 更新日期：2026-12-29；代码质量治理 **1–6 阶段 + 离线短板补强全部完成并已拆批提交本地 Git**（未推送远端）。
+- 质量评分：**Windows 60→82、Android 66→84、综合 63→83**；新增落地 `jvm_sources.py`（统一 9 个 Android JVM 脚本编译清单）与 Windows 换号代次隔离（拉齐跨端矩阵 #11）。
+- 关键文档：[最终报告](plans/code-quality-audit/FINAL-REPORT.md) · [25 项验收矩阵](plans/code-quality-audit/ACCEPTANCE-MATRIX.md) · [真机与安装包验收手册](plans/code-quality-audit/REAL-ENV-ACCEPTANCE-RUNBOOK.md) · [进度总表](plans/code-quality-audit/PROGRESS.md)。
+- 最终实测：Windows `gate --suite fast`（18 模块 281 项）+ `test_episode_actions`（含 4 项换号回归）+ 图集（281 项）全绿；Android Debug Kotlin+Java 编译通过 + 18 组 JVM 套件与 `test_run_jvm`（32 项）全绿。
+- 工作树状态：治理改动已原子提交；既有其他未提交文件与 5 个审计基线文件保留未动。
+- 下一步：由用户授权推送分支验远端 CI，并按 [验收手册](plans/code-quality-audit/REAL-ENV-ACCEPTANCE-RUNBOOK.md) 开展 Windows 安装包与 Android 真机/公网实测。
+- 未验证范围：真机 APK/MediaStore、真实公网站点与账号、Windows 安装包更新重启、远端 CI 与大规模压测。

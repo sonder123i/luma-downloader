@@ -2,8 +2,10 @@ package app.link.mobile;
 
 import java.net.HttpURLConnection;
 import java.net.URI;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Only first-party read requests opt in. No process-wide cookie handler. */
 final class SiteAuth {
@@ -72,6 +74,25 @@ final class SiteAuth {
 
     interface Provider { String read(Site site); }
     static volatile Provider provider = site -> null;
+    private static final EnumMap<Site, AtomicLong> EPOCHS = initEpochs();
+    private static EnumMap<Site, AtomicLong> initEpochs() {
+        EnumMap<Site, AtomicLong> map = new EnumMap<>(Site.class);
+        for (Site s : Site.values()) map.put(s, new AtomicLong(0L));
+        return map;
+    }
+    /** Monotonic per-site authorization epoch; increments on every login, switch, or logout. */
+    static long epoch(Site site) {
+        return site == null ? 0L : EPOCHS.get(site).get();
+    }
+    static long bumpEpoch(Site site) {
+        return site == null ? 0L : EPOCHS.get(site).incrementAndGet();
+    }
+    static Site siteForCnKey(String key) {
+        if ("douyin".equals(key)) return Site.DY;
+        if ("xiaohongshu".equals(key)) return Site.XHS;
+        if ("kuaishou".equals(key)) return Site.KS;
+        return null;
+    }
     private static boolean secure(URI uri) {
         return uri != null && "https".equals(uri.getScheme()) && uri.getHost()!=null
                 && uri.getRawUserInfo()==null && (uri.getPort()==-1 || uri.getPort()==443);

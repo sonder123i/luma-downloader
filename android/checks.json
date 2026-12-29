@@ -1,4 +1,5 @@
 {
+  "_historical_archive_note": "Archived A10 milestone evidence snapshot (versionCode 10, 2026-12). Not live 0.1.0-beta.3 (versionCode 14) verification; see docs/NEXT.md and docs/plans/code-quality-audit/ for current status.",
   "version": "0.10.0-a10",
   "version_code": 10,
   "ui_stack": "Kotlin 2.3.10 + Jetpack Compose (1.12.0) + Material 3 Expressive (material3 1.5.0)",

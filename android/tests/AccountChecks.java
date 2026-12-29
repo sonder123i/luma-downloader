@@ -83,6 +83,77 @@ public final class AccountChecks {
         check(!p.toString().contains("fixture"));
         try { BiliLoginApi.parsePoll(answer(0),Map.of()); throw new AssertionError(); }
         catch (java.io.IOException refused) { count++; }
+
+        // --- A05: per-site auth epoch isolation & mid-batch account switch ---
+        long biliE0 = SiteAuth.epoch(BILI);
+        long dyE0 = SiteAuth.epoch(DY);
+        check(SiteAuth.bumpEpoch(BILI) == biliE0 + 1);
+        check(SiteAuth.epoch(DY) == dyE0); // other sites unaffected
+        check(SiteAuth.siteForCnKey("douyin") == DY
+            && SiteAuth.siteForCnKey("xiaohongshu") == XHS
+            && SiteAuth.siteForCnKey("kuaishou") == KS
+            && SiteAuth.siteForCnKey("other") == null);
+
+        // Simulate Bili multi-select batch:
+        // (a) Account switches during item 2 resolution -> planBatch aborts promptly without resolving item 3.
+        long batchEpoch = SiteAuth.epoch(BILI);
+        List<Long> allCids = Arrays.asList(101L, 102L, 103L);
+        List<Integer> nums = Arrays.asList(1, 2, 3);
+        Set<Long> selected = new LinkedHashSet<>(allCids);
+        BiliMultiSelect.Preview preview = BiliMultiSelect.preview(selected, allCids, nums);
+        List<Long> resolvedCids = new ArrayList<>();
+        boolean planCancelled = false;
+        try {
+            BiliMultiSelect.BatchPlan p1 = BiliMultiSelect.planBatch(
+                preview.batch, allCids, 80,
+                (cid, q) -> {
+                    if (SiteAuth.epoch(BILI) != batchEpoch) throw new java.util.concurrent.CancellationException("auth changed");
+                    resolvedCids.add(cid);
+                    if (cid == 102L) SiteAuth.bumpEpoch(BILI);
+                    if (SiteAuth.epoch(BILI) != batchEpoch) throw new java.util.concurrent.CancellationException("auth changed");
+                    return new BiliMultiSelect.Resolved(
+                        "https://cdn.bilivideo.com/" + cid + ".mp4", null, "ep-" + cid + ".mp4", 80, false,
+                        cid, "https://www.bilibili.com/video/BV1234567890/?p=" + cid, "bili:" + cid);
+                },
+                key -> false,
+                new BiliMultiSelect.Gate() {
+                    @Override public boolean stillValid() { return SiteAuth.epoch(BILI) == batchEpoch; }
+                    @Override public void pauseBetweenParts() {}
+                });
+            planCancelled = p1.cancelled;
+        } catch (java.util.concurrent.CancellationException expected) {
+            planCancelled = true;
+        }
+        check(planCancelled && resolvedCids.equals(Arrays.asList(101L, 102L)));
+
+        // (b) Account switches during dispatch AFTER item 1 was already accepted ->
+        //     item 1 stays accepted (not deleted), items 2 & 3 stop submitting and are restored to selection!
+        long dispatchEpoch = SiteAuth.epoch(BILI);
+        BiliMultiSelect.BatchPlan fullPlan = BiliMultiSelect.planBatch(
+            preview.batch, allCids, 80,
+            (cid, q) -> new BiliMultiSelect.Resolved(
+                "https://cdn.bilivideo.com/" + cid + ".mp4", null, "ep-" + cid + ".mp4", 80, false,
+                cid, "https://www.bilibili.com/video/BV1234567890/?p=" + cid, "bili:" + cid),
+            key -> false);
+        BiliMultiSelect.Submission submission = new BiliMultiSelect.Submission(preview.batch, 80);
+        List<Long> acceptedCids = new ArrayList<>();
+        boolean dispatchCancelled = false;
+        try {
+            submission.dispatch(fullPlan, () -> SiteAuth.epoch(BILI) == dispatchEpoch, r -> {
+                if (SiteAuth.epoch(BILI) != dispatchEpoch) return false;
+                acceptedCids.add(r.cid);
+                if (r.cid == 101L) SiteAuth.bumpEpoch(BILI); // account changed right after item 1 accepted
+                return true;
+            });
+        } catch (java.util.concurrent.CancellationException expected) {
+            dispatchCancelled = true;
+        }
+        check(dispatchCancelled);
+        check(acceptedCids.equals(Collections.singletonList(101L)));
+        check(submission.added() == 1);
+        Set<Long> restored = submission.restored(Collections.emptySet());
+        check(restored.equals(new LinkedHashSet<>(Arrays.asList(102L, 103L))));
+
         System.out.println("PASS "+count+" account checks");
     }
 }

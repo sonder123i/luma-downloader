@@ -77,15 +77,32 @@ public final class GeneralTransferService extends Service {
         }
     }
 
+    /**
+     * Pure session-token pause routing (A07): only accepts a pause intent whose
+     * notification token matches the active owner session (or, after service recreation
+     * when owner is null, matches the live looked-up session). Never routes a stale
+     * notification token to a newer replacement session.
+     */
+    static GeneralDownloadManager.Session resolvePauseTarget(
+            long token,
+            GeneralDownloadManager.Session owner,
+            GeneralDownloadManager.Session lookedUp) {
+        if (token <= 0L) return null;
+        if (owner != null) {
+            return owner.token == token ? owner : null;
+        }
+        return lookedUp != null && lookedUp.token == token ? lookedUp : null;
+    }
+
     @Override public synchronized int onStartCommand(Intent intent, int flags, int startId) {
         latest = startId;
         long token = intent == null ? 0 : intent.getLongExtra(TOKEN, 0);
         GeneralDownloadManager.Session next = GeneralDownloadManager.lookup(token);
         if (PAUSE.equals(intent == null ? null : intent.getAction())) {
-            GeneralDownloadManager.Session current = owner != null ? owner : next;
-            if (current != null) {
-                events.execute(() -> { current.pauseTransfers(); refresh(); });
-            } else {
+            GeneralDownloadManager.Session target = resolvePauseTarget(token, owner, next);
+            if (target != null) {
+                events.execute(() -> { target.pauseTransfers(); refresh(); });
+            } else if (owner == null) {
                 stopSelfResult(startId);
             }
             return START_NOT_STICKY;
@@ -182,7 +199,7 @@ public final class GeneralTransferService extends Service {
             releaseLocks();
         }
         if (active != null) {
-            try { active.stop(reason); } catch (RuntimeException ignored) {}
+            try { active.stopAsync(reason); } catch (RuntimeException ignored) {}
         }
         try { stopForeground(STOP_FOREGROUND_REMOVE); } catch (RuntimeException ignored) {}
         stopSelf();
@@ -207,9 +224,9 @@ public final class GeneralTransferService extends Service {
             releaseLocks();
         }
         stopForeground(STOP_FOREGROUND_REMOVE);
-        // Run stop synchronously (guarded by session == this inside) so it cannot be stranded after shutdown.
+        // Revoke session ownership immediately under short lock and run disk/socket teardown off main thread (A08).
         if (active != null) {
-            try { active.stop("后台服务已停止，回到文件页可继续。"); } catch (RuntimeException ignored) {}
+            try { active.stopAsync("后台服务已停止，回到文件页可继续。"); } catch (RuntimeException ignored) {}
         }
         events.shutdown();
         super.onDestroy();

@@ -16,26 +16,38 @@ import static app.link.mobile.Publication.require;
 
 /** MediaStore adapter. The journal survives a failed in-memory preference edit. */
 final class MediaPublication implements Publication.Store {
-    private static final String DIR=Environment.DIRECTORY_DOWNLOADS+"/Link/";
-    private static final Uri DOWNLOADS=MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+    private static final String DIR="Download/Link/";
+    private static Uri downloadsUri(){return MediaStore.Downloads.EXTERNAL_CONTENT_URI;}
     private final ContentResolver resolver;
     private final SharedPreferences prefs;
+    private final PublicationStoreSupport.Backend backend;
     private final String owner,id;
     final File folder;
 
     MediaPublication(Context context,String id) {
         resolver=context.getContentResolver();
         owner=context.getPackageName();
-        prefs=context.getSharedPreferences(TransferService.STORE,Context.MODE_PRIVATE);
+        prefs=context.getSharedPreferences(PublicationStoreSupport.MEDIA_PREFS,Context.MODE_PRIVATE);
+        backend=null;
         this.id=id;
         folder=new File(context.getFilesDir(),"transfers/"+id);
+    }
+
+    MediaPublication(File folder,String id,String owner,PublicationStoreSupport.Backend backend) {
+        this.resolver=null;
+        this.prefs=null;
+        this.backend=backend;
+        this.owner=owner;
+        this.id=id;
+        this.folder=folder;
     }
 
     private static Uri target(String raw)throws IOException {
         Uri uri=Uri.parse(raw);
         long row=ContentUris.parseId(uri);
+        Uri downloads=downloadsUri();
         Uri primary=MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-        require(row>0 && (ContentUris.withAppendedId(DOWNLOADS,row).equals(uri)
+        require(row>0 && (ContentUris.withAppendedId(downloads,row).equals(uri)
             || ContentUris.withAppendedId(primary,row).equals(uri)));
         return uri;
     }
@@ -47,7 +59,8 @@ final class MediaPublication implements Publication.Store {
     private String[] markerArgs(Publication p){return new String[]{"link-"+p.token+"%",DIR,owner};}
 
     @Override public boolean markerExists(Publication p)throws IOException {
-        try(Cursor c=resolver.query(MediaStore.setIncludePending(DOWNLOADS),
+        if(backend!=null)return backend.markerExists(p);
+        try(Cursor c=resolver.query(MediaStore.setIncludePending(downloadsUri()),
                 new String[]{MediaColumns._ID},MARKER_WHERE,markerArgs(p),null)) {
             require(c!=null);
             return c.moveToFirst();
@@ -55,7 +68,8 @@ final class MediaPublication implements Publication.Store {
     }
 
     @Override public void discardMarkers(Publication p)throws IOException {
-        resolver.delete(DOWNLOADS,MARKER_WHERE,markerArgs(p));
+        if(backend!=null){backend.discardMarkers(p);return;}
+        resolver.delete(downloadsUri(),MARKER_WHERE,markerArgs(p));
     }
 
     private static void setMime(ContentValues values,Publication p) {
@@ -66,20 +80,23 @@ final class MediaPublication implements Publication.Store {
     }
 
     @Override public String insert(Publication p)throws IOException {
+        if(backend!=null)return backend.insert(p);
         ContentValues values=new ContentValues();
         values.put(MediaColumns.DISPLAY_NAME,p.marker());
         values.put(MediaColumns.RELATIVE_PATH,DIR);
         setMime(values,p);
         values.put(MediaColumns.IS_PENDING,1);
-        Uri uri=resolver.insert(DOWNLOADS,values);
+        Uri uri=resolver.insert(downloadsUri(),values);
         require(uri!=null);
         return target(uri.toString()).toString();
     }
 
     @Override public OutputStream output(String uri)throws IOException {
+        if(backend!=null)return backend.output(uri);
         return resolver.openOutputStream(target(uri));
     }
     @Override public InputStream input(String uri)throws IOException {
+        if(backend!=null)return backend.input(uri);
         return resolver.openInputStream(target(uri));
     }
 
@@ -107,6 +124,7 @@ final class MediaPublication implements Publication.Store {
     }
 
     @Override public Publication.Row inspect(Publication p)throws IOException {
+        if(backend!=null)return backend.inspect(p);
         Publication.Row row=identity(p);
         if(row!=null && p.size>=0) {
             try(ParcelFileDescriptor fd=resolver.openFileDescriptor(target(p.uri),"r")) {
@@ -116,6 +134,7 @@ final class MediaPublication implements Publication.Store {
         return row;
     }
     @Override public Publication.Row identity(Publication p)throws IOException {
+        if(backend!=null)return backend.identity(p);
         String[] keys={MediaColumns.OWNER_PACKAGE_NAME,MediaColumns.RELATIVE_PATH,
             MediaColumns.DISPLAY_NAME,MediaColumns.IS_PENDING};
         try(Cursor c=resolver.query(MediaStore.setIncludePending(target(p.uri)),keys,null,null,null)) {
@@ -140,6 +159,7 @@ final class MediaPublication implements Publication.Store {
     private String[] expected(Publication p){return new String[]{owner,p.marker(),DIR};}
 
     @Override public void cancelPending(Publication p)throws IOException {
+        if(backend!=null){backend.cancelPending(p);return;}
         resolver.delete(target(p.uri),ONLY_PENDING,expected(p));
         try(Cursor c=resolver.query(MediaStore.setIncludePending(target(p.uri)),
                 new String[]{MediaColumns.IS_PENDING},null,null,null)) {
@@ -151,7 +171,7 @@ final class MediaPublication implements Publication.Store {
     private boolean nameTaken(String candidate) throws IOException {
         File dir=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         if(new File(new File(dir,"Link"),candidate).exists())return true;
-        try(Cursor c=resolver.query(MediaStore.setIncludePending(DOWNLOADS),
+        try(Cursor c=resolver.query(MediaStore.setIncludePending(downloadsUri()),
                 new String[]{MediaColumns._ID},MediaColumns.DISPLAY_NAME+"=? AND "+MediaColumns.RELATIVE_PATH+"=?",
                 new String[]{candidate,DIR},null)) {
             require(c!=null);
@@ -160,6 +180,7 @@ final class MediaPublication implements Publication.Store {
     }
 
     @Override public void publish(Publication p)throws IOException {
+        if(backend!=null){backend.publish(p);return;}
         for(int attempt=0;attempt<32;attempt++) {
             String candidate=p.candidate(attempt);
             if(nameTaken(candidate))continue;
@@ -178,11 +199,23 @@ final class MediaPublication implements Publication.Store {
         throw new IOException("publish rename exhausted");
     }
 
-    @Override public String indexedUri(){return prefs.getString(id+".file",null);}
-    @Override public String indexedName(){return prefs.getString(id+".name",null);}
+    @Override public String indexedUri(){
+        return backend!=null?backend.getString(id+".file"):prefs.getString(id+".file",null);
+    }
+    @Override public String indexedName(){
+        return backend!=null?backend.getString(id+".name"):prefs.getString(id+".name",null);
+    }
     @Override public boolean index(String uri,String displayName) {
-        String previous=prefs.getString(id+".file",null);
-        if(previous!=null && !uri.equals(previous))return false;
+        String previous=indexedUri();
+        if(!PublicationStoreSupport.canCommitReceipt(previous,uri))return false;
+        if(backend!=null) {
+            Map<String,String> puts=new LinkedHashMap<>();
+            puts.put(id+".receipt",UUID.randomUUID().toString());
+            puts.put(id+".name",displayName);
+            puts.put(id,"已完成 · Download / Link");
+            puts.put(id+".file",uri);
+            return backend.commitStrings(puts,TaskIndex.finished(id));
+        }
         // Force a different generation on every retry, even after commit(false).
         if(!prefs.edit().putString(id+".receipt",UUID.randomUUID().toString())
                 .putString(id+".name",displayName).putString(id,"已完成 · Download / Link")
@@ -221,6 +254,22 @@ final class MediaPublication implements Publication.Store {
     Publication.State reconcile() {
         Publication.State result=Publication.recover(folder,this);
         if(result!=Publication.State.FREE)return result;
-        return prefs.contains(id+".file")?Publication.State.SAVED:Publication.State.FREE;
+        return indexedUri()!=null?Publication.State.SAVED:Publication.State.FREE;
+    }
+
+    PublicationStoreSupport.ReceiptStatus receiptStatus() {
+        String uri=indexedUri();
+        if(uri==null || uri.isEmpty())return PublicationStoreSupport.ReceiptStatus.UNPUBLISHED;
+        if(backend!=null)return backend.queryPublishedStatus(uri);
+        try(Cursor c=resolver.query(MediaStore.setIncludePending(target(uri)),
+                new String[]{MediaColumns.IS_PENDING},null,null,null)) {
+            if(c==null)return PublicationStoreSupport.ReceiptStatus.UNAVAILABLE;
+            if(!c.moveToFirst())return PublicationStoreSupport.ReceiptStatus.MISSING_AFTER_PUBLISH;
+            if(c.getColumnCount()!=1 || c.isNull(0) || c.getInt(0)!=0)
+                return PublicationStoreSupport.ReceiptStatus.UNAVAILABLE;
+            return PublicationStoreSupport.ReceiptStatus.PRESENT;
+        } catch(IOException | RuntimeException unavailable) {
+            return PublicationStoreSupport.ReceiptStatus.UNAVAILABLE;
+        }
     }
 }
