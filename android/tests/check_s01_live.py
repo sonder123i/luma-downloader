@@ -20,7 +20,7 @@ out_dir = root / ".tmp" / "android-alignment" / "S01"
 out_dir.mkdir(parents=True, exist_ok=True)
 
 sources = [
-    "TransferQueue.java", "RangeFile.java", "SegmentedRangeDownloader.java",
+    "TransferQueue.java", "RetryBudget.java", "RangeFile.java", "SegmentedRangeDownloader.java",
     "TaskIndex.java", "ServiceExit.java",
 ]
 (root / ".tmp").mkdir(exist_ok=True)

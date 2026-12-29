@@ -37,6 +37,7 @@ def range_ok_output():
         'PASS stable representation identity resumes across signed URL change [full, bytes=300000-]',
         'PASS SocketTimeout retries and probe timeout single-stream fallback',
         'PASS transient 503 retry vs non-retry 403/404/LowSpace',
+        'PASS A01 delayed truncation preserves checkpoint on failed fallback and replaces cleanly',
     ])
     return "\n".join(lines) + "\n"
 
@@ -524,7 +525,7 @@ class RunJvmTest(unittest.TestCase):
     # -- rework counterexamples -----------------------------------------
 
     def test_range_requires_unique_ordered_scenario_identifiers(self):
-        repeated = "PASS mode 0 []\n" * 19
+        repeated = "PASS mode 0 []\n" * run_jvm.RANGE_REFERENCE
         lines = RANGE_OK.splitlines()
         cases = {
             "repeated_mode_0": repeated,

@@ -27,6 +27,19 @@ interface ComicSource {
             throws ComicSourceException;
     byte[] fetchPage(PageSpec spec, CancelToken cancel) throws ComicSourceException;
 
+    /**
+     * Stream a comic page directly into dest file to avoid whole-image heap buffering (A08).
+     * Mock sources may keep implementing fetchPage(); streaming sources override this method.
+     */
+    default void fetchPageToFile(PageSpec spec, java.io.File dest, CancelToken cancel)
+            throws ComicSourceException, IOException {
+        byte[] bytes = fetchPage(spec, cancel);
+        if (bytes == null || bytes.length == 0) {
+            throw new ComicSourceException("page_invalid", "图片内容为空", false);
+        }
+        java.nio.file.Files.write(dest.toPath(), bytes);
+    }
+
     /** Cooperative cancellation token shared with source network loops. */
     final class CancelToken {
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
@@ -36,8 +49,25 @@ interface ComicSource {
         private long epoch;
 
         public void cancel() {
+            Runnable close = beginCancel();
+            if (close != null) close.run();
+        }
+
+        /** Marks cancelled immediately and returns any socket disconnect work for off-main execution. */
+        Runnable beginCancel() {
             cancelled.set(true);
-            interruptRequests();
+            HttpURLConnection[] open;
+            synchronized (this) {
+                epoch++;
+                open = sockets.toArray(new HttpURLConnection[0]);
+                notifyAll();
+            }
+            if (open.length == 0) return null;
+            return () -> {
+                for (HttpURLConnection c : open) {
+                    try { c.disconnect(); } catch (RuntimeException ignored) {}
+                }
+            };
         }
 
         void setHeld(boolean value) { change(value, true); }

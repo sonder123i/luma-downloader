@@ -8,6 +8,7 @@ root = Path(__file__).resolve().parents[1]
 jdk = Path(os.environ["JAVA_HOME"]) / "bin"
 with tempfile.TemporaryDirectory() as folder:
     subprocess.run([jdk/"javac.exe", "-encoding", "UTF-8", "-d", folder,
+                    root/"src/app/link/mobile/RetryBudget.java",
                     root/"src/app/link/mobile/RangeFile.java",
                     root/"src/app/link/mobile/SegmentedRangeDownloader.java",
                     root/"src/app/link/mobile/MediaFailover.java",

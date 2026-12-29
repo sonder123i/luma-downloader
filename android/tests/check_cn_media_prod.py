@@ -20,6 +20,7 @@ SOURCES = [
     MOBILE / "RecoveryPlan.java",
     MOBILE / "DirectBatch.java",
     MOBILE / "MediaFailover.java",
+    MOBILE / "RetryBudget.java",
     MOBILE / "RangeFile.java",
     MOBILE / "SegmentedRangeDownloader.java",
     MOBILE / "DocumentCopy.java",

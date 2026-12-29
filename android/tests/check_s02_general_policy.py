@@ -21,8 +21,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / ".tmp", prefix="s02-gen-policy-") as work:
         sources = [SRC / (name + ".java") for name in (
             "GeneralDownloadManager", "TransferWakeLock", "NetPolicy", "NetHold", "GeneralFileTransfer",
-            "GeneralFilePlan", "RangeFile", "DiskSpace", "SegmentedRangeDownloader", "Publication",
-            "TaskSnapshot", "TransferQueue", "TaskIndex",
+            "GeneralFilePlan", "RetryBudget", "RangeFile", "DiskSpace", "SegmentedRangeDownloader", "Publication",
+            "PublicationStoreSupport", "ComicResourceBudget", "TaskSnapshot", "TransferQueue", "TaskIndex",
         )]
         stubs = dict(STUBS)
         stubs["app.link.mobile.GeneralStore"] = GENERAL_STORE_DOUBLE

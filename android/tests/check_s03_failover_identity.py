@@ -35,6 +35,7 @@ with tempfile.TemporaryDirectory(dir=root / ".tmp", prefix="s03-failover-identit
     subprocess.run(
         [
             str(javac), "-J-Xmx256m", "-encoding", "UTF-8", "-d", work,
+            str(src / "RetryBudget.java"),
             str(src / "RangeFile.java"),
             str(src / "SegmentedRangeDownloader.java"),
             str(src / "MediaFailover.java"),

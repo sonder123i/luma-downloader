@@ -272,11 +272,15 @@ final class ComicDownloadJob {
     }
 
     void cancel() {
+        Runnable disconnect;
         synchronized (lock) {
             cancelled = true;
             paused = false;
-            token.cancel();
+            disconnect = token.beginCancel();
             lock.notifyAll();
+        }
+        if (disconnect != null) {
+            ComicResourceBudget.runAsyncCleanup(disconnect);
         }
     }
 
@@ -542,12 +546,7 @@ final class ComicDownloadJob {
         emit();
 
         ComicPlan.Page[] ordered = new ComicPlan.Page[specs.size()];
-        int workers = Math.min(8, Math.max(1, specs.size()));
-        ExecutorService pool = Executors.newFixedThreadPool(workers, r -> {
-            Thread t = new Thread(r, "comic-page-dl");
-            t.setDaemon(true);
-            return t;
-        });
+        ExecutorService pool = ComicResourceBudget.pagePool();
         AtomicReference<Exception> firstError = new AtomicReference<>();
         List<Future<?>> futures = new ArrayList<>(specs.size());
         try {
@@ -555,6 +554,7 @@ final class ComicDownloadJob {
                 final int idx = i;
                 final ComicSource.PageSpec spec = specs.get(i);
                 futures.add(pool.submit(() -> {
+                    boolean acquired = false;
                     try {
                         if (firstError.get() != null) return;
                         checkpoint();
@@ -575,12 +575,15 @@ final class ComicDownloadJob {
                             }
                         }
                         if (cached == null) {
-                            byte[] bytes = fetchWithRetry(spec);
+                            if (!ComicResourceBudget.acquirePagePermit(token::isCancelled)) {
+                                throw new CancelledException();
+                            }
+                            acquired = true;
                             checkpoint();
                             File tmp = new File(chCache, String.format(Locale.ROOT, ".part-%04d-%s.tmp", spec.ordinal, UUID.randomUUID()));
                             try {
-                                info = ComicImage.inspectBytes(bytes, 50_000_000L);
-                                Files.write(tmp.toPath(), bytes);
+                                info = fetchToFileWithRetry(spec, tmp);
+                                checkpoint();
                                 File dst = new File(chCache, String.format(Locale.ROOT, "%04d%s", spec.ordinal, info.ext));
                                 Files.move(tmp.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
                                 cached = dst;
@@ -596,6 +599,8 @@ final class ComicDownloadJob {
                         emit();
                     } catch (Exception e) {
                         firstError.compareAndSet(null, e);
+                    } finally {
+                        if (acquired) ComicResourceBudget.releasePagePermit();
                     }
                 }));
             }
@@ -611,7 +616,7 @@ final class ComicDownloadJob {
                 }
             }
         } finally {
-            pool.shutdownNow();
+            for (Future<?> f : futures) f.cancel(true);
         }
         Exception err = firstError.get();
         if (err != null) throw err;
@@ -621,6 +626,33 @@ final class ComicDownloadJob {
             result.add(p);
         }
         return result;
+    }
+
+    private ComicImage.Info fetchToFileWithRetry(ComicSource.PageSpec spec, File dest) throws Exception {
+        Exception last = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            checkpoint();
+            try {
+                source.fetchPageToFile(spec, dest, token);
+                if (cancelled || token.isCancelled()) throw new CancelledException();
+                return ComicImage.inspect(dest, 50_000_000L);
+            } catch (ComicSourceException e) {
+                if ("cancelled".equals(e.code)) {
+                    cancelled = true;
+                    throw new CancelledException();
+                }
+                last = e;
+                if (!e.retryable || attempt == 2) throw e;
+            } catch (CancelledException e) {
+                throw e;
+            } catch (Exception e) {
+                last = e;
+                if (attempt == 2) throw e;
+            }
+            try { Thread.sleep(80L * (attempt + 1)); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+        throw last;
     }
 
     private byte[] fetchWithRetry(ComicSource.PageSpec spec) throws Exception {

@@ -16,7 +16,7 @@ java = jdk_bin / ("java.exe" if os.name == "nt" else "java")
 with tempfile.TemporaryDirectory(dir=root / ".tmp", prefix="s02-offline60-") as work:
     subprocess.run(
         [str(javac), "-J-Duser.language=en", "-J-Xmx256m", "-encoding", "UTF-8", "-d", work,
-         str(mobile / "TransferQueue.java"), str(mobile / "RangeFile.java"), str(mobile / "SegmentedRangeDownloader.java"),
+         str(mobile / "TransferQueue.java"), str(mobile / "RetryBudget.java"), str(mobile / "RangeFile.java"), str(mobile / "SegmentedRangeDownloader.java"),
          str(mobile / "NetPolicy.java"), str(mobile / "NetHold.java"), str(tests / "S02OfflineRangeChecks.java")],
         check=True, timeout=60,
     )

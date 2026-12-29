@@ -35,6 +35,8 @@ def main() -> int:
         out = work / "classes"
         out.mkdir()
         files = [
+            src / "DiskSpace.java",
+            src / "RetryBudget.java",
             src / "RangeFile.java",
             src / "SegmentedRangeDownloader.java",
             src / "GeneralFilePlan.java",
