@@ -83,11 +83,8 @@ def main():
     javac = jdk_bin / ("javac.exe" if os.name == "nt" else "javac")
     java = jdk_bin / ("java.exe" if os.name == "nt" else "java")
     with tempfile.TemporaryDirectory(dir=ROOT / ".tmp", prefix="s01-general-") as work:
-        sources = [SRC / (name + ".java") for name in (
-            "GeneralDownloadManager", "TransferWakeLock", "NetPolicy", "NetHold", "GeneralFileTransfer",
-            "GeneralFilePlan", "RetryBudget", "RangeFile", "DiskSpace", "SegmentedRangeDownloader", "Publication",
-            "PublicationStoreSupport", "ComicResourceBudget", "TaskSnapshot", "TransferQueue", "TaskIndex",
-        )]
+        from jvm_sources import GENERAL_MANAGER_CORE, java_paths
+        sources = java_paths(GENERAL_MANAGER_CORE)
         stubs = dict(STUBS)
         stubs["app.link.mobile.GeneralStore"] = GENERAL_STORE_DOUBLE
         for qualified, body in stubs.items():

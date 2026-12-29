@@ -796,5 +796,39 @@ class RunJvmTest(unittest.TestCase):
         self.assertNotIn("SENTINEL-PATH-JDK", (out + err).upper())
 
 
+class JvmSourcesContractTest(unittest.TestCase):
+    def test_shared_source_groups_exist_and_scripts_use_shared_manifest(self):
+        import jvm_sources
+
+        for group_name, entries in jvm_sources.GROUPS.items():
+            resolved = jvm_sources.java_paths(entries)
+            self.assertEqual(len(resolved), len(entries), group_name)
+            for path in resolved:
+                self.assertTrue(path.is_file(), f"{group_name}: missing {path}")
+
+        self.assertEqual(
+            jvm_sources.java_paths("RangeFile", "RangeFile.java"),
+            jvm_sources.java_paths("RangeFile"),
+        )
+        with self.assertRaises(FileNotFoundError):
+            jvm_sources.java_paths("DefinitelyMissingAndroidSourceClass")
+
+        scripts_dir = Path(__file__).resolve().parent
+        managed_scripts = (
+            "check_range.py",
+            "check_segmented.py",
+            "check_general_download.py",
+            "check_general_manager.py",
+            "check_s01_general.py",
+            "check_s01_live.py",
+            "check_s02_general_policy.py",
+            "check_s02_offline60.py",
+            "check_s03_failover_identity.py",
+        )
+        for name in managed_scripts:
+            text = (scripts_dir / name).read_text(encoding="utf-8")
+            self.assertIn("from jvm_sources import", text, f"{name} should use shared jvm_sources")
+
+
 if __name__ == "__main__":
     unittest.main()

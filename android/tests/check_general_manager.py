@@ -165,13 +165,12 @@ STUBS = {
 
 
 def main():
+    import sys
+    sys.path.insert(0, str(TEST))
+    from jvm_sources import GENERAL_MANAGER_CORE, GENERAL_TRANSFER_SERVICE_CORE, java_paths
     (ROOT / ".tmp").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / ".tmp", prefix="manager-") as work:
-        sources = [SRC / (name + ".java") for name in (
-            "GeneralDownloadManager", "TransferWakeLock", "NetPolicy", "NetHold", "GeneralFileTransfer", "GeneralFilePlan", "RetryBudget", "RangeFile", "DiskSpace",
-            "SegmentedRangeDownloader", "Publication", "PublicationStoreSupport", "ComicResourceBudget",
-            "TaskSnapshot", "TransferQueue", "TaskIndex",
-        )]
+        sources = java_paths(GENERAL_MANAGER_CORE)
         for qualified, body in STUBS.items():
             package, name = qualified.rsplit(".", 1)
             file = Path(work, name + ".java")
@@ -237,26 +236,11 @@ public final class A07ServiceSessionChecks {
     }
 }
 """, encoding="utf-8")
-            a07_sources = [SRC / (name + ".java") for name in (
-                "GeneralTransferService", "GeneralDownloadManager", "GeneralStore", "Publication",
-                "PublicationStoreSupport", "ComicResourceBudget", "TransferWakeLock", "NetPolicy",
-                "NetHold", "NetGuard", "GeneralFileTransfer", "GeneralFilePlan", "RetryBudget", "RangeFile",
-                "DiskSpace", "SegmentedRangeDownloader", "ResumeLink", "TaskSnapshot", "TransferQueue",
-                "TaskIndex", "Sources", "SiteAuth", "JoinTracks", "FastMp4", "CnMediaModels",
-                "CnMediaGuard", "TrackMerger", "MediaPublication", "TransferService",
-                "PublicMedia", "RecoveryPlan", "DirectBatch", "DocumentCopy", "BiliSidecar",
-                "WebStreams", "SingleFileIntegrity", "BiliMultiSelect", "ShareParser",
-            )]
-            # Only compile what GeneralTransferService directly needs (no MainActivity/Compose):
-            # Stub MainActivity & TransferService.CHANNEL cleanly if needed? Actually GeneralTransferService only references MainActivity.class and TransferService.CHANNEL!
             Path(a07_work, "MainActivity.java").write_text("package app.link.mobile; public class MainActivity {}", encoding="utf-8")
             Path(a07_work, "TransferService.java").write_text('package app.link.mobile; public class TransferService { static final String CHANNEL = "transfers"; }', encoding="utf-8")
-            a07_min_sources = [SRC / (name + ".java") for name in (
-                "GeneralTransferService", "GeneralDownloadManager", "GeneralStore", "Publication",
-                "PublicationStoreSupport", "ComicResourceBudget", "TransferWakeLock", "NetPolicy",
-                "NetHold", "NetGuard", "GeneralFileTransfer", "GeneralFilePlan", "RetryBudget", "RangeFile",
-                "DiskSpace", "SegmentedRangeDownloader", "ResumeLink",
-            )] + [Path(a07_work, "MainActivity.java"), Path(a07_work, "TransferService.java"), a07_test]
+            a07_min_sources = java_paths(GENERAL_TRANSFER_SERVICE_CORE) + [
+                Path(a07_work, "MainActivity.java"), Path(a07_work, "TransferService.java"), a07_test,
+            ]
             subprocess.run([
                 "javac", "-J-Duser.language=en", "-J-Xmx256m", "-encoding", "UTF-8",
                 "-d", str(a07_work), "-cp", str(platforms[-1]), *map(str, a07_min_sources),
