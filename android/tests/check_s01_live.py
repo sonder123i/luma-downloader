@@ -19,15 +19,16 @@ if not javac.exists():
 out_dir = root / ".tmp" / "android-alignment" / "S01"
 out_dir.mkdir(parents=True, exist_ok=True)
 
-sources = [
-    "TransferQueue.java", "RangeFile.java", "SegmentedRangeDownloader.java",
-    "TaskIndex.java", "ServiceExit.java",
-]
+import sys
+sys.path.insert(0, str(tests))
+from jvm_sources import RANGE_CORE, java_paths
+
 (root / ".tmp").mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(dir=root / ".tmp", prefix="s01-live-") as work:
     subprocess.run(
         [str(javac), "-J-Xmx256m", "-encoding", "UTF-8", "-d", work,
-         *[str(mobile / s) for s in sources], str(tests / "S01QueueLiveChecks.java")],
+         *map(str, java_paths("TransferQueue", RANGE_CORE, "TaskIndex", "ServiceExit")),
+         str(tests / "S01QueueLiveChecks.java")],
         check=True, timeout=60,
     )
     subprocess.run(

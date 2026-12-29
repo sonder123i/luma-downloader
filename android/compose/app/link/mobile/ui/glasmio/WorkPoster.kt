@@ -270,19 +270,23 @@ internal fun OutputDetails(
 internal fun QualityStrip(stream: PublicMedia.Stream, busy: Boolean, openAll: () -> Unit, choose: (Int) -> Unit) {
     val p = LumaTheme.palette
     val context = LocalContext.current
-    val biliLoggedIn by produceState(initialValue = true, key1 = stream) {
+    val biliAuthStatus by produceState(initialValue = false to false, key1 = stream) {
         value = withContext(Dispatchers.IO) {
-            runCatching { AccountVault.instance.hasRecord(SiteAuth.Site.BILI) }.getOrDefault(false)
+            val hasRecord = runCatching { AccountVault.instance.hasRecord(SiteAuth.Site.BILI) }.getOrDefault(false)
+            val hasValid = if (hasRecord) {
+                runCatching { AccountVault.instance.read(SiteAuth.Site.BILI) != null }.getOrDefault(false)
+            } else false
+            hasRecord to hasValid
         }
     }
     val openAccounts: () -> Unit = {
         context.startActivity(Intent(context, AccountsActivity::class.java))
     }
     val choices = stream.choices.entries.sortedByDescending { it.key }
-    val lockedTiers = remember(choices, biliLoggedIn) {
-        if (biliLoggedIn) emptyList()
-        else listOf(120 to "4K", 80 to "1080P").filter { (qn, _) -> choices.none { it.key >= qn } }
+    val guidance = remember(stream, biliAuthStatus) {
+        BiliQualityGuidance.describe(stream, biliAuthStatus.first, biliAuthStatus.second)
     }
+    val lockedTiers = guidance.lockedTiers
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(stream) {
         val target = choices.indexOfFirst { it.key == stream.quality }.coerceAtLeast(0)
@@ -296,7 +300,7 @@ internal fun QualityStrip(stream: PublicMedia.Stream, busy: Boolean, openAll: ()
             if (choices.size > 1) TextButton(onClick = openAll, enabled = !busy) { Text("全部画质") }
         }
         LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(lockedTiers, key = { "locked_${it.first}" }) { (_, label) ->
+            items(lockedTiers, key = { "locked_${it.quality}" }) { tier ->
                 Surface(
                     onClick = openAccounts,
                     shape = CircleShape,
@@ -309,7 +313,7 @@ internal fun QualityStrip(stream: PublicMedia.Stream, busy: Boolean, openAll: ()
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(12.dp), tint = p.textMuted)
-                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = p.textSecondary)
+                        Text(tier.label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = p.textSecondary)
                     }
                 }
             }
@@ -325,9 +329,11 @@ internal fun QualityStrip(stream: PublicMedia.Stream, busy: Boolean, openAll: ()
                 )
             }
         }
-        if (!biliLoggedIn) {
+        if (guidance.showBanner()) {
+            val interactive = guidance.actionLabel.isNotEmpty()
             Surface(
-                onClick = openAccounts,
+                onClick = { if (interactive) openAccounts() },
+                enabled = interactive,
                 shape = RoundedCornerShape(10.dp),
                 color = p.textPrimary.copy(alpha = if (p.isDark) 0.06f else 0.032f),
                 modifier = Modifier.fillMaxWidth(),
@@ -344,17 +350,19 @@ internal fun QualityStrip(stream: PublicMedia.Stream, busy: Boolean, openAll: ()
                         tint = p.textMuted,
                     )
                     Text(
-                        text = "登录 B 站即可解锁高画质",
+                        text = guidance.bannerText,
                         fontSize = 12.sp,
                         color = p.textSecondary,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = "去登录 ›",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = p.textPrimary,
-                    )
+                    if (interactive) {
+                        Text(
+                            text = guidance.actionLabel,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = p.textPrimary,
+                        )
+                    }
                 }
             }
         }

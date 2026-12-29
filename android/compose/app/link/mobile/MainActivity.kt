@@ -74,7 +74,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -113,6 +112,11 @@ import app.link.mobile.ui.theme.LumaTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: LinkViewModel by viewModels()
+
+    override fun onPause() {
+        AndroidUpdateManager.onActivityPause()
+        super.onPause()
+    }
 
     override fun onResume() {
         super.onResume()
@@ -278,7 +282,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (intent.action == AndroidUpdateService.ACTION_OPEN_UPDATE) {
-            AndroidUpdateManager.requestOpenDialog()
+            AndroidUpdateManager.openNotification(this, intent.getStringExtra("ready_token"))
             return
         }
         if (intent.action == Intent.ACTION_SEND && intent.type?.substringBefore(';')?.trim().equals("text/plain", ignoreCase = true)) {
@@ -298,36 +302,23 @@ private fun LinkAppShell(
     onPickDocuments: () -> Unit,
 ) {
     var showAbout by remember { mutableStateOf(false) }
-    var updateReminder by remember { mutableStateOf<AndroidUpdateManifest?>(null) }
-    val openUpdateRequest by AndroidUpdateManager.openRequests.collectAsStateWithLifecycle()
-    var handledOpenRequest by remember { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val comicController = androidx.lifecycle.viewmodel.compose.viewModel<ComicSession>().controller
     val comicUiState by comicController.state.collectAsStateWithLifecycle()
     val generalController: GeneralDownloadController = androidx.lifecycle.viewmodel.compose.viewModel()
     val p = LumaTheme.palette
-    val imeVisible = WindowInsets.isImeVisible
-
-    suspend fun bestUpdateCandidate(): AndroidUpdateManifest? {
-        val currentCode = AndroidUpdater.currentVersionCode(context)
-        val restored = AndroidUpdateManager.restorableManifest(context)
-        val checked = runCatching { AndroidUpdater.check(context) }.getOrNull()
-        return listOfNotNull(restored, checked)
-            .filter { it.versionCode > currentCode }
-            .maxByOrNull { it.versionCode }
-    }
-
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(1_000)
-        updateReminder = bestUpdateCandidate()
-    }
-
-    LaunchedEffect(openUpdateRequest) {
-        if (openUpdateRequest > handledOpenRequest) {
-            handledOpenRequest = openUpdateRequest
-            updateReminder = bestUpdateCandidate()
+    val shellView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(shellView, p.isDark) {
+        val window = (shellView.context as? android.app.Activity)?.window
+            ?: (context as? android.app.Activity)?.window
+        if (window != null) {
+            val bars = androidx.core.view.WindowCompat.getInsetsController(window, shellView)
+            bars.isAppearanceLightStatusBars = !p.isDark
+            bars.isAppearanceLightNavigationBars = !p.isDark
         }
+        onDispose { }
     }
+    val imeVisible = WindowInsets.isImeVisible
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 840.dp
@@ -522,74 +513,10 @@ private fun LinkAppShell(
                             .weight(0.45f)
                             .fillMaxHeight(),
                     ) {
-                        GeminiWorkspace(
+                        GeminiWorkspaceFor(
                             uiState = uiState,
-                            onInputChange = viewModel::onInputChange,
-                            onClearInput = viewModel::clearInput,
-                            onPasteAndIdentify = viewModel::pasteAndIdentify,
-                            onIdentify = { viewModel.identify() },
-                            onToggleDirectOption = viewModel::toggleDirectOption,
-                            onToggleAllBatch = viewModel::toggleAllBatchPicks,
-                            onPrepareBatchSummary = viewModel::prepareBatchSummary,
-                            onDownloadDirectSingle = viewModel::downloadDirectSingle,
-                            onCancelDirectSeal = viewModel::cancelDirectSeal,
-                            onDownloadDropbox = viewModel::downloadDropbox,
-                            onCancelDropbox = viewModel::cancelDropbox,
-                            onInspectBili = viewModel::inspectBiliVideo,
-                            onCancelBili = viewModel::cancelBiliInspect,
-                            onOpenBiliPartPicker = viewModel::openBiliPartPicker,
-                            onOpenBiliMultiPicker = viewModel::openBiliMultiPicker,
-                            onConfirmBiliMulti = viewModel::confirmBiliMultiEnqueue,
-                            onCancelBiliBatch = viewModel::cancelBiliBatchEnqueue,
-                            onOpenBiliQualityPicker = viewModel::openBiliQualityPicker,
-                            onLoadBiliStream = viewModel::loadBiliStream,
-                            onCancelBiliStream = viewModel::cancelBiliStream,
-                            onEnqueueBili = viewModel::enqueueBili,
-                                onBiliAttachment = viewModel::enqueueBiliAttachment,
-                                onEnqueueBiliAudio = viewModel::enqueueBiliAudio,
-                            onBiliWifi = viewModel::setBiliWifiOnly,
-                            onBiliPart = viewModel::selectBiliPart,
-                            onEnqueueWeb = viewModel::enqueueWeb,
-                            onInspectCnMedia = viewModel::inspectCnMedia,
-                            onCancelCnMedia = viewModel::cancelCnMedia,
-                            onToggleCnItem = viewModel::toggleCnItem,
-                            onCnMissing = viewModel::selectCnMissing,
-                            onCnGroup = viewModel::selectCnGroup,
-                            onSelectAllCnItems = viewModel::selectAllCnItems,
-                            onClearAllCnItems = viewModel::clearAllCnItems,
-                            onPreviewCnItem = viewModel::previewCnItem,
-                            onToggleCnWifiOnly = viewModel::toggleCnWifiOnly,
-                            onEnqueueCnMedia = viewModel::enqueueCnMedia,
-                            onCopyCode = viewModel::copyExtractionCode,
-                            onOpenShareUrl = viewModel::openExternalShare,
-                            onOpenPanSheet = viewModel::openPanSheet,
+                            viewModel = viewModel,
                             onPickDocuments = onPickDocuments,
-                            onCancelDocuments = viewModel::cancelDocuments,
-                            onInspectBiliList = viewModel::inspectBiliList,
-                            onCancelBiliList = viewModel::cancelBiliList,
-                            onToggleBiliListItem = viewModel::toggleBiliListItem,
-                            onSelectBiliListVisible = viewModel::setBiliListVisible,
-                            onExpandArchive = viewModel::expandArchive,
-                            onSetBiliListOutput = viewModel::setBiliListOutput,
-                            onSetBiliListQuality = viewModel::setBiliListQuality,
-                            onSetBiliListWifi = viewModel::setBiliListWifi,
-                            onEnqueueBiliList = viewModel::enqueueBiliList,
-                            onInspectBiliOpus = viewModel::inspectBiliOpus,
-                            onCancelBiliOpus = viewModel::cancelBiliOpus,
-                            onToggleBiliOpusItem = viewModel::toggleBiliOpusItem,
-                            onSelectBiliOpusAll = viewModel::setBiliOpusAll,
-                            onBiliOpusIncludeLive = viewModel::setBiliOpusIncludeLive,
-                            onBiliOpusWifi = viewModel::setBiliOpusWifi,
-                            onEnqueueBiliOpus = viewModel::enqueueBiliOpus,
-                            onToggleCnSeriesEpisode = viewModel::toggleCnSeriesEpisode,
-                            onCancelCnSeries = viewModel::cancelCnSeries,
-                            onSelectAllCnSeries = viewModel::selectAllCnSeries,
-                            onResolveCnSeries = viewModel::resolveCnSeriesSelection,
-                            onMissingCnSeries = viewModel::selectMissingCnSeries,
-                            onClearCnSeriesResolved = viewModel::clearCnSeriesResolved,
-                            onToggleCnSeriesResolvedItem = viewModel::toggleCnSeriesResolvedItem,
-                            onCnSeriesWifi = viewModel::toggleCnSeriesWifi,
-                            onEnqueueCnSeries = viewModel::enqueueCnSeries,
                         )
                     }
                     VerticalDivider(
@@ -640,74 +567,10 @@ private fun LinkAppShell(
                 ) { currentTab ->
                     when (currentTab) {
                         MainTab.CREATE -> {
-                            GeminiWorkspace(
+                            GeminiWorkspaceFor(
                                 uiState = uiState,
-                                onInputChange = viewModel::onInputChange,
-                                onClearInput = viewModel::clearInput,
-                                onPasteAndIdentify = viewModel::pasteAndIdentify,
-                                onIdentify = { viewModel.identify() },
-                                onToggleDirectOption = viewModel::toggleDirectOption,
-                                onToggleAllBatch = viewModel::toggleAllBatchPicks,
-                                onPrepareBatchSummary = viewModel::prepareBatchSummary,
-                                onDownloadDirectSingle = viewModel::downloadDirectSingle,
-                                onCancelDirectSeal = viewModel::cancelDirectSeal,
-                                onDownloadDropbox = viewModel::downloadDropbox,
-                                onCancelDropbox = viewModel::cancelDropbox,
-                                onInspectBili = viewModel::inspectBiliVideo,
-                                onCancelBili = viewModel::cancelBiliInspect,
-                                onOpenBiliPartPicker = viewModel::openBiliPartPicker,
-                                onOpenBiliMultiPicker = viewModel::openBiliMultiPicker,
-                                onConfirmBiliMulti = viewModel::confirmBiliMultiEnqueue,
-                                onCancelBiliBatch = viewModel::cancelBiliBatchEnqueue,
-                                onOpenBiliQualityPicker = viewModel::openBiliQualityPicker,
-                                onLoadBiliStream = viewModel::loadBiliStream,
-                                onCancelBiliStream = viewModel::cancelBiliStream,
-                                onEnqueueBili = viewModel::enqueueBili,
-                                onBiliAttachment = viewModel::enqueueBiliAttachment,
-                                onEnqueueBiliAudio = viewModel::enqueueBiliAudio,
-                            onBiliWifi = viewModel::setBiliWifiOnly,
-                            onBiliPart = viewModel::selectBiliPart,
-                                onEnqueueWeb = viewModel::enqueueWeb,
-                                onInspectCnMedia = viewModel::inspectCnMedia,
-                                onCancelCnMedia = viewModel::cancelCnMedia,
-                                onToggleCnItem = viewModel::toggleCnItem,
-                                onCnMissing = viewModel::selectCnMissing,
-                                onCnGroup = viewModel::selectCnGroup,
-                                onSelectAllCnItems = viewModel::selectAllCnItems,
-                                onClearAllCnItems = viewModel::clearAllCnItems,
-                                onPreviewCnItem = viewModel::previewCnItem,
-                                onToggleCnWifiOnly = viewModel::toggleCnWifiOnly,
-                                onEnqueueCnMedia = viewModel::enqueueCnMedia,
-                                onCopyCode = viewModel::copyExtractionCode,
-                                onOpenShareUrl = viewModel::openExternalShare,
-                                onOpenPanSheet = viewModel::openPanSheet,
+                                viewModel = viewModel,
                                 onPickDocuments = onPickDocuments,
-                                onCancelDocuments = viewModel::cancelDocuments,
-                            onInspectBiliList = viewModel::inspectBiliList,
-                            onCancelBiliList = viewModel::cancelBiliList,
-                            onToggleBiliListItem = viewModel::toggleBiliListItem,
-                            onSelectBiliListVisible = viewModel::setBiliListVisible,
-                            onExpandArchive = viewModel::expandArchive,
-                            onSetBiliListOutput = viewModel::setBiliListOutput,
-                            onSetBiliListQuality = viewModel::setBiliListQuality,
-                            onSetBiliListWifi = viewModel::setBiliListWifi,
-                            onEnqueueBiliList = viewModel::enqueueBiliList,
-                            onInspectBiliOpus = viewModel::inspectBiliOpus,
-                            onCancelBiliOpus = viewModel::cancelBiliOpus,
-                            onToggleBiliOpusItem = viewModel::toggleBiliOpusItem,
-                            onSelectBiliOpusAll = viewModel::setBiliOpusAll,
-                            onBiliOpusIncludeLive = viewModel::setBiliOpusIncludeLive,
-                            onBiliOpusWifi = viewModel::setBiliOpusWifi,
-                            onEnqueueBiliOpus = viewModel::enqueueBiliOpus,
-                            onToggleCnSeriesEpisode = viewModel::toggleCnSeriesEpisode,
-                            onCancelCnSeries = viewModel::cancelCnSeries,
-                            onSelectAllCnSeries = viewModel::selectAllCnSeries,
-                            onResolveCnSeries = viewModel::resolveCnSeriesSelection,
-                            onMissingCnSeries = viewModel::selectMissingCnSeries,
-                            onClearCnSeriesResolved = viewModel::clearCnSeriesResolved,
-                            onToggleCnSeriesResolvedItem = viewModel::toggleCnSeriesResolvedItem,
-                            onCnSeriesWifi = viewModel::toggleCnSeriesWifi,
-                            onEnqueueCnSeries = viewModel::enqueueCnSeries,
                             )
                         }
 
@@ -812,13 +675,7 @@ private fun LinkAppShell(
             AboutSheet(onDismiss = { showAbout = false })
         }
 
-        updateReminder?.let { manifest ->
-            AndroidUpdateDialog(
-                manifest = manifest,
-                currentVersion = AndroidUpdater.currentVersionName(context),
-                onDismiss = { updateReminder = null },
-            )
-        }
+        AndroidUpdateHost(uiState, comicUiState, generalController, showAbout || imeVisible || uiState.tab == MainTab.COMICS)
 
         LumaToastHost(
             controller = toastController,
@@ -997,5 +854,73 @@ private fun LumaDockItem(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
+    }
+}
+
+
+@Composable
+internal fun AndroidUpdateHost(
+    ui: LinkUiState,
+    comic: ComicUiState,
+    general: GeneralDownloadController,
+    interacting: Boolean,
+) {
+    val files by general.state.collectAsStateWithLifecycle()
+    val busy = !files.ready || ui.runningCount > 0 || ui.queuedCount > 0 || files.submitting ||
+        files.tasks.any { it.canPause || it.status == "saving" } ||
+        comic.tasks.any { it.canPause || it.status in setOf("queued", "running", "packaging", "verifying", "saving") }
+    androidx.compose.runtime.SideEffect { AndroidUpdateManager.tasksBusy.value = busy }
+    val quiet = !busy && !interacting && !comic.busy && !ui.docLoading &&
+        !ui.panSheet.visible && ui.batchModal == null && ui.docModal == null &&
+        ui.biliPickerModal == null && ui.biliMultiConfirm == null &&
+        (ui.homeSubmitted || (ui.plannedItems.isEmpty() && ui.inputText.isBlank())) &&
+        ui.biliStates.values.none { it.loading || it.batchBusy } &&
+        ui.cnStates.values.none { it.loading || it.enqueueBusy } &&
+        ui.cnSeriesStates.values.none { it.loading || it.resolving } &&
+        ui.biliListStates.values.none { it.loading || it.batchBusy } &&
+        ui.biliOpusStates.values.none { it.loading || it.enqueueBusy }
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(view) {
+        var downloading = false
+        AndroidUpdateManager.state.collect { snapshot ->
+            if (downloading && snapshot.phase == AndroidUpdatePhase.READY && view.hasWindowFocus() &&
+                AndroidUpdateManager.dialog.value == null
+            ) {
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+            }
+            downloading = snapshot.active
+        }
+    }
+    val pending by AndroidUpdateManager.pending.collectAsStateWithLifecycle()
+    val welcome by AndroidUpdateManager.welcome.collectAsStateWithLifecycle()
+    val owner = LocalLifecycleOwner.current
+    val lifecycleState by owner.lifecycle.currentStateFlow.collectAsStateWithLifecycle(
+        minActiveState = Lifecycle.State.CREATED,
+    )
+    val foreground = lifecycleState == Lifecycle.State.RESUMED
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val dialog by AndroidUpdateManager.dialog.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1_000)
+        AndroidUpdateManager.checkOnStartup(context)
+    }
+    LaunchedEffect(pending, quiet, foreground, welcome) {
+        val release = pending ?: return@LaunchedEffect
+        if (foreground && (release.forceUpdate || (quiet && welcome == null))) {
+            kotlinx.coroutines.delay(if (release.forceUpdate) 0L else 1500L)
+            AndroidUpdateManager.present(context, release)
+        }
+    }
+    if (dialog == null && quiet && foreground) welcome?.let { note ->
+        app.link.mobile.ui.components.UpdateWelcome(note) { AndroidUpdateManager.acknowledgeWelcome(context) }
+    }
+    dialog?.let { manifest ->
+        androidx.compose.runtime.key(manifest.versionCode, manifest.sha256) {
+            AndroidUpdateDialog(
+                manifest = manifest,
+                currentVersion = AndroidUpdater.currentVersionName(context),
+                onDismiss = { AndroidUpdateManager.dismiss(context, manifest) },
+            )
+        }
     }
 }

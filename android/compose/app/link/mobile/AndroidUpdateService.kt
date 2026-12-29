@@ -16,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -34,7 +36,7 @@ internal class AndroidUpdateService : Service() {
             ContextCompat.startForegroundService(context, request)
         }
 
-        fun cancel(context: Context) {
+        fun pause(context: Context) {
             runCatching {
                 context.startService(
                     Intent(context, AndroidUpdateService::class.java).setAction(ACTION_CANCEL),
@@ -72,11 +74,13 @@ internal class AndroidUpdateService : Service() {
                 START_NOT_STICKY
             }
             ACTION_CANCEL -> {
-                AndroidUpdateManager.requestCancel()
-                downloadJob?.cancel()
-                downloadJob = null
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                if (AndroidUpdateManager.state.value.active &&
+                    AndroidUpdateManager.state.value.phase != AndroidUpdatePhase.VERIFYING
+                ) {
+                    downloadJob?.cancel()
+                    AndroidUpdateManager.requestCancel()
+                }
+                if (downloadJob == null) stopSelf()
                 START_NOT_STICKY
             }
             else -> startUpdate()
@@ -92,20 +96,25 @@ internal class AndroidUpdateService : Service() {
         }
         if (downloadJob?.isActive == true) return START_NOT_STICKY
         downloadJob = scope.launch {
-            val result = AndroidUpdateManager.downloadCurrent(applicationContext)
-            val finished = result.phase == AndroidUpdatePhase.READY ||
-                result.phase == AndroidUpdatePhase.FAILED
-            if (finished) {
-                getSystemService(NotificationManager::class.java).notify(
-                    NOTIFICATION_ID,
-                    notification(result, ongoing = false),
-                )
-                stopForeground(STOP_FOREGROUND_DETACH)
-            } else {
-                stopForeground(STOP_FOREGROUND_REMOVE)
+            try {
+                val result = AndroidUpdateManager.downloadCurrent(applicationContext)
+                ensureActive()
+                val finished = result.phase == AndroidUpdatePhase.READY ||
+                    result.phase == AndroidUpdatePhase.FAILED
+                if (finished) {
+                    getSystemService(NotificationManager::class.java).notify(
+                        NOTIFICATION_ID,
+                        notification(result, ongoing = false),
+                    )
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                }
+            } finally {
+                if (!isActive || AndroidUpdateManager.state.value.phase == AndroidUpdatePhase.IDLE) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                }
+                downloadJob = null
+                stopSelf()
             }
-            downloadJob = null
-            stopSelf()
         }
         return START_NOT_STICKY
     }
@@ -143,6 +152,11 @@ internal class AndroidUpdateService : Service() {
             NOTIFICATION_ID,
             Intent(this, MainActivity::class.java)
                 .setAction(ACTION_OPEN_UPDATE)
+                .apply {
+                    if (snapshot.phase == AndroidUpdatePhase.READY) {
+                        putExtra("ready_token", AndroidUpdateManager.readyToken(this@AndroidUpdateService))
+                    }
+                }
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -177,6 +191,8 @@ internal class AndroidUpdateService : Service() {
                     .setContentText(
                         listOfNotNull(
                             if (size > 0) "${formatBytes(snapshot.done)} / ${formatBytes(size)}" else null,
+                            snapshot.eta,
+                            snapshot.status.takeIf { it.isNotBlank() },
                             if (snapshot.speedBps > 0) "${formatBytes(snapshot.speedBps)}/s" else null,
                         ).joinToString("  ·  ").ifBlank { snapshot.status },
                     )
@@ -188,14 +204,14 @@ internal class AndroidUpdateService : Service() {
                 .setProgress(0, 0, true)
         }
 
-        if (ongoing) {
+        if (ongoing && snapshot.phase != AndroidUpdatePhase.VERIFYING) {
             val cancel = PendingIntent.getService(
                 this,
                 NOTIFICATION_ID + 1,
                 Intent(this, AndroidUpdateService::class.java).setAction(ACTION_CANCEL),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            builder.addAction(Notification.Action.Builder(null, "取消更新", cancel).build())
+            builder.addAction(Notification.Action.Builder(null, "暂停下载", cancel).build())
             if (snapshot.phase == AndroidUpdatePhase.WAITING_FOR_NETWORK &&
                 NetGuard.get().mode() == "ask"
             ) {

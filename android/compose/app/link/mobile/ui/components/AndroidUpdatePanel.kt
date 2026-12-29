@@ -1,341 +1,111 @@
 package app.link.mobile.ui.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.link.mobile.AndroidUpdateManager
-import app.link.mobile.AndroidUpdateManifest
-import app.link.mobile.AndroidUpdateOpenResult
 import app.link.mobile.AndroidUpdatePhase
-import app.link.mobile.AndroidUpdateSnapshot
 import app.link.mobile.AndroidUpdater
-import app.link.mobile.NetGuard
-import app.link.mobile.failureMessage
-import app.link.mobile.ui.theme.LumaSpace
 import app.link.mobile.ui.theme.LumaTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-
-private sealed interface UpdatePanelState {
-    data object Idle : UpdatePanelState
-    data object Checking : UpdatePanelState
-    data object Latest : UpdatePanelState
-    data class Available(val manifest: AndroidUpdateManifest) : UpdatePanelState
-    data class Message(val text: String) : UpdatePanelState
-}
 
 @Composable
 internal fun AndroidUpdatePanel() {
     val context = LocalContext.current
-    val p = LumaTheme.palette
     val scope = rememberCoroutineScope()
-    val manager by AndroidUpdateManager.state.collectAsStateWithLifecycle()
-    var state by remember { mutableStateOf<UpdatePanelState>(UpdatePanelState.Idle) }
-    var browserBusy by remember { mutableStateOf(false) }
-    var browserError by remember { mutableStateOf<String?>(null) }
-
-    fun check() {
-        if (state == UpdatePanelState.Checking) return
-        state = UpdatePanelState.Checking
-        browserError = null
-        scope.launch {
-            state = try {
-                AndroidUpdater.check(context)?.let { UpdatePanelState.Available(it) }
-                    ?: UpdatePanelState.Latest
-            } catch (exc: Exception) {
-                UpdatePanelState.Message(exc.message ?: "检查更新失败，请稍后重试。")
-            }
-        }
+    val current by AndroidUpdateManager.state.collectAsStateWithLifecycle()
+    val official = context.packageName == "app.link.mobile"
+    val wifi by AndroidUpdateManager.wifiEnabled.collectAsStateWithLifecycle()
+    val history by AndroidUpdateManager.history.collectAsStateWithLifecycle()
+    var showHistory by remember { mutableStateOf(false) }
+    val checked by AndroidUpdateManager.available.collectAsStateWithLifecycle()
+    val release = AndroidUpdateManager.candidate(current, checked)
+    val task = current.takeIf { release != null && it.appliesTo(release) }
+    var checking by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    val version = remember { AndroidUpdater.currentVersionName(context) }
+    val label = when (task?.phase) {
+        AndroidUpdatePhase.READY -> "待安装"
+        AndroidUpdatePhase.FAILED -> "更新未完成"
+        AndroidUpdatePhase.DOWNLOADING -> listOfNotNull(
+            "下载中 ${(task.fraction * 100).toInt()}%", task.eta,
+        ).joinToString(" · ")
+        AndroidUpdatePhase.WAITING_FOR_NETWORK, AndroidUpdatePhase.PREPARING,
+        AndroidUpdatePhase.VERIFYING -> task.status
+        else -> if (task != null && task.done > 0) "已暂停 · 已保留 ${formatUpdateBytes(task.done)}" else "发现新版本"
     }
-
-    fun browserFallback(manifest: AndroidUpdateManifest) {
-        if (browserBusy) return
-        browserBusy = true
-        browserError = null
-        scope.launch {
-            when (val result = AndroidUpdater.openInBrowser(context, manifest)) {
-                AndroidUpdateOpenResult.Opened -> browserBusy = false
-                else -> {
-                    browserBusy = false
-                    browserError = result.failureMessage()
+    LumaInsetGroup(cornerRadius = 18.dp, containerColor = LumaTheme.palette.surface) {
+        Column(Modifier.fillMaxWidth().animateContentSize(tween(160)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("应用更新 · $version", style = MaterialTheme.typography.titleMedium, color = LumaTheme.palette.textPrimary)
+            if (release != null) {
+                Text("${release.version} · $label", color = LumaTheme.palette.textSecondary)
+                if (task != null && task.done > 0 && task.phase != AndroidUpdatePhase.READY) {
+                    val progress by animateFloatAsState(task.fraction, tween(160), label = "更新进度")
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                }
+                OutlinedButton(onClick = { AndroidUpdateManager.requestOpenDialog() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (task?.phase == AndroidUpdatePhase.READY) "查看并安装" else "查看更新")
                 }
             }
-        }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        LumaSectionHeader("应用更新")
-        LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(LumaSpace.Lg),
-                verticalArrangement = Arrangement.spacedBy(LumaSpace.Md),
-            ) {
-                Text(
-                    "启动时会静默检查已签名的新版本。在微光内下载、核对完整性并交给系统安装器；切到后台或锁屏后仍会继续，下载中断可从已有进度恢复。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = p.textSecondary,
-                )
-                when (val current = state) {
-                    UpdatePanelState.Idle -> OutlinedButton(
-                        onClick = { check() },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("检查更新") }
-                    UpdatePanelState.Checking -> {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Text("正在检查更新…", color = p.textSecondary)
-                    }
-                    UpdatePanelState.Latest -> {
-                        Text("当前已是最新版本。", color = p.textPrimary)
-                        OutlinedButton(
-                            onClick = { check() },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("再次检查") }
-                    }
-                    is UpdatePanelState.Available -> {
-                        val manifest = current.manifest
-                        val snapshot = if (manager.appliesTo(manifest)) {
-                            manager
-                        } else {
-                            AndroidUpdateSnapshot(manifest = manifest, total = manifest.size)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Wi-Fi 下预下载更新", Modifier.weight(1f), color = LumaTheme.palette.textPrimary)
+                Switch(checked = official && wifi, enabled = official, onCheckedChange = { AndroidUpdateManager.setWifi(context, it) })
+            }
+            Text(if (official) "启动时在非计费 Wi-Fi 下准备新版，安装前由你确认。" else "预下载仅适用于可覆盖安装的正式包。",
+                style = MaterialTheme.typography.bodySmall, color = LumaTheme.palette.textSecondary)
+            if (history.isNotEmpty()) {
+                TextButton(onClick = { showHistory = !showHistory }) {
+                    Text(if (showHistory) "收起更新记录" else "更新记录")
+                }
+                if (showHistory) history.forEach { note ->
+                    Text(note.version, style = MaterialTheme.typography.titleSmall, color = LumaTheme.palette.textPrimary)
+                    Text(note.notes.ifBlank { "此版本没有本地更新说明。" },
+                        style = MaterialTheme.typography.bodySmall, color = LumaTheme.palette.textSecondary)
+                }
+            }
+            if (message.isNotBlank()) Text(message, color = LumaTheme.palette.textSecondary)
+            if (!current.active) {
+                TextButton(enabled = !checking, onClick = {
+                    checking = true
+                    message = ""
+                    scope.launch {
+                        try {
+                            if (AndroidUpdateManager.checkManually(context) == null) message = "当前已是最新版本。"
+                            else AndroidUpdateManager.requestOpenDialog()
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (error: Exception) {
+                            message = error.message ?: "检查失败，请重试。"
+                        } finally {
+                            checking = false
                         }
-                        AvailableUpdate(
-                            manifest = manifest,
-                            snapshot = snapshot,
-                            browserBusy = browserBusy,
-                            browserError = browserError,
-                            onBrowserFallback = { browserFallback(manifest) },
-                        )
                     }
-                    is UpdatePanelState.Message -> {
-                        Text(current.text, color = p.textPrimary)
-                        OutlinedButton(
-                            onClick = { check() },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("重新检查") }
-                    }
-                }
+                }) { Text(if (checking) "正在检查…" else "检查更新") }
             }
         }
     }
 }
 
 @Composable
-private fun AvailableUpdate(
-    manifest: AndroidUpdateManifest,
-    snapshot: AndroidUpdateSnapshot,
-    browserBusy: Boolean,
-    browserError: String?,
-    onBrowserFallback: () -> Unit,
-) {
-    val context = LocalContext.current
-    val p = LumaTheme.palette
-    val primaryContent = if (p.isDark) p.bg else Color.White
-    val buttonColors = ButtonDefaults.buttonColors(
-        containerColor = p.accent,
-        contentColor = primaryContent,
-        disabledContainerColor = p.accent.copy(alpha = 0.70f),
-        disabledContentColor = primaryContent,
+internal fun UpdateWelcome(note: app.link.mobile.UpdateNote, onDone: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("已更新至 ${note.version}") },
+        text = {
+            Text(note.notes.ifBlank { "微光已升级。你可以在「应用更新」中查看本机更新记录。" },
+                modifier = Modifier.verticalScroll(rememberScrollState()))
+        },
+        confirmButton = { Button(onClick = onDone) { Text("开始使用") } },
+        containerColor = LumaTheme.palette.raised,
     )
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = p.activePill,
-        border = BorderStroke(0.5.dp, p.accent.copy(alpha = 0.18f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                imageVector = if (snapshot.phase == AndroidUpdatePhase.READY) {
-                    Icons.Rounded.Verified
-                } else {
-                    Icons.Rounded.Download
-                },
-                contentDescription = null,
-                tint = p.accent,
-                modifier = Modifier.size(20.dp),
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = "发现新版本 ${manifest.version}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = p.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "更新清单已通过签名校验 · 安装包 ${formatBytes(manifest.size)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = p.textSecondary,
-                )
-            }
-        }
-    }
-
-    when (snapshot.phase) {
-        AndroidUpdatePhase.DOWNLOADING -> {
-            LinearProgressIndicator(
-                progress = { snapshot.fraction },
-                modifier = Modifier.fillMaxWidth(),
-                color = p.accent,
-                trackColor = p.separator,
-            )
-            Text(
-                text = "正在下载 ${(snapshot.fraction * 100).toInt()}% · " +
-                    "${formatBytes(snapshot.done)} / ${formatBytes(snapshot.total)}" +
-                    if (snapshot.speedBps > 0) " · ${formatBytes(snapshot.speedBps)}/s" else "",
-                style = MaterialTheme.typography.bodySmall,
-                color = p.textSecondary,
-            )
-        }
-        AndroidUpdatePhase.PREPARING,
-        AndroidUpdatePhase.VERIFYING -> {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = p.accent)
-            Text(
-                snapshot.status.ifBlank {
-                    if (snapshot.phase == AndroidUpdatePhase.VERIFYING) "正在核对安装包…" else "正在准备下载…"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = p.textSecondary,
-            )
-        }
-        AndroidUpdatePhase.WAITING_FOR_NETWORK -> Text(
-            snapshot.status.ifBlank { "等待可用网络后自动继续…" },
-            style = MaterialTheme.typography.bodySmall,
-            color = p.textSecondary,
-        )
-        AndroidUpdatePhase.READY -> Text(
-            "安装包已下载并通过校验，可以交给系统安装器覆盖升级。",
-            style = MaterialTheme.typography.bodySmall,
-            color = p.success,
-        )
-        AndroidUpdatePhase.FAILED -> Text(
-            snapshot.error.ifBlank { "更新没有完成，请重试。" },
-            style = MaterialTheme.typography.bodySmall,
-            color = p.danger,
-        )
-        AndroidUpdatePhase.IDLE -> if (snapshot.done > 0) {
-            LinearProgressIndicator(
-                progress = { snapshot.fraction },
-                modifier = Modifier.fillMaxWidth(),
-                color = p.accent,
-                trackColor = p.separator,
-            )
-            Text(
-                "已保留 ${formatBytes(snapshot.done)} / ${formatBytes(snapshot.total)}，可继续下载。",
-                style = MaterialTheme.typography.bodySmall,
-                color = p.textSecondary,
-            )
-        }
-    }
-
-    when (snapshot.phase) {
-        AndroidUpdatePhase.IDLE -> Button(
-            onClick = { AndroidUpdateManager.start(context, manifest) },
-            modifier = Modifier.fillMaxWidth().height(50.dp),
-            shape = RoundedCornerShape(15.dp),
-            colors = buttonColors,
-        ) {
-            Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
-            Text(
-                if (snapshot.done > 0) "  继续下载并安装" else "  下载并安装",
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        AndroidUpdatePhase.PREPARING,
-        AndroidUpdatePhase.DOWNLOADING,
-        AndroidUpdatePhase.VERIFYING -> {
-            TextButton(
-                onClick = { AndroidUpdateManager.cancel(context) },
-                modifier = Modifier.fillMaxWidth().height(46.dp),
-            ) { Text("取消下载", color = p.danger) }
-        }
-        AndroidUpdatePhase.WAITING_FOR_NETWORK -> {
-            if (NetGuard.get().mode() == "ask") {
-                Button(
-                    onClick = { AndroidUpdateManager.allowMetered() },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(15.dp),
-                    colors = buttonColors,
-                ) { Text("使用移动数据继续", fontWeight = FontWeight.SemiBold) }
-            }
-            TextButton(
-                onClick = { AndroidUpdateManager.cancel(context) },
-                modifier = Modifier.fillMaxWidth().height(46.dp),
-            ) { Text("取消下载", color = p.danger) }
-        }
-        AndroidUpdatePhase.READY -> Button(
-            onClick = { AndroidUpdateManager.install(context) },
-            modifier = Modifier.fillMaxWidth().height(50.dp),
-            shape = RoundedCornerShape(15.dp),
-            colors = buttonColors,
-        ) {
-            Icon(Icons.Rounded.Verified, null, modifier = Modifier.size(18.dp))
-            Text("  安装更新", fontWeight = FontWeight.SemiBold)
-        }
-        AndroidUpdatePhase.FAILED -> {
-            Button(
-                onClick = { AndroidUpdateManager.start(context, manifest) },
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(15.dp),
-                colors = buttonColors,
-            ) { Text("重试", fontWeight = FontWeight.SemiBold) }
-            TextButton(
-                onClick = onBrowserFallback,
-                enabled = !browserBusy,
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-            ) { Text(if (browserBusy) "正在选择下载线路…" else "改用系统浏览器下载") }
-        }
-    }
-
-    browserError?.let { message ->
-        Text(message, style = MaterialTheme.typography.bodySmall, color = p.danger)
-    }
-}
-
-private fun formatBytes(bytes: Long): String {
-    if (bytes < 1024) return "$bytes B"
-    val units = arrayOf("KB", "MB", "GB")
-    var value = bytes.toDouble()
-    var index = -1
-    while (value >= 1024 && index < units.lastIndex) {
-        value /= 1024
-        index++
-    }
-    return java.util.Locale.ROOT.let { String.format(it, "%.1f %s", value, units[index]) }
 }

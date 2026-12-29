@@ -11,6 +11,9 @@ import java.util.*;
  * live TokenBucket rate limit and crash-safe sidecar checkpoint metadata.
  */
 final class GeneralFileTransfer {
+    /** Per-window space reservation for streams without Content-Length / Content-Range (A06). */
+    static final long UNKNOWN_SPACE_WINDOW = 4L * 1024 * 1024;
+
     static boolean discardPartial(File part, boolean protectedOutput) throws IOException {
         if (protectedOutput) return false;
         Files.deleteIfExists(new File(part + ".gen-meta").toPath());
@@ -30,6 +33,8 @@ final class GeneralFileTransfer {
         default boolean connected() { return true; }
         default void waiting(boolean waiting) {}
         default void checkSpace(long remainingBytes) throws IOException {}
+        /** Window size (bytes) between disk space checks for unknown-length streams. */
+        default long unknownSpaceWindow() { return UNKNOWN_SPACE_WINDOW; }
         void progress(long done, long total, long speedBps);
         default void onConnection(HttpURLConnection conn) {}
         default void onFileName(String suggestedName) {}
@@ -216,7 +221,9 @@ final class GeneralFileTransfer {
                     requestFull = true;
                     continue;
                 }
-                hooks.checkSpace(Math.max(0, responseTotal - start));
+                long unknownWindow = Math.max(65536L, hooks.unknownSpaceWindow());
+                long initialReserve = responseTotal > 0 ? Math.max(0L, responseTotal - start) : unknownWindow;
+                hooks.checkSpace(initialReserve);
                 long bytesWindow = 0;
                 long lastLog = System.nanoTime();
                 try (InputStream in = c.getInputStream();
@@ -224,7 +231,7 @@ final class GeneralFileTransfer {
                     boolean started = false;
                     byte[] buf = new byte[65536];
                     long nextSave = start + 2 * 1024 * 1024;
-                    long nextSpaceCheck = start + 16L * 1024 * 1024;
+                    long nextSpaceCheck = responseTotal > 0 ? start + 16L * 1024 * 1024 : start + unknownWindow;
                     for (int n; (n = in.read(buf)) != -1; ) {
                         if (hooks.paused()) throw new PauseException();
                         if (hooks.cancelled()) throw new InterruptedIOException("cancelled");
@@ -261,12 +268,34 @@ final class GeneralFileTransfer {
                             requestFull = false;
                             started = true;
                         }
+                        if (total <= 0 && offset + n > nextSpaceCheck) {
+                            try {
+                                hooks.checkSpace(unknownWindow);
+                            } catch (IOException spaceErr) {
+                                if (offset > 0 && RangeFile.isLowSpace(spaceErr)) {
+                                    out.getFD().sync();
+                                    try { saveMeta(part, meta, url, expectedTag, total, offset, target, digest); }
+                                    catch (IOException ignored) {}
+                                }
+                                throw spaceErr;
+                            }
+                            nextSpaceCheck = offset + unknownWindow;
+                        }
                         out.write(buf, 0, n);
                         digest.update(buf, 0, n);
                         offset += n;
                         bytesWindow += n;
                         if (total > 0 && offset >= nextSpaceCheck) {
-                            hooks.checkSpace(total - offset);
+                            try {
+                                hooks.checkSpace(total - offset);
+                            } catch (IOException spaceErr) {
+                                if (offset > 0 && RangeFile.isLowSpace(spaceErr)) {
+                                    out.getFD().sync();
+                                    try { saveMeta(part, meta, url, expectedTag, total, offset, target, digest); }
+                                    catch (IOException ignored) {}
+                                }
+                                throw spaceErr;
+                            }
                             nextSpaceCheck = offset + 16L * 1024 * 1024;
                         }
                         if (dt >= 300) {

@@ -1,6 +1,21 @@
 package app.link.mobile
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import app.link.mobile.ui.components.rememberLumaReducedMotion
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -25,6 +40,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -35,11 +51,96 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
-import io.github.neoruaa.glasmio.glass.render.drawBackdrop
-import io.github.neoruaa.glasmio.glass.render.effects.blur
-import io.github.neoruaa.glasmio.glass.render.effects.lens
+
+private enum class DockTitle(val first: String, val second: String) {
+    Idle("粘贴链接", "开始下载"),
+    Loading("粘贴链接", "正在解析"),
+    Video("视频链接", "解析完成"),
+    Gallery("图集链接", "解析完成"),
+    ListReady("合集链接", "解析完成"),
+    Post("分享链接", "解析完成"),
+    Failed("检查链接", "重新解析"),
+    Queued("下载任务", "已入队列");
+
+    val resolved get() = this == Video || this == Gallery || this == ListReady || this == Post
+}
+
+private fun LinkUiState.dockTitle(parsing: Boolean): DockTitle {
+    if (homeSubmitted) return DockTitle.Queued
+    if (parsing) return DockTitle.Loading
+    val id = plannedItems.singleOrNull()?.cardId ?: return DockTitle.Idle
+    val video = biliStates[id]
+    val list = biliListStates[id]
+    val post = cnStates[id]
+    val gallery = biliOpusStates[id]
+    return when {
+        video?.error != null || list?.error != null || post?.error != null || gallery?.error != null -> DockTitle.Failed
+        video?.video != null -> DockTitle.Video
+        gallery?.gallery != null -> DockTitle.Gallery
+        list != null && (list.archives.isNotEmpty() || list.bangumi.isNotEmpty()) -> DockTitle.ListReady
+        post?.post != null -> DockTitle.Post
+        else -> DockTitle.Idle
+    }
+}
+
+@Composable
+private fun FocusTitle(title: DockTitle, right: Boolean, ink: Color, muted: Color, reduced: Boolean) {
+    val progress by animateFloatAsState(
+        if (right) 1f else 0f, if (reduced) snap() else spring(.9f, 420f), label = "title_focus",
+    )
+    val density = LocalDensity.current
+    val compact = title != DockTitle.Idle && title != DockTitle.Queued
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center) {
+        val font = with(density) { minOf(if (compact) 19f else 27f, (maxWidth / 10f).toSp().value).sp }
+        val unit = with(density) { font.toDp() }
+        Row(
+            Modifier.clearAndSetSemantics { contentDescription = title.first + "，" + title.second }
+                .drawWithCache {
+                    val u = unit.toPx()
+                    val length = u * .32f
+                    val stroke = 1.3.dp.toPx()
+                    val corners = Path().apply {
+                        moveTo(0f, length)
+                        quadraticTo(0f, 0f, length, 0f)
+                    }
+                    val pen = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round)
+                    val tint = lerp(muted, Color(0xFF548BDA), .63f).copy(alpha = .64f)
+                    onDrawBehind {
+                        val x = progress * (size.width - 4.55f * u)
+                        for (i in 0..3) {
+                            val sx = if (i % 2 == 0) 1f else -1f
+                            val sy = if (i < 2) 1f else -1f
+                            translate(x + if (sx < 0) 4.55f * u else 0f, if (sy < 0) size.height else 0f) {
+                                scale(sx, sy, Offset.Zero) { drawPath(corners, tint, style = pen) }
+                            }
+                        }
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (side in 0..1) {
+                if (side == 1) Text("，", fontSize = font, color = muted,
+                    modifier = Modifier.width(unit * .72f).offset(x = unit * .1f), softWrap = false)
+                Row(Modifier.width(unit * 4.55f).height(unit * 1.62f), horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val word = if (side == 0) title.first else title.second
+                    val color = if ((side == 1) == right) ink else muted
+                    // Equal-width Chinese glyph slots keep shared characters stationary.
+                    for (i in word.indices) {
+                        AnimatedContent(word[i], transitionSpec = {
+                            (fadeIn(tween(145, i * 14)) + slideInVertically(tween(200, i * 14)) { it / 4 })
+                                .togetherWith(fadeOut(tween(100)) + slideOutVertically(tween(130)) { -it / 5 })
+                        }, label = "dock_glyph") { glyph ->
+                            Text(glyph.toString(), color = color, fontSize = font, lineHeight = font * 1.25f,
+                                fontWeight = FontWeight.Bold, letterSpacing = 0.sp, softWrap = false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun HomeCommandDock(
@@ -68,12 +169,37 @@ internal fun HomeCommandDock(
         with(LocalDensity.current) { if (compact) 0.dp else (LocalWindowInfo.current.containerSize.height * .205f).toDp().coerceIn(32.dp, 212.dp) },
         spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow), label = "home_spacing",
     )
+    val reduced = rememberLumaReducedMotion()
     val parsing = state.cnStates.values.any { it.loading } || state.biliStates.values.any { it.loading } ||
+        state.biliListStates.values.any { it.loading } || state.biliOpusStates.values.any { it.loading } ||
         state.dropboxStates.values.any { it is AsyncPanelState.Loading }
+    val status = state.dockTitle(parsing)
+    var justQueued by remember { mutableStateOf(false) }
+    var wasSubmitted by remember { mutableStateOf(state.homeSubmitted) }
+    LaunchedEffect(state.homeSubmitted) {
+        justQueued = state.homeSubmitted && !wasSubmitted
+        wasSubmitted = state.homeSubmitted
+        if (justQueued) {
+            delay(1450)
+            justQueued = false
+        }
+    }
+    val title = if (status == DockTitle.Queued && !justQueued) DockTitle.Idle else status
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         AnimatedVisibility(!showingResults) {
             Row(Modifier.fillMaxWidth().padding(start = 21.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.ic_luma_mark), null, Modifier.size(29.dp))
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val mark = remember(context, dark) {
+                    val config = android.content.res.Configuration(context.resources.configuration)
+                    val night = if (dark) android.content.res.Configuration.UI_MODE_NIGHT_YES
+                        else android.content.res.Configuration.UI_MODE_NIGHT_NO
+                    config.uiMode = (config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+                    context.createConfigurationContext(config).getDrawable(R.drawable.ic_luma_mark)!!
+                }
+                Canvas(Modifier.size(29.dp)) {
+                    mark.setBounds(0, 0, size.width.roundToInt(), size.height.roundToInt())
+                    mark.draw(drawContext.canvas.nativeCanvas)
+                }
                 Text("Luma", Modifier.weight(1f).padding(start = 6.dp), fontSize = 23.sp,
                     fontWeight = FontWeight.Bold, letterSpacing = (-.7).sp, color = ink)
                 val loginSurface = if (dark) Color(0xFF1C1C1E).copy(alpha = 0.82f) else Color.White.copy(alpha = 0.88f)
@@ -107,32 +233,42 @@ internal fun HomeCommandDock(
                 }
             }
         }
-        Spacer(Modifier.height(gap))
-        AnimatedVisibility(!compact) {
-            Text(
-                "粘贴链接，开始下载",
-                Modifier.padding(bottom = 12.dp),
-                fontSize = 27.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.5).sp,
-                color = ink,
-            )
+        Spacer(Modifier.layout { _, constraints ->
+            layout(0, constraints.constrainHeight(gap.roundToPx())) {}
+        })
+        AnimatedVisibility(!showingResults || (!editing && title != DockTitle.Idle)) {
+            FocusTitle(title, title != DockTitle.Failed && (state.inputText.isNotBlank() || parsing),
+                ink, muted, reduced)
         }
-        val backdrop = rememberLayerBackdrop()
         val surface = if (dark) Color(0xFF1C1C1E) else Color.White
-        val layer = if (glass) Modifier.drawBackdrop(
-            backdrop = backdrop, shape = { CircleShape },
-            effects = { blur(8.dp.toPx()); lens(12.dp.toPx(), 6.dp.toPx()) },
-            shadow = null, onDrawSurface = { drawRect(surface.copy(alpha = if (dark) 0.78f else 0.86f)) },
-        ) else Modifier.background(surface.copy(alpha = 0.94f), CircleShape)
+        // The only layer beneath this capsule is already a field of soft gradients.
+        // Transmit it directly through the bevel instead of capturing and blurring it again.
+        val layer = if (glass) Modifier.background(Brush.verticalGradient(listOf(
+            surface.copy(alpha = if (dark) .84f else .92f),
+            surface.copy(alpha = if (dark) .78f else .86f),
+            surface.copy(alpha = if (dark) .73f else .80f),
+        )), CircleShape) else Modifier.background(surface.copy(alpha = 0.94f), CircleShape)
         val dockRim = Brush.verticalGradient(
             listOf(
                 if (dark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.95f),
                 ink.copy(alpha = if (dark) 0.12f else 0.09f),
             )
         )
-        Box(Modifier.widthIn(max = 580.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (glass) DockLight(Modifier.matchParentSize().layerBackdrop(backdrop), parsing, dark)
+        val contact = remember { mutableStateOf<Float?>(null) }
+        val tracking = if (glass && !reduced) Modifier.pointerInput(Unit) {
+            try {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val down = event.changes.firstOrNull { it.pressed }
+                        contact.value = down?.let { (it.position.x / size.width.coerceAtLeast(1)).coerceIn(.08f, .92f) }
+                    }
+                }
+            } finally { contact.value = null }
+        } else Modifier
+        Box(Modifier.widthIn(max = 580.dp).fillMaxWidth().then(tracking), contentAlignment = Alignment.Center) {
+            if (glass) DockLight(Modifier.matchParentSize().graphicsLayer(), parsing, dark,
+                contact, editing, title.resolved, reduced)
             Row(
                 Modifier.padding(horizontal = 18.dp, vertical = 16.dp).fillMaxWidth()
                     .shadow(
@@ -197,17 +333,19 @@ internal fun HomeCommandDock(
                         .clip(CircleShape)
                         .background(parseFill)
                         .border(0.75.dp, parseRim, CircleShape)
+                        .animateContentSize(spring(dampingRatio = .9f, stiffness = 560f))
                         .clickable(
                             interactionSource = parseInteraction,
                             indication = ripple(color = buttonContent),
                             enabled = !parsing,
+                            role = Role.Button,
                         ) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             focus.clearFocus()
                             if (empty) onPaste() else onIdentify()
                         }
-                        .widthIn(min = 96.dp)
-                        .heightIn(min = 44.dp)
+                        .widthIn(min = if (parsing) 48.dp else 96.dp)
+                        .heightIn(min = 48.dp)
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -217,18 +355,9 @@ internal fun HomeCommandDock(
                     ) {
                         if (parsing) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
+                                modifier = Modifier.size(18.dp).clearAndSetSemantics { contentDescription = "解析中" },
                                 strokeWidth = 1.8.dp,
                                 color = buttonContent,
-                            )
-                            Text(
-                                text = "解析中",
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp,
-                                letterSpacing = 0.1.sp,
-                                color = buttonContent,
-                                maxLines = 1,
-                                softWrap = false,
                             )
                         } else {
                             Icon(
@@ -265,6 +394,7 @@ internal fun HomeCommandDock(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Surface(
+                    enabled = !parsing,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         focus.clearFocus()
@@ -305,14 +435,19 @@ internal fun HomeCommandDock(
             }
         }
         AnimatedVisibility(!compact) {
-            ChannelCarousel(ink = ink, muted = muted)
+            ChannelCarousel(ink = ink, muted = muted, reduced = reduced)
         }
     }
 }
 private data class CarouselChannel(val iconRes: Int, val name: String, val hint: String, val brand: Color)
 
+private fun slotDistance(index: Int, position: Float, count: Int): Float {
+    val wrapped = ((index - position) % count + count) % count
+    return if (wrapped > count / 2f) wrapped - count else wrapped
+}
+
 @Composable
-private fun ChannelCarousel(ink: Color, muted: Color) {
+private fun ChannelCarousel(ink: Color, muted: Color, reduced: Boolean) {
     val channels = remember(ink) {
         listOf(
             CarouselChannel(R.drawable.ic_channel_bilibili, "哔哩哔哩", "视频、分集与合集", Color(0xFFED689A)),
@@ -329,58 +464,58 @@ private fun ChannelCarousel(ink: Color, muted: Color) {
         animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
         label = "channel_carousel_pos",
     )
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reduced) {
+        if (reduced) return@LaunchedEffect
         while (true) {
             delay(3200)
             target += 1
         }
     }
-    val activeIdx = ((target % count) + count) % count
+    // Follow the icon crossing the center, not the destination of an unfinished swipe.
+    val activeIdx by remember(count) { derivedStateOf { ((pos.roundToInt() % count) + count) % count } }
     val current = channels[activeIdx]
     val pitch = 52.dp
 
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 30.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 25.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
-            modifier = Modifier.width(pitch * count).height(34.dp),
+            modifier = Modifier.width(pitch * count).height(44.dp),
             contentAlignment = Alignment.Center,
         ) {
             channels.forEachIndexed { index, ch ->
-                var offset = ((index - pos) % count + count) % count
-                if (offset > count / 2f) offset -= count
-                val dist = abs(offset)
-                val emphasis = (1f - dist / 1.65f).coerceIn(0f, 1f)
-                val chroma = (0.85f * emphasis).coerceAtLeast((0.50f - dist * 0.18f).coerceAtLeast(0f))
-                val tint = lerp(muted, ch.brand, chroma)
-                val iconScale = 0.80f + 0.36f * emphasis
-                val alpha = (0.42f + 0.58f * emphasis).coerceIn(0f, 1f)
+                val painter = painterResource(ch.iconRes)
                 Box(
                     modifier = Modifier
-                        .offset(x = pitch * offset)
                         .graphicsLayer {
-                            scaleX = iconScale
-                            scaleY = iconScale
-                            this.alpha = alpha
+                            val offset = slotDistance(index, pos, count)
+                            val dist = abs(offset)
+                            val emphasis = (1f - dist / 1.65f).coerceIn(0f, 1f)
+                            translationX = pitch.toPx() * offset
+                            scaleX = .80f + .36f * emphasis
+                            scaleY = scaleX
+                            // Fade the wrapping icon before it crosses the seam.
+                            alpha = (.42f + .58f * emphasis) * ((count / 2f - dist) * 2f).coerceIn(0f, 1f)
                         }
                         .clip(CircleShape)
-                        .clickable {
+                        .clickable(role = Role.Button) {
                             var step = index - ((target % count) + count) % count
                             if (step > count / 2) step -= count
                             if (step < -count / 2) step += count
                             target += step
                         }
-                        .padding(6.dp),
+                        .size(44.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        painter = painterResource(ch.iconRes),
-                        contentDescription = ch.name,
-                        modifier = Modifier.size(20.dp),
-                        tint = tint,
-                    )
+                    Canvas(Modifier.size(20.dp).clearAndSetSemantics { contentDescription = ch.name }) {
+                        val dist = abs(slotDistance(index, pos, count))
+                        val emphasis = (1f - dist / 1.65f).coerceIn(0f, 1f)
+                        val chroma = (.85f * emphasis).coerceAtLeast((.50f - dist * .18f).coerceAtLeast(0f))
+                        val tint = ColorFilter.tint(lerp(muted, ch.brand, chroma))
+                        with(painter) { draw(size, colorFilter = tint) }
+                    }
                 }
             }
         }
@@ -396,26 +531,30 @@ private fun ChannelCarousel(ink: Color, muted: Color) {
 
 // Rich 3D volumetric Google/Gemini-style aurora mist rendered strictly in the draw phase.
 @Composable
-private fun DockLight(modifier: Modifier, parsing: Boolean, dark: Boolean) {
-    val transition = rememberInfiniteTransition(label = "dock_aurora")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (Math.PI * 2.0).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (parsing) 3000 else 10000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "aurora_phase",
-    )
-    val breath by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (parsing) 900 else 3800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "aurora_breath",
-    )
+private fun DockLight(
+    modifier: Modifier, parsing: Boolean, dark: Boolean, contact: State<Float?>,
+    editing: Boolean, resolved: Boolean, reduced: Boolean,
+) {
+    // Integrate speed instead of replacing a repeating tween mid-orbit. Only the draw
+    // layer reads the clock. A long pause must not propel the light across the screen.
+    val busy by rememberUpdatedState(parsing)
+    val typing by rememberUpdatedState(editing)
+    val ready by rememberUpdatedState(resolved)
+    var clock by remember { mutableFloatStateOf(0f) }
+    val light = remember { DockLightMotion() }
+    LaunchedEffect(reduced) {
+        if (reduced) return@LaunchedEffect
+        light.resolved = ready
+        var previous = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now ->
+                val dt = ((now - previous) / 1_000_000_000f).coerceIn(0f, .05f)
+                previous = now
+                light.step(dt, contact.value, busy, typing, ready)
+                clock = light.phase
+            }
+        }
+    }
 
     Spacer(
         modifier.drawWithCache {
@@ -463,9 +602,11 @@ private fun DockLight(modifier: Modifier, parsing: Boolean, dark: Boolean) {
             )
 
             onDrawBehind {
-                val p = phase
-                val b = breath
-                val energy = if (parsing) 1.32f else 1.0f
+                val p = if (reduced) 0f else clock
+                val b = if (reduced) .5f else .5f - .5f * kotlin.math.cos(light.breath)
+                val pull = if (reduced) 0f else light.press
+                val bloom = if (reduced) 0f else light.bloom
+                val energy = if (reduced) 1f else 1f + .32f * light.load + .09f * light.edit + .23f * bloom
                 val masterAlpha = ((if (dark) 0.42f else 0.34f) * energy + b * (if (parsing) 0.18f else 0.07f))
                     .coerceIn(0f, 0.78f)
 
@@ -493,10 +634,11 @@ private fun DockLight(modifier: Modifier, parsing: Boolean, dark: Boolean) {
                     val f = i.toFloat()
                     val a = p + f * (Math.PI.toFloat() * 2f / count)
                     val z = (kotlin.math.cos(a) + 1f) * 0.5f // 0 = far, 1 = near
-                    val ox = w * (0.50f + 0.34f * kotlin.math.sin(a) + 0.07f * kotlin.math.cos(p * 2f + f * 1.3f))
+                    val orbit = 0.50f + 0.34f * kotlin.math.sin(a) + 0.07f * kotlin.math.cos(p * 2f + f * 1.3f)
+                    val ox = w * (orbit + (light.x - orbit) * pull * .24f)
                     val oy = h * (0.58f + 0.24f * kotlin.math.sin(a * 1.0f + f * 0.8f) - 0.14f * z)
                     val sx = (0.76f + 0.44f * z) * (0.94f + 0.12f * b)
-                    val sy = (0.30f + 0.24f * z) * (0.92f + 0.16f * b)
+                    val sy = (0.30f + 0.24f * z) * (0.92f + 0.16f * b + .22f * bloom)
                     val lobeAlpha = (masterAlpha * (0.42f + 0.68f * z)).coerceIn(0f, 0.85f)
                     translate(ox, oy) {
                         scale(sx, sy, Offset.Zero) {
@@ -506,10 +648,11 @@ private fun DockLight(modifier: Modifier, parsing: Boolean, dark: Boolean) {
                 }
 
                 // Plane 3: Crisp luminous aqua-pearl crest kissing the lower capsule bevel
-                val crestX = w * (0.50f + 0.26f * kotlin.math.sin(p * 1.5f + 0.6f))
+                val crest = 0.50f + 0.26f * kotlin.math.sin(p * 1.5f + 0.6f)
+                val crestX = w * (crest + (light.x - crest) * pull)
                 val crestY = h * 0.76f
                 translate(crestX, crestY) {
-                    scale(1.12f, 0.17f, Offset.Zero) {
+                    scale(1.12f, 0.17f + .23f * pull, Offset.Zero) {
                         drawCircle(
                             crestBrush,
                             baseR * 0.68f,

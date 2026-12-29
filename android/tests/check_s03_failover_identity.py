@@ -28,6 +28,10 @@ def find_tool(name: str) -> Path:
     raise SystemExit(f"JDK tool not found: {name}")
 
 
+import sys
+sys.path.insert(0, str(tests))
+from jvm_sources import RANGE_CORE, java_paths
+
 javac = find_tool("javac")
 java = find_tool("java")
 (root / ".tmp").mkdir(exist_ok=True)
@@ -35,8 +39,7 @@ with tempfile.TemporaryDirectory(dir=root / ".tmp", prefix="s03-failover-identit
     subprocess.run(
         [
             str(javac), "-J-Xmx256m", "-encoding", "UTF-8", "-d", work,
-            str(src / "RangeFile.java"),
-            str(src / "SegmentedRangeDownloader.java"),
+            *map(str, java_paths(RANGE_CORE)),
             str(src / "MediaFailover.java"),
             str(tests / "S03FailoverIdentityChecks.java"),
         ],

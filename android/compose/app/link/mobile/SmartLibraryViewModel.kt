@@ -535,16 +535,6 @@ internal class SmartLibraryViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun checkBookshelfUpdates(workId: String) {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { bridge.importLocalReceipts() }
-            refresh()
-            _uiState.update {
-                it.copy(statusBanner = "已完成本地记录刷新。后台定时检查受系统节电限制，非精确到点执行；在线目录检查请到漫画页手动进行。")
-            }
-        }
-    }
-
     fun saveSubscription(title: String, sourceId: String = "web", workKey: String = "", url: String = "", mode: String = "future_only", actionMode: String = "notify_only", contentType: String = "video") {
         viewModelScope.launch {
             val id = withContext(Dispatchers.IO) {

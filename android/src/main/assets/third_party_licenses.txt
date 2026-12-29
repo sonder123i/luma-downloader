@@ -1,6 +1,6 @@
 微光下载器（Luma Downloader）Android 端第三方组件许可证正文与声明
-完整版 · 微光下载器 Android 0.1.0-beta.3（版本码 14）
-对应源码、构建脚本及许可材料随同版本提供。请在 https://github.com/sonder123i/luma-downloader/releases/tag/android-v0.1.0-beta.3 的附件中查阅 Luma-android-0.1.0-beta.3-source.zip 和 luma-android-0.1.0-beta.3-corresponding-sources-manifest.json。
+完整版 · 微光下载器 Android 0.1.0-beta.5（版本码 16）
+对应源码、构建脚本及许可材料随同版本提供。请在 https://github.com/sonder123i/luma-downloader/releases/tag/android-v0.1.0-beta.5 的附件中查阅 Luma-android-0.1.0-beta.5-source.zip 和 luma-android-0.1.0-beta.5-corresponding-sources-manifest.json。
 
 本应用主体代码遵循 GPL-3.0-or-later 开源许可证。以下按本地 POM 或组件内嵌原文列出组件许可，Apache License 2.0 正文仅适用于采用该许可的组件。
 运行时依赖坐标总数（releaseRuntimeClasspath）：272。未确认条目数：0。
