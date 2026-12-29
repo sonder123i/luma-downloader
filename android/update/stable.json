@@ -2,25 +2,25 @@
   "schemaVersion": 2,
   "channel": "stable",
   "keyId": "luma-update-2026-12",
-  "version": "0.1.0-beta.5",
-  "versionCode": 16,
-  "size": 59005043,
-  "sha256": "f5b0722b288b8277027118529ba927de0fa3d48992ae0278ca5595845ba9374c",
-  "sourceSha": "729ca4813d7c34c562dff24abafeaa13a818649c",
-  "publishedAt": "2026-12-29T14:14:24Z",
-  "releaseNotes": "新增漫画阅读器和连续跨话，支持旋转锁定、本地 CBZ 与微光 EPUB。完善更新、分类、排行，优化低内存设备回滑和横屏布局，修复切换漫画源时可能闪退的问题。建议等待当前下载完成后安装。",
+  "version": "0.1.0-beta.6",
+  "versionCode": 17,
+  "size": 59106581,
+  "sha256": "98a96fb78e89c57086cdb4407c05c0d54270fe0534791814f764986d3b5dd296",
+  "sourceSha": "2fc3eb707db45bdc5cf558982a1664c7bff3b780",
+  "publishedAt": "2026-12-29T16:22:11Z",
+  "releaseNotes": "支持 Android 10（API 29）及以上设备。Android 12+ 保持真液态玻璃体验，Android 10–11 自动使用纯 Compose 兼容界面（补齐深色外观开关、更新角标与版本说明）。修复长条漫画阅读器、API 30 常量守卫、更新弹窗与 Komiic 章节 Referer 等问题。建议等待当前下载完成后安装。",
   "forceUpdate": false,
   "mirrors": [
     {
       "id": "r2",
       "name": "Cloudflare R2",
-      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.5/Luma-0.1.0-beta.5.apk"
+      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.6/Luma-0.1.0-beta.6.apk"
     },
     {
       "id": "github",
       "name": "GitHub Release",
-      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.5/Luma-0.1.0-beta.5.apk"
+      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.6/Luma-0.1.0-beta.6.apk"
     }
   ],
-  "signature": "MEQCIGwvAvOdFiVuosp2zoevsQ4V/VKJ6Pu+HVuxg5XKY7FrAiAVLmjw22KH3XX3ZpM7OHArmCj1yq/RiSzdTIpLl0B6kQ=="
+  "signature": "MEYCIQDhn4E9gP4fiLqxkw4Ns3zJI2BnZLwWjNJVEUatx22STAIhAL0HBWOalEaSgNxE1JcSZgZtsY94Sp8cqjlQcRsykZtY"
 }
