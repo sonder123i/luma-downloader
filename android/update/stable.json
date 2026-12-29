@@ -2,25 +2,25 @@
   "schemaVersion": 2,
   "channel": "stable",
   "keyId": "luma-update-2026-12",
-  "version": "0.1.0-beta.4",
-  "versionCode": 15,
-  "size": 58850859,
-  "sha256": "ea63abd586481cef3a8e9704598a0c514761405d9c1a3f87a3e53bfe21b728e7",
-  "sourceSha": "7b8fcdb94249534c72d9dec5afe4cddd92cd2093",
-  "publishedAt": "2026-12-29T11:44:47Z",
-  "releaseNotes": "优化首页彩色雾气、下载收纳动画和液态玻璃导航栏，改进深色模式和资源库。支持多行批量下载及在线漫画 WebP 导出。建议等待当前下载完成后再安装。",
+  "version": "0.1.0-beta.5",
+  "versionCode": 16,
+  "size": 59005043,
+  "sha256": "f5b0722b288b8277027118529ba927de0fa3d48992ae0278ca5595845ba9374c",
+  "sourceSha": "729ca4813d7c34c562dff24abafeaa13a818649c",
+  "publishedAt": "2026-12-29T14:14:24Z",
+  "releaseNotes": "新增漫画阅读器和连续跨话，支持旋转锁定、本地 CBZ 与微光 EPUB。完善更新、分类、排行，优化低内存设备回滑和横屏布局，修复切换漫画源时可能闪退的问题。建议等待当前下载完成后安装。",
   "forceUpdate": false,
   "mirrors": [
     {
       "id": "r2",
       "name": "Cloudflare R2",
-      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.4/Luma-0.1.0-beta.4.apk"
+      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.5/Luma-0.1.0-beta.5.apk"
     },
     {
       "id": "github",
       "name": "GitHub Release",
-      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.4/Luma-0.1.0-beta.4.apk"
+      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.5/Luma-0.1.0-beta.5.apk"
     }
   ],
-  "signature": "MEYCIQCu5o5afZEMKt7Otk1nPVfzlUY/ehqxJ3/Fmwi0G+TX4AIhAL2dU8v12DafbgCPqR7aNXk4VEoJLQWtSR4afFcyWMh8"
+  "signature": "MEQCIGwvAvOdFiVuosp2zoevsQ4V/VKJ6Pu+HVuxg5XKY7FrAiAVLmjw22KH3XX3ZpM7OHArmCj1yq/RiSzdTIpLl0B6kQ=="
 }
