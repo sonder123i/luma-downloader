@@ -409,46 +409,67 @@ private object LumaCoverMemCache {
 
 private val mangaCoverDispatcher = Dispatchers.IO.limitedParallelism(3)
 
+internal fun cachedComicThumb(url: String) = LumaCoverMemCache.get("thumb:$url")
+
+internal suspend fun comicThumb(context: Context, url: String) = withContext(mangaCoverDispatcher) {
+    cachedComicThumb(url) ?: loadCoverBitmap(context.applicationContext, url, null, "thumb:$url", true)
+}
+
 private fun loadCoverBitmap(context: Context, url: String, referer: String?, cacheKey: String, thumbnail: Boolean): Bitmap? {
     var conn: HttpURLConnection? = null
     return try {
-        val input: InputStream? = when {
-            url.startsWith("https://uploads.mangadex.org/covers/") ->
-                app.link.mobile.loadMangaCover(url, thumbnail)?.inputStream()
-            url.startsWith("content://") -> context.contentResolver.openInputStream(url.toUri())
-            url.startsWith("file://") -> {
-                val path = url.toUri().path
-                if (path.isNullOrBlank()) null else FileInputStream(File(path))
-            }
-            url.startsWith("/") -> FileInputStream(File(url))
-            url.startsWith("https://") || url.startsWith("http://") -> {
-                val c = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 10000
-                    setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122.0")
-                    if (!referer.isNullOrBlank()) setRequestProperty("Referer", referer)
-                    instanceFollowRedirects = true
+        val comicCover =
+            url.startsWith("https://uploads.mangadex.org/covers/")
+                || url.contains("komiic.com/")
+                || url.contains("baozimh.org/")
+                || url.contains(".mangafunb.fun/")
+                || url.startsWith("https://images.zaimanhua.com/")
+                || url.contains(".6wm.top/")
+                || url.contains("weebcentral.com/")
+                || url.contains(".compsci88.com/")
+                || url.contains(".planeptune.us/")
+        val bytes = if (comicCover) {
+            // The comic transport already returns a bounded byte array. Avoid two extra copies.
+            val raw = app.link.mobile.loadMangaCover(url, thumbnail) ?: return null
+            if (raw.size > CoverDecodePlan.MAX_SOURCE_BYTES) return null
+            raw
+        } else {
+            val input: InputStream? = when {
+                url.startsWith("content://") -> context.contentResolver.openInputStream(url.toUri())
+                url.startsWith("file://") -> {
+                    val path = url.toUri().path
+                    if (path.isNullOrBlank()) null else FileInputStream(File(path))
                 }
-                conn = c
-                if (c.responseCode != 200) return null
-                c.inputStream
-            }
-            else -> null
-        } ?: return null
+                url.startsWith("/") -> FileInputStream(File(url))
+                url.startsWith("https://") || url.startsWith("http://") -> {
+                    val c = (URL(url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 8000
+                        readTimeout = 10000
+                        setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122.0")
+                        if (!referer.isNullOrBlank()) setRequestProperty("Referer", referer)
+                        instanceFollowRedirects = true
+                    }
+                    conn = c
+                    if (c.responseCode != 200) return null
+                    c.inputStream
+                }
+                else -> null
+            } ?: return null
 
-        val streamIn = input ?: return null
-        val bytes = streamIn.use { stream ->
-            val out = ByteArrayOutputStream()
-            val buf = ByteArray(16 * 1024)
-            var total = 0L
-            while (true) {
-                val n = stream.read(buf)
-                if (n < 0) break
-                if (!CoverDecodePlan.withinSourceCap(total, n, CoverDecodePlan.MAX_SOURCE_BYTES)) return null
-                out.write(buf, 0, n)
-                total += n
+            val streamIn = input ?: return null
+            streamIn.use { stream ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = stream.read(buf)
+                    if (n < 0) break
+                    if (!CoverDecodePlan.withinSourceCap(total, n, CoverDecodePlan.MAX_SOURCE_BYTES)) return null
+                    out.write(buf, 0, n)
+                    total += n
+                }
+                out.toByteArray()
             }
-            out.toByteArray()
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -456,10 +477,11 @@ private fun loadCoverBitmap(context: Context, url: String, referer: String?, cac
         val opts = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.RGB_565
             inSampleSize = CoverDecodePlan.inSampleSize(
-                bounds.outWidth, bounds.outHeight, CoverDecodePlan.MAX_EDGE_PX,
+                bounds.outWidth, bounds.outHeight, if (thumbnail) 300 else CoverDecodePlan.MAX_EDGE_PX,
             )
         }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also {
+            if (thumbnail) it.prepareToDraw()
             LumaCoverMemCache.put(cacheKey, it)
         }
     } catch (_: Exception) {
@@ -489,7 +511,7 @@ fun LumaCoverImage(
     val p = LumaTheme.palette
     val context = LocalContext.current
     val manga = url?.startsWith("https://uploads.mangadex.org/covers/") == true
-    val cacheKey = if (manga && thumbnail) "thumb:$url" else url.orEmpty()
+    val cacheKey = if (thumbnail) "thumb:$url" else url.orEmpty()
     var bitmap by remember(cacheKey) { mutableStateOf(LumaCoverMemCache.get(cacheKey)) }
     var failed by remember(url) { mutableStateOf(false) }
     var reloadTick by remember(url) { mutableStateOf(0) }
@@ -507,7 +529,9 @@ fun LumaCoverImage(
             return@LaunchedEffect
         }
         failed = false
-        val loaded = withContext(if (manga) mangaCoverDispatcher else Dispatchers.IO) {
+        // Let a passing thumbnail leave composition before opening a network connection.
+        if (thumbnail && reloadTick == 0) kotlinx.coroutines.delay(100)
+        val loaded = withContext(if (manga || thumbnail) mangaCoverDispatcher else Dispatchers.IO) {
             loadCoverBitmap(context.applicationContext, url, referer, cacheKey, thumbnail)
         }
         if (loaded != null) {
@@ -562,7 +586,7 @@ fun LumaCoverImage(
                     Icon(Icons.Rounded.Refresh, "重试加载封面", tint = p.textSecondary)
                 }
             }
-            val iconMod = if (!failed && !url.isNullOrBlank()) Modifier.size(26.dp).shimmer() else Modifier.size(26.dp)
+            val iconMod = if (!thumbnail && !failed && !url.isNullOrBlank()) Modifier.size(26.dp).shimmer() else Modifier.size(26.dp)
             Icon(
                 imageVector = placeholderIcon,
                 contentDescription = null,

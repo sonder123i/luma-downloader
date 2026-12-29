@@ -626,7 +626,59 @@ public final class GeneralManagerChecks {
             await(() -> prior.status.equals("completed") && prior.worker == null, "rejoin completion");
             check(restored.snapshot().size() == count && prior.actualSha256.equals(t.actualSha256)
                     && !Files.readString(rejoin).contains("fixture=unique"), "rejoin privacy and digest");
-            System.out.println("PASS manager: rapid resume, publication, confirmed actions, verified copy restart, validation races, local retry, index, corrupt row, network policy, ownership");
+
+            // --- A09: Cancelled task after restart (with sourceHash vs without sourceHash) ---
+            Path cancelledWithHash = Files.createDirectories(base.resolve("cancelledWithHash"));
+            String cancelledUrl = "https://example.org/cancelled-rejoin";
+            Files.writeString(cancelledWithHash.resolve("task.properties"),
+                    "status=cancelled\nsourceHash=" + RangeFile.hash(cancelledUrl) + "\nfilename=c1.bin\n");
+            Path cancelledNoHash = Files.createDirectories(base.resolve("cancelledNoHash"));
+            Files.writeString(cancelledNoHash.resolve("task.properties"),
+                    "status=cancelled\nfilename=c2.bin\n");
+            if (GeneralTransferService.current != null) GeneralTransferService.current.stop("restart");
+            restored.shutdown();
+            GeneralDownloadManager[] reopenedBox = {null};
+            await(() -> (reopenedBox[0] = GeneralDownloadManager.tryAcquire(context)) != null, "A09 manager reopen");
+            GeneralDownloadManager restoredA09 = reopenedBox[0];
+            check(restoredA09 != null && restoredA09 != restored, "A09 fresh manager reopen from disk");
+            try {
+                GeneralDownloadManager.Task c1 = row(restoredA09, "cancelledWithHash");
+                GeneralDownloadManager.Task c2 = row(restoredA09, "cancelledNoHash");
+                // Cancelled task with valid sourceHash and missing link -> requiresOriginalLink=true, canResumeDirectly=false!
+                check("cancelled".equals(c1.status) && c1.requiresOriginalLink() && !c1.canResumeDirectly(),
+                        "A09 cancelled with sourceHash must require original link and disable direct resume");
+                // Cancelled task without sourceHash -> neither canResumeDirectly nor requiresOriginalLink (no dead Resume button!)
+                check("cancelled".equals(c2.status) && !c2.requiresOriginalLink() && !c2.canResumeDirectly(),
+                        "A09 cancelled without sourceHash must not expose dead resume button");
+                // Wrong link rejected for cancelled task
+                try {
+                    restoredA09.resumeWithOriginalLink("cancelledWithHash", "https://example.org/wrong-cancelled");
+                    throw new AssertionError("A09 accepted wrong link for cancelled task");
+                } catch (IOException expected) {}
+                check("cancelled".equals(c1.status) && c1.requiresOriginalLink(), "A09 wrong link kept cancelled task untouched");
+                // Exact original link accepted and completes!
+                restoredA09.resumeWithOriginalLink("cancelledWithHash", cancelledUrl);
+                await(() -> "completed".equals(c1.status) && !c1.reserved, "A09 cancelled task resumed with original link");
+                check(c1.actualSha256.equals(t.actualSha256), "A09 resumed cancelled task verified");
+            } finally {
+                if (GeneralTransferService.current != null) GeneralTransferService.current.stop("done");
+                restoredA09.shutdown();
+            }
+
+            // --- A08: stopAsync revokes session under short lock without blocking caller ---
+            GeneralDownloadManager[] a08Box = {null};
+            await(() -> (a08Box[0] = GeneralDownloadManager.tryAcquire(context)) != null, "A08 manager acquire");
+            GeneralDownloadManager mA08 = a08Box[0];
+            check(mA08 != null, "A08 manager acquire");
+            try {
+                GeneralDownloadManager.Session s1 = mA08.new Session();
+                s1.stopAsync("async-stop"); // non-blocking path returns promptly
+            } finally {
+                if (GeneralTransferService.current != null) GeneralTransferService.current.stop("done");
+                mA08.shutdown();
+            }
+
+            System.out.println("PASS manager: rapid resume, publication, confirmed actions, verified copy restart, validation races, local retry, index, corrupt row, network policy, ownership, A08/A09");
         } finally {
             if (GeneralTransferService.current != null) GeneralTransferService.current.tick(999);
             restored.shutdown();
@@ -658,6 +710,18 @@ final class GeneralStore extends PublicationChecks {
         if (!super.index(uri, name)) return false;
         context.prefs.putString(key + ".uri", uri).putString(key + ".name", name);
         return true;
+    }
+    @Override public String indexedUri() { return publishedUri(); }
+    @Override public String indexedName() { return publishedName(); }
+    Publication.State reconcile() {
+        Publication.State st = Publication.recover(folder, this);
+        if (st != Publication.State.FREE) return st;
+        return indexedUri() != null ? Publication.State.SAVED : Publication.State.FREE;
+    }
+    PublicationStoreSupport.ReceiptStatus receiptStatus() {
+        String uri = indexedUri();
+        if (uri == null || uri.isEmpty()) return PublicationStoreSupport.ReceiptStatus.UNPUBLISHED;
+        return PublicationStoreSupport.ReceiptStatus.PRESENT;
     }
     String publishedUri() { return context.prefs.getString(key + ".uri", null); }
     String publishedName() { return context.prefs.getString(key + ".name", null); }

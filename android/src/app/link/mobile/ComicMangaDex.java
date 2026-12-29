@@ -269,19 +269,41 @@ final class ComicMangaDex implements ComicSource {
 
     @Override
     public List<SearchItem> browse(String mode, CancelToken cancel) throws ComicSourceException {
-        String orderParam;
-        switch (mode == null ? "update" : mode) {
-            case "ranking":
-                orderParam = "order[followedCount]=desc";
-                break;
-            case "category":
-                orderParam = "order[rating]=desc";
-                break;
-            default:
-                orderParam = "order[latestUploadedChapter]=desc";
-                break;
+        return browsePage(mode, 1, Map.of(), cancel);
+    }
+
+    Map<String, String> genres(CancelToken cancel) throws ComicSourceException {
+        Map<String, Object> payload = obj(parseJsonSafe(getJson("/manga/tag", "browse", cancel)));
+        ensureOk(payload);
+        Map<String, String> result = new LinkedHashMap<>();
+        for (Object item : arr(payload.get("data"))) {
+            Map<String, Object> tag = obj(item);
+            Map<String, Object> attrs = obj(tag.get("attributes"));
+            String id = str(tag.get("id"));
+            if (!"genre".equals(attrs.get("group")) || id == null || !UUID_RE.matcher(id).matches()) continue;
+            String label = pickLocalized(attrs.get("name"), "");
+            if (!label.isBlank()) result.put(id, label);
         }
-        String qs = "/manga?limit=24&contentRating[]=safe&includes[]=cover_art&includes[]=author&" + orderParam;
+        return result;
+    }
+
+    List<SearchItem> browsePage(String mode, int page, Map<String, String> filters, CancelToken cancel)
+            throws ComicSourceException {
+        String order = "latestUploadedChapter";
+        String extra = "";
+        if ("ranking".equals(mode)) {
+            order = "followedCount";
+        } else if ("category".equals(mode)) {
+            String sort = filters.getOrDefault("sort", "rating");
+            if (Set.of("rating", "followedCount", "latestUploadedChapter").contains(sort)) order = sort;
+            String tag = filters.getOrDefault("genre", "");
+            if (UUID_RE.matcher(tag).matches()) extra += "&includedTags[]=" + tag;
+            String status = filters.getOrDefault("status", "");
+            if (Set.of("ongoing", "completed", "hiatus", "cancelled").contains(status))
+                extra += "&status[]=" + status;
+        }
+        String qs = "/manga?limit=24&offset=" + ((page - 1) * 24)
+                + "&contentRating[]=safe&includes[]=cover_art&includes[]=author&order[" + order + "]=desc" + extra;
         Map<String, Object> payload;
         try {
             payload = obj(parseJson(getJson(qs, "browse", cancel)));
@@ -337,7 +359,8 @@ final class ComicMangaDex implements ComicSource {
         w.sourceId = id();
         w.sourceVersion = version();
         String orig = str(attrs.get("originalLanguage"));
-        w.direction = "ja".equals(orig) ? "rtl" : "ltr";
+        w.originalLanguage = orig == null ? "" : ComicLanguage.normalizeTag(orig);
+        w.direction = "ja".equals(w.originalLanguage) ? "rtl" : "ltr";
         List<String> langs = new ArrayList<>();
         for (Object o : arr(attrs.get("availableTranslatedLanguages"))) {
             String s = str(o);
@@ -445,8 +468,9 @@ final class ComicMangaDex implements ComicSource {
         }
         List<String> groupIds = new ArrayList<>(byGroup.keySet());
         Collections.sort(groupIds, (a, b) -> {
-            String la = a.substring(5), lb = b.substring(5);
-            int ia = langRank(la), ib = langRank(lb);
+            String la = ComicLanguage.codeFromGroupId(a), lb = ComicLanguage.codeFromGroupId(b);
+            int ia = ComicLanguage.priorityRank(la, "zh", info.originalLanguage);
+            int ib = ComicLanguage.priorityRank(lb, "zh", info.originalLanguage);
             if (ia != ib) return Integer.compare(ia, ib);
             return a.compareTo(b);
         });
@@ -498,24 +522,8 @@ final class ComicMangaDex implements ComicSource {
         return new ArrayList<>(rows.values());
     }
 
-    private static int langRank(String lang) {
-        for (int i = 0; i < LANG_PRIORITY.size(); i++) {
-            String p = LANG_PRIORITY.get(i);
-            if (lang.equals(p) || lang.startsWith(p + "-")) return i;
-        }
-        return 99;
-    }
-
     private static String groupTitle(String gid) {
-        String lang = gid.startsWith("lang:") ? gid.substring(5) : gid;
-        switch (lang) {
-            case "zh": return "简体中文";
-            case "zh-hk":
-            case "zh-tw": return "繁体中文";
-            case "en": return "英语";
-            case "ja": return "日语";
-            default: return "语言 " + lang;
-        }
+        return ComicLanguage.readableLabel(ComicLanguage.codeFromGroupId(gid));
     }
 
     /** Compare MangaDex chapter numbers (decimals supported); null/extras sort after numbered chapters. */
@@ -630,7 +638,40 @@ final class ComicMangaDex implements ComicSource {
     }
 
     @Override
-    public byte[] fetchPage(PageSpec spec, CancelToken cancel) throws ComicSourceException {
+    public void fetchPageToFile(PageSpec spec, java.io.File dest, CancelToken cancel)
+            throws ComicSourceException, IOException {
+        validatePageSpec(spec);
+        if (cancel != null) cancel.check();
+        if (transport instanceof UrlConnectionTransport) {
+            UrlConnectionTransport urlTx = (UrlConnectionTransport) transport;
+            long gen = cancel == null ? 0L : cancel.awaitRequest();
+            int status;
+            try {
+                status = urlTx.getToFile(cancel == null ? new CancelToken() : cancel, gen,
+                        spec.url, dest, MAX_IMAGE_BYTES, "uploads.mangadex.org", "*.mangadex.network");
+            } catch (IOException | RuntimeException e) {
+                if (cancel != null && cancel.isCancelled()) {
+                    throw new ComicSourceException("cancelled", "已取消", false);
+                }
+                throw new ComicSourceException("network_failed", "下载图片网络失败", true, e);
+            }
+            checkPageHttpStatus(status);
+            if (!dest.isFile() || dest.length() == 0L || dest.length() > MAX_IMAGE_BYTES) {
+                throw new ComicSourceException("page_invalid", "图片内容为空或超出大小限制", false);
+            }
+            try {
+                ComicImage.inspect(dest, MAX_IMAGE_PIXELS);
+            } catch (ComicImage.BadImage e) {
+                throw new ComicSourceException("page_invalid", "图片校验未通过（" + e.reason + "）", false);
+            }
+            return;
+        }
+        // Custom/test Transport fallback: keep full compatibility with in-memory test transports.
+        byte[] body = fetchPage(spec, cancel);
+        java.nio.file.Files.write(dest.toPath(), body);
+    }
+
+    private void validatePageSpec(PageSpec spec) throws ComicSourceException {
         if (spec == null || spec.url == null) throw new ComicSourceException("page_invalid", "页面描述为空");
         if (!id().equals(spec.sourceId)) {
             throw new ComicSourceException("chapter_identity_mismatch", "页面资源不属于当前来源，拒绝跨源取图");
@@ -646,7 +687,18 @@ final class ComicMangaDex implements ComicSource {
             throw new ComicSourceException("page_invalid", "图片地址不合法");
         }
         if (!isImageHost(host)) throw new ComicSourceException("page_invalid", "图片域名不在来源白名单内");
+    }
 
+    private static void checkPageHttpStatus(int status) throws ComicSourceException {
+        if (status == 429) throw new ComicSourceException("http_429", "图片请求过于频繁（HTTP 429），建议退避后重试", true);
+        if (status == 401) throw new ComicSourceException("login_required", "图片需要登录后访问", false);
+        if (status == 403) throw new ComicSourceException("http_403", "图片访问被拒绝（HTTP 403）", false);
+        if (status != 200) throw new ComicSourceException("network_failed", "图片请求返回 HTTP " + status, status >= 500);
+    }
+
+    @Override
+    public byte[] fetchPage(PageSpec spec, CancelToken cancel) throws ComicSourceException {
+        validatePageSpec(spec);
         if (cancel != null) cancel.check();
         Resp r;
         try {
@@ -654,10 +706,7 @@ final class ComicMangaDex implements ComicSource {
         } catch (IOException | RuntimeException e) {
             throw new ComicSourceException("network_failed", "下载图片网络失败", true, e);
         }
-        if (r.status == 429) throw new ComicSourceException("http_429", "图片请求过于频繁（HTTP 429），建议退避后重试", true);
-        if (r.status == 401) throw new ComicSourceException("login_required", "图片需要登录后访问", false);
-        if (r.status == 403) throw new ComicSourceException("http_403", "图片访问被拒绝（HTTP 403）", false);
-        if (r.status != 200) throw new ComicSourceException("network_failed", "图片请求返回 HTTP " + r.status, r.status >= 500);
+        checkPageHttpStatus(r.status);
         byte[] body = r.body;
         if (body.length == 0 || body.length > MAX_IMAGE_BYTES) {
             throw new ComicSourceException("page_invalid", "图片内容为空或超出大小限制", false);
@@ -712,6 +761,58 @@ final class ComicMangaDex implements ComicSource {
                     String ctype = conn.getContentType();
                     int semi = ctype != null ? ctype.indexOf(';') : -1;
                     return new Resp(status, data, semi >= 0 ? ctype.substring(0, semi).trim() : (ctype == null ? "" : ctype));
+                } finally {
+                    token.untrack(conn);
+                    conn.disconnect();
+                }
+            }
+            throw new IOException("too many redirects");
+        }
+
+        /** Streams binary response directly to file in 64 KiB chunks without whole-image heap buffering (A08). */
+        int getToFile(CancelToken token, long generation, String url, java.io.File dest, long maxBytes,
+                      String... allowedHostSuffixes) throws IOException {
+            String current = url;
+            for (int hop = 0; hop <= 4; hop++) {
+                URI u = URI.create(current);
+                if (!"https".equalsIgnoreCase(u.getScheme()) || u.getHost() == null
+                        || !hostAllowed(u.getHost(), allowedHostSuffixes)) {
+                    throw new IOException("redirect or host outside allowlist");
+                }
+                HttpURLConnection conn = (HttpURLConnection) u.toURL().openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(30000);
+                conn.setRequestMethod("GET");
+                conn.setRequestProperty("User-Agent", USER_AGENT);
+                conn.setRequestProperty("Referer", "https://mangadex.org/");
+                conn.setRequestProperty("Accept", "image/*");
+                try {
+                    token.track(conn, generation);
+                    int status = conn.getResponseCode();
+                    if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        if (loc == null) return status;
+                        current = u.resolve(loc).toString();
+                        continue;
+                    }
+                    if (status != 200) return status;
+                    long declared = conn.getContentLengthLong();
+                    if (declared > maxBytes) throw new IOException("response exceeds size cap");
+                    try (InputStream in = conn.getInputStream();
+                         java.io.FileOutputStream out = new java.io.FileOutputStream(dest)) {
+                        if (in == null) return status;
+                        byte[] buf = new byte[65536];
+                        long total = 0L;
+                        for (int n; (n = in.read(buf)) != -1; ) {
+                            if (token.interrupted(generation)) throw new IOException("comic request suspended");
+                            total += n;
+                            if (total > maxBytes) throw new IOException("response exceeds size cap");
+                            out.write(buf, 0, n);
+                        }
+                        out.flush();
+                    }
+                    return status;
                 } finally {
                     token.untrack(conn);
                     conn.disconnect();

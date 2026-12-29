@@ -16,7 +16,7 @@ val perAbi = providers.gradleProperty("lumaPerAbi").orNull == "true"
 require(!lite || !perAbi) { "Lite has no native ABIs" }
 val runtimeArchive = configurations.create("webPythonRuntime") { isTransitive = false }
 val engineDir = layout.buildDirectory.dir("generated/webEngine")
-val localRuntime = file("../build/android-0.1.0-beta.1/native-linux/luma-ndk-r2.aar")
+val localRuntime = file("../build/android-0.1.0-beta.1/native-linux-api29/luma-ndk-r3.aar")
 val runtimeManifest = file("native-runtime/manifest.json")
 dependencies {
     if (!lite && !localRuntime.isFile) {
@@ -128,11 +128,11 @@ android {
 
     defaultConfig {
         applicationId = linkAppId.get()
-        minSdk = 31
+        minSdk = 29
         targetSdk = 35
         buildConfigField("boolean", "WEB_ENGINE", (!lite).toString())
-        versionCode = 14
-        versionName = "0.1.0-beta.3"
+        versionCode = 17
+        versionName = "0.1.0-beta.6"
     }
 
     if (linkAppId.get() == "app.link.mobile.prism") {
@@ -183,6 +183,9 @@ android {
                 keyAlias = releaseAlias
                 storePassword = storeSecret
                 keyPassword = keySecret
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
         if (devKey.isFile) {
@@ -191,6 +194,9 @@ android {
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
                 keyPassword = "android"
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }

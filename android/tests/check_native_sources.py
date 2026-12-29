@@ -73,6 +73,8 @@ def main():
             require(item["sha256"] == sha(b) and item["bytes"] == len(b), abi + "/" + n)
             require(int.from_bytes(b[18:20], "little") == item["machine"] == machine, n)
             require(item["alignment"] >= 16384, n)
+            if "android_api" in item:
+                require(item["android_api"] <= meta["min_sdk"], f"{abi}/{n} api {item['android_api']} > {meta['min_sdk']}")
         total += len(files)
     print("PASS", len(lock), "locked inputs,", total, "ELFs, 164 ctypes extensions, 664 Python files")
 

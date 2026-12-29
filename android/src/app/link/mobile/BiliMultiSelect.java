@@ -346,6 +346,9 @@ final class BiliMultiSelect {
         String shortLabel() {
             switch (quality) {
                 case 0: return "自动";
+                case 120: return "4K";
+                case 116: return "1080P60";
+                case 112: return "1080P+";
                 case 80: return "1080P";
                 case 64: return "720P";
                 case 32: return "480P";
@@ -371,6 +374,7 @@ final class BiliMultiSelect {
         final int quality;
         final boolean separateAudio;
         final long cid;
+        final long exactSize;
         final List<String> videoAlternates, audioAlternates;
 
         Resolved(String url, String audio, String name, int quality, boolean separateAudio) {
@@ -380,15 +384,23 @@ final class BiliMultiSelect {
         Resolved(String url, String audio, String name, int quality, boolean separateAudio,
                  long cid, String ref, String identity) {
             this(url, audio, name, quality, separateAudio, cid, ref, identity,
-                    Collections.<String>emptyList(), Collections.<String>emptyList());
+                    Collections.<String>emptyList(), Collections.<String>emptyList(), -1L);
         }
 
         Resolved(String url, String audio, String name, int quality, boolean separateAudio,
                  long cid, String ref, String identity,
                  List<String> videoAlternates, List<String> audioAlternates) {
+            this(url, audio, name, quality, separateAudio, cid, ref, identity,
+                    videoAlternates, audioAlternates, -1L);
+        }
+
+        Resolved(String url, String audio, String name, int quality, boolean separateAudio,
+                 long cid, String ref, String identity,
+                 List<String> videoAlternates, List<String> audioAlternates, long exactSize) {
             this.url = url; this.audio = audio; this.name = name;
             this.quality = quality; this.separateAudio = separateAudio;
             this.cid = cid; this.ref = ref; this.identity = identity;
+            this.exactSize = separateAudio ? -1L : (exactSize > 0L ? exactSize : -1L);
             this.videoAlternates = videoAlternates == null ? Collections.<String>emptyList() : new ArrayList<>(videoAlternates);
             this.audioAlternates = audioAlternates == null ? Collections.<String>emptyList() : new ArrayList<>(audioAlternates);
         }

@@ -1,5 +1,6 @@
 set -Eeuo pipefail
-r=/opt/luma
+r=${LUMA_BUILD_ROOT:-/opt/luma-api29}
+api=${LUMA_ANDROID_API:-29}
 export ANDROID_NDK_ROOT=$r/tools/android-ndk-r28c
 export PATH=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:/usr/bin:/bin SOURCE_DATE_EPOCH=1754006400
 a=$1
@@ -25,7 +26,7 @@ fi
 p=$d/p
 s=$r/src
 mkdir -p $p/{include,lib} $d/{ssl,ffi,py,bz,xz,out}
-export CC=${c}31-clang CXX=${c}31-clang++ LD=ld.lld AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip
+export CC=${c}${api}-clang CXX=${c}${api}-clang++ LD=ld.lld AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip
 export CFLAGS="-fPIC -O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 -ffile-prefix-map=$d=/build" LDFLAGS="-Wl,-z,max-page-size=16384,-z,now,-z,relro -L$p/lib"
 export PKG_CONFIG_LIBDIR=$p/lib/pkgconfig
 run(){
@@ -39,7 +40,7 @@ run(){
 trap 'tail -12 "$d/$step.log" 2>/dev/null|cut -c1-190 || true' ERR
 ssl(){
  cd ssl
- test -f Makefile || env -u CC -u CXX -u LD -u AR -u RANLIB $s/ssl/Configure android-$arch -D__ANDROID_API__=31 no-shared no-tests no-apps no-docs no-module --prefix=$p --libdir=lib
+ test -f Makefile || env -u CC -u CXX -u LD -u AR -u RANLIB $s/ssl/Configure android-$arch -D__ANDROID_API__=$api no-shared no-tests no-apps no-docs no-module --prefix=$p --libdir=lib
  make -j2 build_libs
  cp libcrypto.a libssl.a $p/lib/
  cp -r $s/ssl/include/openssl $p/include/

@@ -179,7 +179,8 @@ final class ComicArchive {
                 String props = "";
                 if (imageRefs.isEmpty()) props = " properties=\"cover-image\"";
                 manifest.append("    <item id=\"img-").append(seq).append("\" href=\"").append(imgHref)
-                        .append("\" media-type=\"").append(".png".equals(page.ext) ? "image/png" : "image/jpeg")
+                        .append("\" media-type=\"").append(".webp".equals(page.ext) ? "image/webp"
+                                : ".png".equals(page.ext) ? "image/png" : "image/jpeg")
                         .append("\"").append(props).append("/>\n");
                 manifest.append("    <item id=\"page-").append(seq).append("\" href=\"").append(pageHref)
                         .append("\" media-type=\"application/xhtml+xml\"/>\n");

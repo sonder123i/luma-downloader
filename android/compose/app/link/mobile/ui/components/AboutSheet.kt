@@ -47,7 +47,11 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AboutSheet(onDismiss: () -> Unit) {
+internal fun AboutSheet(
+    onDismiss: () -> Unit,
+    darkTheme: Boolean? = null,
+    onToggleDark: ((Boolean) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val p = LumaTheme.palette
     val guard = remember(context) { app.link.mobile.NetGuard.get().apply { attach(context) } }
@@ -95,11 +99,32 @@ internal fun AboutSheet(onDismiss: () -> Unit) {
 
             LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
                 Text(
-                    "Android 12+ 伴生端（minSdk 31）。安装包仅支持签名一致的版本覆盖升级；签名不同的安装包会被系统拒绝。卸载应用不会删除已保存到 Download/Link 的文件，但会清除应用内任务记录与未完成的私有断点。",
+                    "Android 10+ 伴生端（minSdk 29，Android 12+ 使用液态玻璃界面，Android 10–11 自动使用兼容界面）。安装包仅支持签名一致的版本覆盖升级；签名不同的安装包会被系统拒绝。卸载应用不会删除已保存到 Download/Link 的文件，但会清除应用内任务记录与未完成的私有断点。",
                     style = MaterialTheme.typography.bodySmall,
                     color = p.textSecondary,
                     modifier = Modifier.padding(LumaSpace.Lg),
                 )
+            }
+
+            if (darkTheme != null && onToggleDark != null) {
+                LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = LumaSpace.Lg, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("深色外观", style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
+                            Text(
+                                if (darkTheme) "当前为深色模式" else "当前为浅色模式",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = p.textSecondary,
+                            )
+                        }
+                        Switch(checked = darkTheme, onCheckedChange = onToggleDark)
+                    }
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

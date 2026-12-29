@@ -1,5 +1,6 @@
 package app.link.mobile.ui.theme
 
+import android.os.Build
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -257,7 +258,7 @@ fun LinkExpressiveTheme(
     val ctx = LocalContext.current
     val basePalette = if (darkTheme) LumaDarkPalette else LumaLightPalette
     val colorScheme = when {
-        useDynamicColor -> {
+        useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (darkTheme) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         }
         darkTheme -> LumaDarkScheme

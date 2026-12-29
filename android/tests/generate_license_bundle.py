@@ -265,7 +265,7 @@ def main():
     else:
         engine = args.engine_dir
         parts.extend(["四、独立打包的解析引擎与原生运行库", "=" * 72,
-                      "Luma NDK r2 | Linux NDK 28.2.13676358 | API 31",
+                      "Luma NDK r3 | Linux NDK 28.2.13676358 | API 29",
                       "libpython.so, libpython.zip.so, libqjs.so"])
         if plan_notice:
             parts.append(plan_notice)

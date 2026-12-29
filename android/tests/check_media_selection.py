@@ -17,8 +17,13 @@ def main():
         raise SystemExit("Requires Android SDK and cached org.json:json")
     (ROOT / ".tmp").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / ".tmp", prefix="media-") as work:
-        sources = [SRC / f"{name}.java" for name in ("Sources", "ShareParser", "JoinTracks", "DocumentCopy", "SiteAuth", "PublicMedia")]
-        subprocess.run(["javac", "-J-Duser.language=en", "-encoding", "UTF-8", "-d", work, "-cp",
+        sources = [SRC / f"{name}.java" for name in (
+            "Sources", "ShareParser", "JoinTracks", "DocumentCopy", "SiteAuth",
+            "DirectBatch", "RecoveryPlan", "DiskSpace", "RetryBudget", "RangeFile", "SegmentedRangeDownloader",
+            "CnMediaModels", "CnMediaGuard", "SingleFileIntegrity",
+            "BiliMultiSelect", "BiliQualityGuidance", "PublicMedia",
+        )]
+        subprocess.run(["javac", "-J-Duser.language=en", "-J-Xmx256m", "-encoding", "UTF-8", "-d", work, "-cp",
                         os.pathsep.join(map(str, [jars[-1], platforms[-1]])), *sources,
                         Path(__file__).with_name("MediaChecks.java")], check=True, timeout=60)
         subprocess.run(["java", "-Xmx256m", "-cp", os.pathsep.join([work, str(jars[-1])]),
