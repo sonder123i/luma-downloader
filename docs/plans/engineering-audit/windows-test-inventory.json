@@ -2,9 +2,9 @@
   "scope": "tests/**/test_*.py, direct Windows unittest module membership only",
   "counts": {
     "modules": 251,
-    "ci": 31,
+    "ci": 35,
     "release": 16,
-    "neither": 219
+    "neither": 215
   },
   "groups": {
     "ci": [
@@ -46,7 +46,11 @@
       "tests/test_business_audit_regressions.py",
       "tests/test_core_update_prefs.py",
       "tests/test_desktop_harness_isolation.py",
+      "tests/test_download_checkpoint_quality.py",
+      "tests/test_download_dispatch_quality.py",
+      "tests/test_download_file_safety.py",
       "tests/test_gate.py",
+      "tests/test_general_download_bridge.py",
       "tests/test_output_pipeline_isolation.py",
       "tests/test_probe_core_suites.py",
       "tests/test_public_network.py",
@@ -109,9 +113,6 @@
     "tests/test_default_output_ui.py",
     "tests/test_domestic_short_links.py",
     "tests/test_douyin_gallery.py",
-    "tests/test_download_checkpoint_quality.py",
-    "tests/test_download_dispatch_quality.py",
-    "tests/test_download_file_safety.py",
     "tests/test_download_security_edges.py",
     "tests/test_download_ui_offscreen.py",
     "tests/test_energy20_queue_hints.py",
@@ -126,7 +127,6 @@
     "tests/test_gallery_bridge.py",
     "tests/test_gallery_limit_message.py",
     "tests/test_gallery_pacer.py",
-    "tests/test_general_download_bridge.py",
     "tests/test_general_download_contract.py",
     "tests/test_general_download_core.py",
     "tests/test_general_download_cross_platform.py",

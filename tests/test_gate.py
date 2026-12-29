@@ -581,7 +581,9 @@ class WindowsFastTests(unittest.TestCase):
         expected = ("queue_regression queue_engine_boundary business_audit_regressions "
                     "public_network core_update_prefs desktop_harness_isolation "
                     "output_pipeline_isolation r2_mirror worker_dispatch_behavior "
-                    "worker_dispatch_baseline probe_core_suites gate worker_gallery_dispatch windows_gates")
+                    "worker_dispatch_baseline probe_core_suites gate worker_gallery_dispatch windows_gates "
+                    "download_checkpoint_quality download_dispatch_quality download_file_safety "
+                    "general_download_bridge")
         self.assertEqual(modules, {"tests.test_" + key for key in expected.split()})
 
     def test_fast_does_not_accept_incomplete_or_failed_results(self):

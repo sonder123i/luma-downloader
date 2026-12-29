@@ -159,6 +159,10 @@ FAST_MINIMUM = {
     "gate": 43,
     "worker_gallery_dispatch": 9,
     "windows_gates": 4,
+    "download_checkpoint_quality": 31,
+    "download_dispatch_quality": 10,
+    "download_file_safety": 15,
+    "general_download_bridge": 13,
 }
 
 

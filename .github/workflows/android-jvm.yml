@@ -60,3 +60,19 @@ jobs:
       - name: Recovery checks
         shell: pwsh
         run: python -B android/tests/check_recovery.py
+
+      - name: General download checks
+        shell: pwsh
+        run: python -B android/tests/check_general_download.py
+
+      - name: Bilibili selection checks
+        shell: pwsh
+        run: python -B android/tests/check_bili_selection.py
+
+      - name: Batch and mux checks
+        shell: pwsh
+        run: python -B android/tests/check_batch_and_mux.py
+
+      - name: Android build policy tests
+        shell: pwsh
+        run: python -B android/tests/test_build_policy.py

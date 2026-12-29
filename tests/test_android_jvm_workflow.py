@@ -20,6 +20,10 @@ EXPECTED_COMMANDS = (
     "python -B android/tests/check_share_routing_contract.py",
     "python -B android/tests/check_publication.py",
     "python -B android/tests/check_recovery.py",
+    "python -B android/tests/check_general_download.py",
+    "python -B android/tests/check_bili_selection.py",
+    "python -B android/tests/check_batch_and_mux.py",
+    "python -B android/tests/test_build_policy.py",
 )
 ALLOWED_USES = {
     "actions/checkout@v4",
