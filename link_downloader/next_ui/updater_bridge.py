@@ -557,7 +557,7 @@ def _default_download(
 
 class UpdaterBridge(QObject):
     stateChanged = Signal()
-    _verificationDone = Signal(object, bool)
+    _verificationDone = Signal(object, object)
 
     def __init__(
         self,
@@ -608,6 +608,7 @@ class UpdaterBridge(QObject):
         self._progress = 0
         self._downloaded_path: Path | None = None
         self._confirm_install_pending = False
+        self._confirm_snapshot: tuple[bool, int] | None = None
 
     @Property(str, notify=stateChanged)
     def status(self) -> str:
@@ -641,6 +642,7 @@ class UpdaterBridge(QObject):
     def cancelInstallConfirm(self) -> None:
         if self._confirm_install_pending:
             self._confirm_install_pending = False
+            self._confirm_snapshot = None
             self._set_state(self._status, "已暂缓安装，已校验安装包已保留，下次点击可直接安装。")
 
     @Slot(result=bool)
@@ -652,6 +654,7 @@ class UpdaterBridge(QObject):
             self._skip_version_setter(ver)
         self._info = None
         self._confirm_install_pending = False
+        self._confirm_snapshot = None
         self._set_state("idle", f"已跳过 v{ver}，有更新版本时会再提示。")
         return True
 
@@ -756,6 +759,7 @@ class UpdaterBridge(QObject):
             self._downloaded_path = None
             self._progress = 0
             self._confirm_install_pending = False
+            self._confirm_snapshot = None
             skipped = self._skip_version_getter() if self._skip_version_getter is not None else ""
             if skipped and skipped == info.version:
                 self._info = None
@@ -775,6 +779,7 @@ class UpdaterBridge(QObject):
     def _start_update_task(self, status: str, message: str, name: str, work: Callable[[], bool]) -> None:
         # Reserve the operation in the GUI slot before another click can arrive.
         self._confirm_install_pending = False
+        self._confirm_snapshot = None
         self._progress = 0
         self._downloaded_path = None
         self._set_state(status, message)
@@ -957,19 +962,23 @@ class UpdaterBridge(QObject):
             return False
         if not self.canInstall or self._downloaded_path is None or self._info is None:
             self._confirm_install_pending = False
+            self._confirm_snapshot = None
             self._downloaded_path = None
             self._set_state("error", "更新包不可用，请重新下载。")
             return False
         confirmed = self._confirm_install_pending
-        if not confirmed and self._needs_confirmation():
+        confirmed_snapshot = self._confirm_snapshot if confirmed else None
+        if self._needs_confirmation(confirmed_snapshot):
             return False
+        verify_snapshot = confirmed_snapshot if confirmed else (True, 0)
         self._confirm_install_pending = False
+        self._confirm_snapshot = None
         path, info = self._downloaded_path, self._info
         if not background:
-            return self._finish_install(self._verified_stamp(path, info), confirmed)
+            return self._finish_install(self._verified_stamp(path, info), verify_snapshot)
 
         def verify() -> None:
-            self._verificationDone.emit(self._verified_stamp(path, info), confirmed)
+            self._verificationDone.emit(self._verified_stamp(path, info), verify_snapshot)
 
         self._set_state("verifying", "正在复核安装包，请稍候…")
         try:
@@ -992,12 +1001,12 @@ class UpdaterBridge(QObject):
         except Exception:
             return None
 
-    @Slot(object, bool)
-    def _on_verification_done(self, stamp, confirmed: bool) -> None:
+    @Slot(object, object)
+    def _on_verification_done(self, stamp, confirmed) -> None:
         if self._status == "verifying":
             self._finish_install(stamp, confirmed)
 
-    def _finish_install(self, stamp, confirmed: bool) -> bool:
+    def _finish_install(self, stamp, confirmed) -> bool:
         # The Qt event queue can delay launch after hashing finishes.
         try:
             unchanged = self._downloaded_path is not None and stamp == self._file_stamp(self._downloaded_path)
@@ -1007,32 +1016,56 @@ class UpdaterBridge(QObject):
             self._downloaded_path = None
             self._set_state("error", "无法读取更新包或文件已变化，已停止安装。请重新下载。")
             return False
-        if not confirmed and self._status == "verifying" and self._needs_confirmation():
+        if isinstance(confirmed, tuple) and len(confirmed) == 2:
+            snapshot: tuple[bool, int] | None = (bool(confirmed[0]), int(confirmed[1]))
+        elif confirmed is True:
+            snapshot = None
+        else:
+            snapshot = (True, 0)
+        if self._status == "verifying" and snapshot is not None and self._needs_confirmation(snapshot):
             return False
         return self._launch_install()
 
-    def _needs_confirmation(self) -> bool:
-        active = 0
-        count_known = True
-        if self._active_task_count is not None:
-            try:
-                raw_count = int(self._active_task_count() or 0)
-                if raw_count < 0:
-                    count_known = False
-                else:
-                    active = raw_count
-            except Exception:
-                count_known = False
-        if not count_known or active > 0:
-            self._confirm_install_pending = True
-            detail = (f"还有 {active} 个任务正在下载，" if count_known
-                      else "暂时无法确认后台任务数量，")
-            self._set_state(
-                "ready",
-                f"{detail}再次点击「确认安装」将退出并安装更新（进行中的任务会安全暂停并保留断点）。",
-            )
-            return True
-        return False
+    def _query_active_tasks(self) -> tuple[bool, int]:
+        if self._active_task_count is None:
+            return True, 0
+        try:
+            raw = self._active_task_count()
+            if raw is None:
+                return False, 0
+            count = int(raw)
+            if count < 0:
+                return False, 0
+            return True, count
+        except Exception:
+            return False, 0
+
+    def _needs_confirmation(self, confirmed_snapshot: tuple[bool, int] | None = None) -> bool:
+        count_known, active = self._query_active_tasks()
+        increased = False
+        if confirmed_snapshot is not None:
+            prev_known, prev_active = confirmed_snapshot
+            if not prev_known:
+                return False
+            if count_known and active <= prev_active:
+                return False
+            increased = count_known and active > prev_active
+        else:
+            if count_known and active == 0:
+                return False
+        self._confirm_install_pending = True
+        self._confirm_snapshot = (count_known, active)
+        if not count_known:
+            detail = "暂时无法确认后台任务数量，"
+        elif increased:
+            detail = f"校验期间新增了后台任务，当前有 {active} 个任务正在下载，"
+        else:
+            detail = f"还有 {active} 个任务正在下载，"
+        self._set_state(
+            "ready",
+            f"{detail}再次点击「确认安装」将退出并安装更新（进行中的任务会安全暂停并保留断点）。",
+        )
+        return True
 
     def _launch_install(self) -> bool:
         cmd = self._resolve_install_command(self._downloaded_path)

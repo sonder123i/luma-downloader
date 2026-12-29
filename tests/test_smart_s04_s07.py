@@ -206,6 +206,20 @@ class BookshelfTests(BaseS04):
         self.assertFalse(bs.reading_progress(wid)["receiptAvailable"])
         bs.record_reader_progress(wid, "main/c2", 3, verified_receipt=True)
         self.assertTrue(bs.reading_progress(wid)["receiptAvailable"])
+        # D02: single-chapter and mixed-selection bookshelf actions behave distinctly,
+        # and SmartWorkspace.qml exposes only one missing_only button.
+        single_missing = bs.plan_chapters_action(wid, action="selected", selected_keys=["main/c2"])
+        self.assertEqual(single_missing["pairs"], [("main", "c2")])
+        single_downloaded = bs.plan_chapters_action(wid, action="selected", selected_keys=["main/c1"])
+        self.assertEqual(single_downloaded["pairs"], [])
+        mixed_selected = bs.plan_chapters_action(wid, action="selected", selected_keys=["main/c1", "main/c2"])
+        self.assertEqual(mixed_selected["pairs"], [("main", "c2")])
+        mixed_redownload = bs.plan_chapters_action(wid, action="redownload", selected_keys=["main/c1", "main/c2"])
+        self.assertEqual(set(mixed_redownload["pairs"]), {("main", "c1"), ("main", "c2")})
+        qml_path = Path(__file__).resolve().parents[1] / "link_downloader" / "next_ui" / "qml" / "SmartWorkspace.qml"
+        qml_text = qml_path.read_text(encoding="utf-8")
+        self.assertEqual(qml_text.count('bookDownloadAction(root.activeBookWorkId, "missing_only")'), 1)
+        self.assertNotIn("补全部缺失章节", qml_text)
 
     def test_epub_write_and_plan_preserves_original(self):
         from link_downloader.smartlib.ingest import register_volume_coverage

@@ -878,8 +878,7 @@ Item {
                     RowLayout {
                         spacing: 8
                         SButton { text: "← 返回书架"; onClicked: { root.activeBookWorkId = ""; root.sb.openBookChapters(""); root.sb.setBookCategory(root.sb.bookCategory) } }
-                        SButton { text: "补全部缺失章节"; onClicked: { var m0 = root.sb.bookDownloadAction(root.activeBookWorkId, "missing_only"); root.shelfMessage = m0 } }
-                        SButton { text: "仅补缺失章节"; primary: true; onClicked: { var m = root.sb.bookDownloadAction(root.activeBookWorkId, "missing_only"); root.shelfMessage = m } }
+                        SButton { text: "补全缺失章节"; primary: true; onClicked: { var m = root.sb.bookDownloadAction(root.activeBookWorkId, "missing_only"); root.shelfMessage = m } }
                         SButton { text: "补勾选章节"; onClicked: { var m2 = root.sb.bookDownloadAction(root.activeBookWorkId, "selected"); root.shelfMessage = m2 } }
                         SButton { text: "重新下载勾选"; onClicked: { var m3 = root.sb.bookDownloadAction(root.activeBookWorkId, "redownload"); root.shelfMessage = m3 } }
                         SButton { text: "EPUB 追加新卷预览"; onClicked: { root.shelfMessage = root.sb.epubUpdatePlanText(root.activeBookWorkId, "append_volume") } }

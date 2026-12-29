@@ -76,7 +76,7 @@ from .models import (
 from .preview_bridge import PreviewBridge
 from .gallery_preview import GalleryPreviewBridge
 from .accounts import AccountCenter
-from . import attachment_parity, attachments_queue, batch_parity, input_parity, media_parity, network_retry
+from . import attachment_parity, attachments_queue, batch_parity, enqueue_rules, input_parity, media_parity, network_retry
 from .receipt_ledger import RECEIPT_FILE_NAME, ReceiptLedger
 from . import pan_parity
 from .share_scanner import ShareScanner, directory_entries
@@ -621,20 +621,13 @@ class RealStageController(QObject):
         self._pan_qr_epoch = 0
         self._accounts = AccountCenter(self)
         self._accounts.visibilityChanged.connect(self._sync_modal)
-        def _active_update_tasks() -> int:
-            try:
-                return int(sum(1 for t in self._video_tasks_live.values() if t.get("status") in ("running", "queued", "merging"))
-                           + sum(1 for t in self._pan_tasks_raw.values() if t.get("status") in ("running", "queued")))
-            except Exception:
-                return 0
-
         def _update_proxy() -> str | None:
             from .. import core_update
             return core_update.resolve_proxy_from_settings(getattr(self, "_settings", None))
 
         self._updater = UpdaterBridge(
             self,
-            active_task_count=_active_update_tasks,
+            active_task_count=self.active_background_task_count,
             proxy_getter=_update_proxy,
             skip_version_getter=lambda: str(self._settings.get("skip_app_version") or "") if getattr(self, "_settings", None) else "",
             skip_version_setter=lambda v: self._settings.set("skip_app_version", v) if getattr(self, "_settings", None) else None,
@@ -1359,11 +1352,33 @@ class RealStageController(QObject):
             self._render_tier = "safe"
             self.renderTierChanged.emit()
 
+    def active_background_task_count(self) -> int:
+        """Aggregate active/queued background tasks across all queues.
+
+        Returns -1 if any source fails to report reliably so callers (such as
+        UpdaterBridge) fall back to conservative confirmation instead of 0.
+        """
+        return enqueue_rules.aggregate_background_task_count(
+            video_live=getattr(self, "_video_tasks_live", None),
+            video_queue=getattr(self, "_video_queue", None),
+            pan_raw=getattr(self, "_pan_tasks_raw", None),
+            files_bridge=getattr(self, "_files_bridge", None),
+            comic_bridge=getattr(self, "_comic_bridge", None),
+            toolbox=getattr(self, "_toolbox", None),
+            smart_bridge=getattr(self, "_smart_bridge", None),
+        )
+
     def shutdown(self) -> None:
         fb = getattr(self, "_files_bridge", None)
         if fb is not None:
             try:
                 fb.shutdown()
+            except Exception:
+                pass
+        cb = getattr(self, "_comic_bridge", None)
+        if cb is not None and hasattr(cb, "shutdown"):
+            try:
+                cb.shutdown()
             except Exception:
                 pass
         self._pan_recovery.close()
@@ -4220,111 +4235,25 @@ class RealStageController(QObject):
         )
 
     def _output_args(self, entry, operation, item=None):
-        entry_key = str(entry.get("entryKey") or "")
-        raw_url = self._private_urls.get(entry_key, "")
-        focus_url = raw_url
-        if item and item.get("itemKey") and not item.get("current"):
-            sub_url = (self._private_sub_urls.get(entry_key) or {}).get(str(item["itemKey"]))
-            if sub_url:
-                focus_url = sub_url
-        if operation == "download_danmaku":
-            try:
-                ref = bilibili.video_ref(focus_url)
-            except bilibili.PartError:
-                ref = None
-            if ref is None:
-                raise ValueError("弹幕 ASS 仅支持 B 站视频。")
-            return {"area": media_parity.danmaku_area(self._params.get("danmakuArea"))}
-        if operation in {"download_clip", "download_subtitle"}:
-            item_key = str((item or {}).get("itemKey") or "")
-            focus_key = str(entry.get("focusItemKey") or "")
-            single_focus = (item is None or bool(item.get("current")) or (
-                focus_key == item_key and entry.get("selectedCount") == 1
-                and entry.get("mode") in {"parts", "collection"} and bool(item.get("checked"))))
-            if entry_key != self._selected_entry_key or not single_focus:
-                raise ValueError("片段和字幕需在对应视频中单独选择。")
-            if operation == "download_clip":
-                duration = entry.get("durationMs", -1)
-                if entry.get("isLive") or not isinstance(duration, int) or duration <= 0:
-                    raise ValueError("请先读取点播视频时长。")
-                return {"clip_range": clip_download.parse_range(
-                    self._params["clipStart"], self._params["clipEnd"], duration)}
-            track = (entry.get("availableTracks") or {}).get(self._params["subtitleTrack"])
-            if not track:
-                raise ValueError("请先选择当前视频的可用字幕。")
-            return {"subtitle_track": track}
-        template = self._params["namingTemplate"]
-        item = item or {}
-        extra: dict[str, Any] = {}
-        if operation == "download" and template:
-            fields = {
-                "title": item.get("title") or entry["title"],
-                "author": entry.get("author") or None,
-                "collection": entry.get("episodeTitle") or entry.get("outputCollection") or
-                              (entry["title"] if item else None),
-                "index": item.get("number") or entry.get("outputIndex"),
-            }
-            extra["output_stem"] = batch_parity.naming_preview(
-                template, fields["title"] or "", fields["author"] or "",
-                fields["collection"] or "", fields["index"],
-                self._params["saveDirectory"])
-        # L-27: expected disk space only for an un-tuned single video with a known size.
-        if (operation == "download" and not item and not self._params.get("videoCodec")
-                and not self._params.get("policy") and not template):
-            qh = self._params.get("qualityHeight", -1)
-            if isinstance(qh, int) and qh > 0:
-                q = next((q for q in entry.get("qualities") or ()
-                          if isinstance(q, dict) and q.get("value") == qh), {})
-                if type(q.get("sizeBytes")) is int and q["sizeBytes"] > 0:
-                    extra["expected_size"] = q["sizeBytes"]
-        return extra
+        return enqueue_rules.compute_output_args(
+            entry, operation,
+            params=self._params,
+            selected_entry_key=self._selected_entry_key,
+            private_urls=self._private_urls,
+            private_sub_urls=self._private_sub_urls,
+            item=item,
+        )
 
     def _execution_url(self, entryKey: str) -> tuple[str, bool]:
-        """Return the enqueue URL and whether its private part is authorized.
-
-        A signed URL is only trusted when the entry also carries a verifiable
-        canonical page, work identity or account source from parsing.  A bare
-        signed direct media URL has no such context and must not bypass the
-        temporary-address guard.  The raw URL is kept so the guard checks the
-        actual private parameters rather than a stripped placeholder.
-        """
+        """Return the enqueue URL and whether its private part is authorized."""
         raw = self._private_urls.get(entryKey, "")
         entry = self._parsed_model.get_entry(entryKey) or {}
-        info = domestic_share.identity(raw) if isinstance(raw, str) and raw else {}
-        canonical = info.get("canonicalUrl", "") if isinstance(info, dict) else ""
-        trusted = bool(
-            canonical or entry.get("canonicalId") or entry.get("channelVideo")
-            or entry.get("source") in {
-                "baidu", "quark", "pan123", "mega", "telegram", "pikpak", "torrent",
-            }
-        )
-        if _private_url(raw):
-            return raw, trusted
-        return canonical or raw, False
+        return enqueue_rules.resolve_execution_url(raw, entry, is_private_url=_private_url)
 
     @staticmethod
     def _selected_download_items(subs, sub_urls):
         """Check the visible intent before narrowing to resolvable URLs."""
-        checked = [s for s in subs if s.get("checked") and s.get("selectable", True)]
-        counts = Counter(s.get("itemKey") for s in subs)
-        mismatch = "分集信息与下载链接不一致，请重新解析后再试。"
-        for item in checked:
-            key = item.get("itemKey")
-            if not isinstance(key, str) or not key or counts[key] != 1:
-                return [], mismatch
-            url = sub_urls.get(key)
-            if not isinstance(url, str) or not url.strip():
-                return [], "部分已选项目缺少下载链接，请重新解析或取消勾选后再试。"
-            if key.startswith(("parts:", "season:", "expanded:")):
-                try:
-                    ref = bilibili.video_ref(url)
-                except bilibili.PartError:
-                    return [], mismatch
-                part = item.get("part")
-                if (not ref or ref.vid != item.get("workId") or (ref.page or 1) != part
-                        or (key.startswith(("parts:", "expanded:")) and key.rsplit(":", 1)[1] != str(part))):
-                    return [], mismatch
-        return checked, ""
+        return enqueue_rules.validate_selected_download_items(subs, sub_urls)
 
     @Slot(str, result=bool)
     def enqueueEntry(self, entryKey: str) -> bool:

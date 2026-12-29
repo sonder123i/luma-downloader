@@ -373,7 +373,7 @@ class TestUpdaterBridge(unittest.TestCase):
     def test_install_rechecks_active_tasks_after_background_verification(self, thread):
         bridge = self._ready_installer()
         bridge.cancelInstallConfirm()
-        bridge._active_task_count = MagicMock(side_effect=[0, 1])
+        bridge._active_task_count = MagicMock(side_effect=[0, 1, 1, 1])
         bridge.requestInstall()
         self.assertEqual(bridge.status, "verifying")
         thread.call_args.kwargs["target"]()
@@ -1141,6 +1141,156 @@ class TestUpdaterBridge(unittest.TestCase):
         self.assertEqual(len(used_urls), 1)
         self.assertFalse(bridge.canInstall)
         self.assertEqual(bridge.status, "error")
+
+    @patch.object(updater_bridge.threading, "Thread")
+    def test_install_reconfirms_when_new_tasks_arrive_after_confirmation_or_during_verify(self, thread):
+        bridge = self._ready_installer()
+        bridge.cancelInstallConfirm()
+        # 1st click: 1 task -> prompts confirm (snapshot 1)
+        # 2nd click (user confirms): count already grew to 2 -> must re-prompt instead of verifying!
+        # 3rd click (user confirms 2): starts verifying (snapshot 2)
+        # verify finishes: count grew to 3 during verification -> must re-prompt instead of launching!
+        # 4th click (user confirms 3): stays 3 before & after verify -> launches!
+        bridge._active_task_count = MagicMock(side_effect=[1, 2, 2, 3, 3, 3])
+        bridge.requestInstall()
+        self.assertTrue(bridge.confirmInstallPending)
+        self.assertIn("1 个任务", bridge.message)
+        bridge.requestInstall()
+        self.assertTrue(bridge.confirmInstallPending)
+        self.assertIn("2 个任务", bridge.message)
+        self.assertEqual(thread.call_count, 0)
+        bridge.requestInstall()
+        self.assertEqual(bridge.status, "verifying")
+        thread.call_args.kwargs["target"]()
+        self.assertTrue(bridge.confirmInstallPending)
+        self.assertIn("3 个任务", bridge.message)
+        bridge._launcher.assert_not_called()
+        bridge.requestInstall()
+        self.assertEqual(bridge.status, "verifying")
+        thread.call_args.kwargs["target"]()
+        bridge._launcher.assert_called_once()
+
+    @patch.object(updater_bridge.threading, "Thread")
+    def test_install_reconfirms_conservatively_when_count_fails_during_verify(self, thread):
+        bridge = self._ready_installer()
+        bridge.cancelInstallConfirm()
+        calls = [1, 1, -1, -1, -1]
+        bridge._active_task_count = MagicMock(side_effect=calls)
+        bridge.requestInstall()
+        self.assertTrue(bridge.confirmInstallPending)
+        bridge.requestInstall()
+        self.assertEqual(bridge.status, "verifying")
+        thread.call_args.kwargs["target"]()
+        # Count turned unknown (-1) while verifying a previously-confirmed count=1 -> must stop and prompt!
+        self.assertTrue(bridge.confirmInstallPending)
+        self.assertIn("暂时无法确认后台任务数量", bridge.message)
+        bridge._launcher.assert_not_called()
+        # User explicitly confirms unknown count -> allowed to proceed
+        bridge.requestInstall()
+        thread.call_args.kwargs["target"]()
+        bridge._launcher.assert_called_once()
+
+    def test_w09_controller_wiring_aggregates_all_queues_and_fails_closed(self):
+        import os
+        if os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            self.skipTest("Requires isolated offscreen Qt")
+        from PySide6.QtWidgets import QApplication
+        from link_downloader.downloads.bridge import DownloadBridge
+        from link_downloader.next_ui.comic_bridge import ComicBridge
+        from link_downloader.next_ui.controller import RealStageController
+        from link_downloader.next_ui.image_provider import StageImageProvider
+
+        _app = QApplication.instance() or QApplication([])
+        provider = StageImageProvider()
+        ctrl = RealStageController(
+            data_dir=self.base / "ctrl_data",
+            start_engine=False,
+            enable_preview_jobs=False,
+            image_provider=provider,
+        )
+        files_bridge = DownloadBridge(data_dir=self.base / "files_data")
+        comic_bridge = ComicBridge(data_dir=self.base / "comic_data", enable_offline_jobs=False)
+        ctrl._files_bridge = files_bridge
+        ctrl._comic_bridge = comic_bridge
+        self.addCleanup(ctrl.shutdown)
+
+        # Configure real controller's updater with offline manifest + fake launcher + quit spy
+        manifest = _make_signed_manifest(self.key, "k1", self.payload, version="0.9.0")
+        launcher = MagicMock()
+        quit_spy = MagicMock()
+        upd = ctrl.updater
+        upd._keys_path = self.keys_file
+        upd._download_dir = self.dl_dir
+        upd._fetcher = lambda _u: manifest
+        upd._downloader = lambda _u, dest, _s, cb: (cb(100), dest.write_bytes(self.payload))
+        upd._launcher = launcher
+        upd._quit_fn = quit_spy
+        upd._resolve_install_command = lambda path: [str(path), "/VERYSILENT"]
+        self.assertTrue(upd.check_now_sync())
+        self.assertTrue(upd.download_now_sync())
+
+        # Baseline: 0 active across all queues
+        self.assertEqual(ctrl.active_background_task_count(), 0)
+
+        # 1) General files task alone blocks silent install
+        files_bridge._mgr._tasks["f1"] = {"id": "f1", "status": "running", "url": "https://example.test/a.bin"}
+        self.assertEqual(ctrl.active_background_task_count(), 1)
+        self.assertFalse(upd.installUpdate())
+        self.assertTrue(upd.confirmInstallPending)
+        self.assertIn("1 个任务", upd.message)
+        launcher.assert_not_called()
+        upd.cancelInstallConfirm()
+        files_bridge._mgr._tasks.clear()
+
+        # 2) Comic download task alone blocks silent install
+        comic_bridge._tasks["c1"] = {"row": {"taskId": "c1", "status": "downloading"}}
+        self.assertEqual(ctrl.active_background_task_count(), 1)
+        self.assertFalse(upd.installUpdate())
+        self.assertTrue(upd.confirmInstallPending)
+        launcher.assert_not_called()
+        upd.cancelInstallConfirm()
+        comic_bridge._tasks.clear()
+
+        # 3) Video + Pan + Toolbox + SmartBridge aggregate properly
+        ctrl._video_tasks_live["v1"] = {"id": "v1", "status": "merging"}
+        ctrl._pan_tasks_raw["p1"] = {"id": "p1", "status": "queued"}
+        ctrl._toolbox._job = object()
+        self.assertEqual(ctrl.active_background_task_count(), 3)
+        ctrl._toolbox._job = None
+        ctrl._video_tasks_live.clear()
+        ctrl._pan_tasks_raw.clear()
+
+        # 4) Counting error (or files storage_error) returns -1 -> conservative prompt, NOT 0
+        files_bridge._mgr.storage_error = "simulated unreadable queue"
+        self.assertEqual(ctrl.active_background_task_count(), -1)
+        self.assertFalse(upd.installUpdate())
+        self.assertTrue(upd.confirmInstallPending)
+        self.assertIn("暂时无法确认后台任务数量", upd.message)
+        launcher.assert_not_called()
+        upd.cancelInstallConfirm()
+        files_bridge._mgr.storage_error = ""
+
+        with patch.object(comic_bridge, "active_task_count", side_effect=RuntimeError("boom")):
+            self.assertEqual(ctrl.active_background_task_count(), -1)
+            self.assertFalse(upd.installUpdate())
+            self.assertTrue(upd.confirmInstallPending)
+            self.assertIn("暂时无法确认后台任务数量", upd.message)
+            launcher.assert_not_called()
+            upd.cancelInstallConfirm()
+
+        # 5) Launcher failure preserves existing tasks & checkpoints and does not quit
+        part_file = self.base / "files_data" / "keep.part"
+        part_file.parent.mkdir(parents=True, exist_ok=True)
+        part_file.write_bytes(b"checkpoint-bytes")
+        files_bridge._mgr._tasks["f2"] = {"id": "f2", "status": "running", "url": "https://example.test/b.bin"}
+        launcher.side_effect = PermissionError("denied")
+        self.assertFalse(upd.installUpdate())
+        self.assertTrue(upd.confirmInstallPending)
+        self.assertFalse(upd.installUpdate())
+        self.assertEqual(upd.status, "ready")
+        quit_spy.assert_not_called()
+        self.assertIn("f2", files_bridge._mgr._tasks)
+        self.assertEqual(part_file.read_bytes(), b"checkpoint-bytes")
 
 
 if __name__ == "__main__":
