@@ -1,6 +1,6 @@
 微光下载器（Luma Downloader）Android 端第三方组件许可证正文与声明
-完整版 · 微光下载器 Android 0.1.0-beta.3（版本码 14）
-对应源码、构建脚本及许可材料随同版本提供。请在 https://github.com/sonder123i/luma-downloader/releases/tag/android-v0.1.0-beta.3 的附件中查阅 Luma-android-0.1.0-beta.3-source.zip 和 luma-android-0.1.0-beta.3-corresponding-sources-manifest.json。
+完整版 · 微光下载器 Android 0.1.0-beta.7（版本码 18）
+对应源码、构建脚本及许可材料随同版本提供。请在 https://github.com/sonder123i/luma-downloader/releases/tag/android-v0.1.0-beta.7 的附件中查阅 Luma-android-0.1.0-beta.7-source.zip 和 luma-android-0.1.0-beta.7-corresponding-sources-manifest.json。
 
 本应用主体代码遵循 GPL-3.0-or-later 开源许可证。以下按本地 POM 或组件内嵌原文列出组件许可，Apache License 2.0 正文仅适用于采用该许可的组件。
 运行时依赖坐标总数（releaseRuntimeClasspath）：272。未确认条目数：0。
@@ -634,7 +634,7 @@ THE SOFTWARE.
 
 四、独立打包的解析引擎与原生运行库
 ========================================================================
-Luma NDK r2 | Linux NDK 28.2.13676358 | API 31
+Luma NDK r3 | Linux NDK 28.2.13676358 | API 29
 libpython.so, libpython.zip.so, libqjs.so
 微光下载器 Android 完整版使用 NDK r28c 从源码构建 CPython 3.12.11、OpenSSL 3.5.2、QuickJS 2025-04-26 和 pycryptodomex 3.23.0 等组件。Termux 补丁来自 1632e9353cc6c994feaafa16598ad3be6903ab8a。
   - usr/lib/libluma_crypto.so (all ABI)

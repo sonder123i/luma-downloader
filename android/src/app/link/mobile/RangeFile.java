@@ -11,6 +11,9 @@ import java.util.*;
 
 /** Only append to a validated prefix of the same strong-ETag representation. */
 final class RangeFile {
+    /** Per-window space reservation for streams without Content-Length / Content-Range (A06). */
+    static final long UNKNOWN_SPACE_WINDOW = 4L * 1024 * 1024;
+
     interface Progress { void update(long bytes,long total) throws InterruptedIOException; }
     interface Open { HttpURLConnection get() throws IOException; }
     interface Hook {
@@ -25,6 +28,8 @@ final class RangeFile {
         default void untrack(HttpURLConnection connection) {}
         default boolean cancelled() { return false; }
         default void checkSpace(long remainingBytes) throws IOException {}
+        /** Window size (bytes) between disk space checks for unknown-length streams. */
+        default long unknownSpaceWindow() { return UNKNOWN_SPACE_WINDOW; }
         default HttpURLConnection openRedirect(URI next) throws IOException { return null; }
         /** Non-empty only when the caller knows two URLs serve the exact same track (e.g. refreshed Bilibili signed URLs). */
         default String representationIdentity() { return ""; }
@@ -167,12 +172,22 @@ final class RangeFile {
     }
 
     static void download(File file,String source,Open open,Progress progress,Hook hook)throws IOException {
+        download(file,source,open,progress,hook,new RetryBudget.Budget(RetryBudget.Policy.standard()));
+    }
+
+    static void download(File file,String source,Open open,Progress progress,Hook hook,
+                         RetryBudget.Budget budget)throws IOException {
         String identity=hook.representationIdentity();
         String sourceHash=identity==null || identity.isEmpty()?hash(source):hash(identity);
         boolean fallback=false;
         int lanes=SegmentedRangeDownloader.DEFAULT_SEGMENTS;
-        int retries=0;
+        IOException lastFailure=null;
         for(;;) {
+            RetryBudget.Permit permit=budget.recordAttempt(System.currentTimeMillis());
+            if(!permit.allowed()) {
+                if(lastFailure!=null)throw lastFailure;
+                throw new IOException(permit.reason());
+            }
             try {
                 if(!fallback && SegmentedRangeDownloader.download(file,sourceHash,open,progress,hook,lanes))return;
                 fallback=true;
@@ -180,16 +195,18 @@ final class RangeFile {
                 transfer(file,sourceHash,open,progress,hook);return;
             }
             catch(HttpStatusException e) {
-                if(!e.retryable() || ++retries>3 || hook.cancelled() || Thread.currentThread().isInterrupted())throw e;
-                // Respect server Retry-After on HTTP 429 (cap inline wait at 15s; larger waits surface error).
-                long delayMs = 600L * retries;
+                lastFailure=e;
+                if(!e.retryable() || hook.cancelled() || Thread.currentThread().isInterrupted())throw e;
                 if(e.status==429)lanes=Math.max(1,lanes/2);
+                long serverRetryAfterMs=0L;
                 if(e.status==429 && e.retryAfterSec>0) {
                     if(e.retryAfterSec>15) throw e;
-                    delayMs = e.retryAfterSec * 1000L;
+                    serverRetryAfterMs=e.retryAfterSec*1000L;
                 }
+                RetryBudget.FailureDecision decision=budget.onFailure(System.currentTimeMillis(),serverRetryAfterMs,true);
+                if(!decision.retry() || budget.remainingAttempts()<=0)throw e;
                 progress.update(file.length(),-3);
-                try{Thread.sleep(delayMs);}catch(InterruptedException stop){
+                try{Thread.sleep(decision.delayMs());}catch(InterruptedException stop){
                     Thread.currentThread().interrupt();throw new InterruptedIOException();
                 }
             }
@@ -199,22 +216,28 @@ final class RangeFile {
                 throw e;
             }
             // A deliberate pause (or thread interrupt) stops immediately; a bare socket read timeout is a
-            // transient network error and must go through the retry budget below.
+            // transient network error and must go through the shared retry budget below.
             catch(InterruptedIOException stop){
+                lastFailure=stop;
                 if(!(stop instanceof SocketTimeoutException) || hook.cancelled() || Thread.currentThread().isInterrupted())throw stop;
                 hook.beforeRetry();
-                if(isLowSpace(stop) || ++retries>3)throw stop;
+                if(isLowSpace(stop))throw stop;
+                RetryBudget.FailureDecision decision=budget.onFailure(System.currentTimeMillis(),0L,true);
+                if(!decision.retry() || budget.remainingAttempts()<=0)throw stop;
                 progress.update(file.length(),-3);
-                try{Thread.sleep(600L*retries);}catch(InterruptedException sleepStop){
+                try{Thread.sleep(decision.delayMs());}catch(InterruptedException sleepStop){
                     Thread.currentThread().interrupt();throw new InterruptedIOException();
                 }
             }
             catch(LowSpaceException full){throw full;}
             catch(IOException e) {
+                lastFailure=e;
                 hook.beforeRetry();
-                if(isLowSpace(e) || ++retries>3 || hook.cancelled() || Thread.currentThread().isInterrupted())throw e;
+                if(isLowSpace(e) || hook.cancelled() || Thread.currentThread().isInterrupted())throw e;
+                RetryBudget.FailureDecision decision=budget.onFailure(System.currentTimeMillis(),0L,true);
+                if(!decision.retry() || budget.remainingAttempts()<=0)throw e;
                 progress.update(file.length(),-3);
-                try{Thread.sleep(600L*retries);}catch(InterruptedException stop){
+                try{Thread.sleep(decision.delayMs());}catch(InterruptedException stop){
                     Thread.currentThread().interrupt();throw new InterruptedIOException();
                 }
             }
@@ -256,13 +279,6 @@ final class RangeFile {
             return expected.equals(snapshot(prefix(file,count,null),file,count));
         } catch(IOException invalid) {
             return false;
-        }
-    }
-    private static void clearStaleLocal(File file,File meta)throws IOException {
-        SegmentedRangeDownloader.clearSegmentMeta(file);
-        if(meta!=null && meta.exists() && !meta.delete())throw new IOException();
-        if(file!=null && file.isFile() && file.length()>0L) {
-            try(RandomAccessFile out=new RandomAccessFile(file,"rw")){out.setLength(0L);}
         }
     }
     static boolean isLowSpace(Throwable e) {
@@ -372,19 +388,20 @@ final class RangeFile {
                             progress.update(start,total);
                             return;
                         }
-                        if(start>0L || (file.isFile() && file.length()>serverTotal)) {
-                            // Invalidated range or failed completion verification: do not reuse bad bytes/digest.
-                            clearStaleLocal(file,meta);
+                        if(start>0L) {
+                            // Do not destroy prior bytes/checkpoint until fallback delivers valid new data.
                             start=0L; total=-1L; tag=null; target=null; digest=digest();
                             continue;
                         }
                     } else if(start>0L) {
-                        // 416 without a usable Content-Range keeps the old reset-to-zero recovery.
-                        start=0L; continue;
+                        // 416 without a usable Content-Range keeps the reset-to-zero recovery without early truncation.
+                        start=0L; total=-1L; tag=null; target=null; digest=digest();
+                        continue;
                     }
                     throw new HttpStatusException(status);
                 } else if(start>0 && status==206) {
-                    start=0L; continue;
+                    start=0L; total=-1L; tag=null; target=null; digest=digest();
+                    continue;
                 } else if(status==200) {
                     throw new Invalid();
                 } else {
@@ -396,23 +413,40 @@ final class RangeFile {
                 String type=String.valueOf(c.getContentType()).toLowerCase(Locale.ROOT);
                 if((encoding!=null && !"identity".equalsIgnoreCase(encoding)) || type.contains("html")
                         || type.contains("json") || total==0)throw new Invalid();
+                long unknownWindow=Math.max(65536L,hook.unknownSpaceWindow());
                 if(total>0)hook.checkSpace(Math.max(0,total-start));
+                else hook.checkSpace(unknownWindow);
                 boolean resume=total>0 && strongTag(etag);
                 try(InputStream input=c.getInputStream();RandomAccessFile out=new RandomAccessFile(file,"rw")) {
-                    if(start==0)digest.reset();
-                    out.setLength(start);out.seek(start);
-                    if(start==0 && meta.exists() && !meta.delete())throw new IOException();
-                    if(start==0)SegmentedRangeDownloader.clearSegmentMeta(file);
+                    boolean started=false;
                     byte[] buf=new byte[65536];
                     long count=start;
-                    long next=start+1024*1024,nextSpaceCheck=start+16L*1024*1024;
+                    long next=start+1024*1024;
+                    long nextSpaceCheck=total>0 ? start+16L*1024*1024 : start+unknownWindow;
                     long interval=1024*1024;
-                    progress.update(count,total);
                     Throwable primaryFailure=null;
                     try {
                         for(int n;(n=input.read(buf))!=-1;) {
                             if(hook.cancelled() || Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                            if(n==0)continue;
                             if(total>=0 && n>total-count)throw new Invalid();
+                            if(!started) {
+                                // Do not truncate or delete the existing checkpoint on headers alone:
+                                // an empty 200, first-read disconnect, or cancel must preserve the prior stage.
+                                if(start==0) {
+                                    digest.reset();
+                                    if(meta.exists() && !meta.delete())throw new IOException();
+                                    SegmentedRangeDownloader.clearSegmentMeta(file);
+                                }
+                                out.setLength(start);
+                                out.seek(start);
+                                progress.update(count,total);
+                                started=true;
+                            }
+                            if(total<=0 && count+n>nextSpaceCheck) {
+                                hook.checkSpace(unknownWindow);
+                                nextSpaceCheck=count+unknownWindow;
+                            }
                             out.write(buf,0,n);count+=n;
                             if(total>0 && count>=nextSpaceCheck) {
                                 hook.checkSpace(total-count);
@@ -427,15 +461,17 @@ final class RangeFile {
                             }
                             progress.update(count,total);
                         }
-                        if(count==0 || total>0 && count!=total)throw new EOFException();
+                        if(!started || count==0 || total>0 && count!=total)throw new EOFException();
                     } catch(Throwable failure) {
                         primaryFailure=failure;
                         throw failure;
                     } finally {
                         try {
-                            out.getFD().sync();
-                            if(resume && count>0 && file.length()==count) {
-                                save(file,meta,sourceKey,current,etag,total,count,digest);
+                            if(started) {
+                                out.getFD().sync();
+                                if(resume && count>0 && file.length()==count) {
+                                    save(file,meta,sourceKey,current,etag,total,count,digest);
+                                }
                             }
                         } catch(IOException secondary) {
                             if(primaryFailure==null)throw secondary;

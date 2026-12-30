@@ -45,6 +45,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -109,6 +113,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -129,9 +135,19 @@ import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.icons.GlasmioIconResolver
 import io.github.neoruaa.glasmio.icons.LocalGlasmioIconResolver
 import io.github.neoruaa.glasmio.icons.MaterialGlasmioIconResolver
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.BorderStroke
+import androidx.core.content.edit
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
@@ -145,15 +161,41 @@ import top.yukonga.miuix.kmp.utils.MiuixOverscrollFactory
 private enum class SubPage { Files, Comics, SmartLibrary, LanSync }
 
 private object LumaIcons : GlasmioIconResolver {
-    override fun resolve(systemName: String): androidx.compose.ui.graphics.vector.ImageVector =
-        when (systemName.removeSuffix(".fill")) {
-            "house" -> Icons.Rounded.Home
-            "arrow.down", "arrow.down.circle", "arrow.down.to.line", "square.and.arrow.down", "tray.and.arrow.down" -> Icons.Rounded.Download
-            "magnifyingglass" -> Icons.Rounded.Search
-            "square.stack" -> Icons.Rounded.VideoLibrary
-            "gear", "gearshape" -> Icons.Rounded.Settings
+    override fun resolve(systemName: String): androidx.compose.ui.graphics.vector.ImageVector {
+        val base = systemName.removeSuffix(".fill")
+        return when {
+            base == "house" -> Icons.Rounded.Home
+            base in setOf("arrow.down", "arrow.down.circle", "arrow.down.to.line", "square.and.arrow.down", "tray.and.arrow.down") -> Icons.Rounded.Download
+            base == "magnifyingglass" -> Icons.Rounded.Search
+            base == "square.stack" -> Icons.Rounded.VideoLibrary
+            base == "square.3.layers.3d" -> Icons.AutoMirrored.Rounded.MenuBook
+            base == "cloud" -> Icons.Rounded.FolderCopy
+            base.contains("radio") || base.contains("wifi") -> Icons.Rounded.Wifi
+            base == "gear" || base == "gearshape" -> Icons.Rounded.Settings
             else -> MaterialGlasmioIconResolver.resolve(systemName)
         }
+    }
+}
+
+private fun PinnedModule.symbol(): SfSymbol = when (this) {
+    PinnedModule.Library -> SfSymbol.SquareStack
+    PinnedModule.Comics -> SfSymbol.Layers
+    PinnedModule.Files -> SfSymbol.Cloud
+    PinnedModule.LanSync -> SfSymbol.RadioWaves
+}
+
+private fun PinnedModule.subPage(): SubPage = when (this) {
+    PinnedModule.Library -> SubPage.SmartLibrary
+    PinnedModule.Comics -> SubPage.Comics
+    PinnedModule.Files -> SubPage.Files
+    PinnedModule.LanSync -> SubPage.LanSync
+}
+
+private fun SubPage.pinnedModule(): PinnedModule = when (this) {
+    SubPage.SmartLibrary -> PinnedModule.Library
+    SubPage.Comics -> PinnedModule.Comics
+    SubPage.Files -> PinnedModule.Files
+    SubPage.LanSync -> PinnedModule.LanSync
 }
 
 private val PreviewShapes = GlasmioShapes(
@@ -174,36 +216,103 @@ private val PreviewShapes = GlasmioShapes(
 internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val navPrefs = remember(context) { context.getSharedPreferences("luma_glasmio_prefs", Context.MODE_PRIVATE) }
     val systemDark = isSystemInDarkTheme()
-    var isDark by remember { mutableStateOf(systemDark) }
-    var liquidGlassEnabled by remember { mutableStateOf(true) }
-    var previewDock by rememberSaveable { mutableStateOf(false) }
+    var isDark by remember { mutableStateOf(if (navPrefs.contains("isDark")) navPrefs.getBoolean("isDark", systemDark) else systemDark) }
+    var liquidGlassEnabled by remember { mutableStateOf(navPrefs.getBoolean("liquidGlass", true)) }
+    var previewDock by remember { mutableStateOf(navPrefs.getBoolean("previewDock", true)) }
+    var pinnedModules by remember { mutableStateOf(parsePinnedModules(navPrefs.getString("pinnedModules", null))) }
+    var navPickerOpen by remember { mutableStateOf(false) }
     val homeListState = rememberLazyListState()
     val queueListState = rememberLazyListState()
     val settingsListState = rememberLazyListState()
     val scrollScope = rememberCoroutineScope()
-    var activeTab by remember {
-        mutableStateOf(if (uiState.tab == MainTab.TASKS) PreviewTab.Queue else PreviewTab.Home)
+    val comicSession: ComicSession = viewModel()
+    val comicUiState by comicSession.controller.state.collectAsStateWithLifecycle()
+    val smartLibVm: SmartLibraryViewModel = viewModel()
+    val generalCtrl: GeneralDownloadController = viewModel()
+    val lanSyncVm: LanSyncViewModel = viewModel()
+
+    fun updatePreviewDock(on: Boolean) {
+        previewDock = on
+        navPrefs.edit { putBoolean("previewDock", on) }
     }
-    var activeSubPage by remember {
+    fun updateDark(on: Boolean) {
+        isDark = on
+        navPrefs.edit { putBoolean("isDark", on) }
+    }
+    fun updateGlass(on: Boolean) {
+        liquidGlassEnabled = on
+        navPrefs.edit { putBoolean("liquidGlass", on) }
+    }
+    fun updatePinned(next: List<PinnedModule>) {
+        val clean = next.distinct().take(PinnedModule.MAX_PINNED)
+        pinnedModules = clean
+        navPrefs.edit { putString("pinnedModules", serializePinnedModules(clean)) }
+        if (!previewDock && clean.isNotEmpty()) updatePreviewDock(true)
+    }
+
+    var activeTab by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.Saver(
+            save = { it.name },
+            restore = { saved -> PreviewTab.entries.firstOrNull { it.name == saved } ?: PreviewTab.Home },
+        )
+    ) {
+        mutableStateOf(
+            when (uiState.tab) {
+                MainTab.TASKS -> PreviewTab.Queue
+                MainTab.SMART_LIBRARY -> if (previewDock && PinnedModule.Library in pinnedModules) PreviewTab.Library else PreviewTab.Home
+                MainTab.COMICS -> if (previewDock && PinnedModule.Comics in pinnedModules) PreviewTab.Comics else PreviewTab.Home
+                MainTab.FILES -> if (previewDock && PinnedModule.Files in pinnedModules) PreviewTab.Files else PreviewTab.Home
+                MainTab.LAN_SYNC -> if (previewDock && PinnedModule.LanSync in pinnedModules) PreviewTab.LanSync else PreviewTab.Home
+                else -> PreviewTab.Home
+            }
+        )
+    }
+    var activeSubPage by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.Saver<SubPage?, String>(
+            save = { it?.name.orEmpty() },
+            restore = { saved -> SubPage.entries.firstOrNull { it.name == saved } },
+        )
+    ) {
         mutableStateOf<SubPage?>(
             when (uiState.tab) {
-                MainTab.FILES -> SubPage.Files
-                MainTab.COMICS -> SubPage.Comics
-                MainTab.SMART_LIBRARY -> SubPage.SmartLibrary
-                MainTab.LAN_SYNC -> SubPage.LanSync
+                MainTab.FILES -> if (previewDock && PinnedModule.Files in pinnedModules) null else SubPage.Files
+                MainTab.COMICS -> if (previewDock && PinnedModule.Comics in pinnedModules) null else SubPage.Comics
+                MainTab.SMART_LIBRARY -> if (previewDock && PinnedModule.Library in pinnedModules) null else SubPage.SmartLibrary
+                MainTab.LAN_SYNC -> if (previewDock && PinnedModule.LanSync in pinnedModules) null else SubPage.LanSync
                 else -> null
             }
         )
     }
+    var lastObservedMainTab by rememberSaveable { mutableStateOf(uiState.tab.name) }
+    fun openModule(page: SubPage) {
+        val mod = page.pinnedModule()
+        if (previewDock && mod in pinnedModules) {
+            activeSubPage = null
+            activeTab = mod.previewTab()
+        } else {
+            activeSubPage = page
+        }
+    }
+    LaunchedEffect(previewDock, pinnedModules) {
+        val activeMod = activeTab.pinnedModuleOrNull()
+        if (activeMod != null && (!previewDock || activeMod !in pinnedModules)) {
+            activeTab = PreviewTab.Settings
+        }
+    }
     LaunchedEffect(uiState.tab) {
+        // Avoid resetting restored Glasmio navigation back to Home on Activity recreation
+        // when uiState.tab has not actually changed.
+        if (uiState.tab.name == lastObservedMainTab) return@LaunchedEffect
+        lastObservedMainTab = uiState.tab.name
         when (uiState.tab) {
             MainTab.CREATE -> { activeSubPage = null; activeTab = PreviewTab.Home }
             MainTab.TASKS -> { activeSubPage = null; activeTab = PreviewTab.Queue }
-            MainTab.FILES -> activeSubPage = SubPage.Files
-            MainTab.COMICS -> activeSubPage = SubPage.Comics
-            MainTab.SMART_LIBRARY -> activeSubPage = SubPage.SmartLibrary
-            MainTab.LAN_SYNC -> activeSubPage = SubPage.LanSync
+            MainTab.FILES -> openModule(SubPage.Files)
+            MainTab.COMICS -> openModule(SubPage.Comics)
+            MainTab.SMART_LIBRARY -> openModule(SubPage.SmartLibrary)
+            MainTab.LAN_SYNC -> openModule(SubPage.LanSync)
         }
     }
     var showAbout by remember { mutableStateOf(false) }
@@ -220,6 +329,12 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
 
     BackHandler(enabled = activeSubPage != null) {
         activeSubPage = null
+    }
+    BackHandler(
+        enabled = activeSubPage == null && activeTab != PreviewTab.Home &&
+            !(activeTab == PreviewTab.Comics && comicUiState.pageTab == 0 && comicUiState.workTitle.isNotEmpty())
+    ) {
+        activeTab = PreviewTab.Home
     }
 
     var previewMedia by remember { mutableStateOf<UiEvent.OpenUri?>(null) }
@@ -301,6 +416,7 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                     try { notifyLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) } catch (_: RuntimeException) { }
                 }
             } else if (event is UiEvent.NavigateTo) {
+                lastObservedMainTab = event.tab.name
                 when (event.tab) {
                     MainTab.CREATE -> {
                         activeSubPage = null
@@ -308,10 +424,10 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                         homeListState.requestScrollToItem(0)
                     }
                     MainTab.TASKS -> { activeSubPage = null; activeTab = PreviewTab.Queue }
-                    MainTab.FILES -> { activeSubPage = SubPage.Files }
-                    MainTab.COMICS -> { activeSubPage = SubPage.Comics }
-                    MainTab.SMART_LIBRARY -> { activeSubPage = SubPage.SmartLibrary }
-                    MainTab.LAN_SYNC -> { activeSubPage = SubPage.LanSync }
+                    MainTab.FILES -> openModule(SubPage.Files)
+                    MainTab.COMICS -> openModule(SubPage.Comics)
+                    MainTab.SMART_LIBRARY -> openModule(SubPage.SmartLibrary)
+                    MainTab.LAN_SYNC -> openModule(SubPage.LanSync)
                 }
             } else if (event is UiEvent.Toast) {
                 toastMessage = event.message
@@ -385,6 +501,7 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                     GlasmioSubPageHost(
                         page = subPage,
                         isDark = isDark,
+                        backLabel = if (previewDock) "我的" else "设置",
                         onBack = { activeSubPage = null },
                         onAddLocalDownload = { url ->
                             viewModel.onInputChange(url)
@@ -434,21 +551,35 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                     }
                 }
 
-                val dock = remember(previewDock) {
-                    workbenchDock(previewDock).map { entry ->
+                val updateBadge by AndroidUpdateManager.showBadge.collectAsStateWithLifecycle()
+                val dock = remember(previewDock, pinnedModules, updateBadge) {
+                    val entries = if (previewDock) customWorkbenchDock(pinnedModules) else workbenchDock(false)
+                    entries.map { entry ->
                         val symbol = when (entry.action) {
                             DockAction.Home -> SfSymbol.House
                             DockAction.Queue -> SfSymbol.Download
-                            DockAction.Library -> SfSymbol.SquareStack
+                            DockAction.Library -> PinnedModule.Library.symbol()
+                            DockAction.Comics -> PinnedModule.Comics.symbol()
+                            DockAction.Files -> PinnedModule.Files.symbol()
+                            DockAction.LanSync -> PinnedModule.LanSync.symbol()
                             DockAction.Settings -> SfSymbol.Gearshape
                             DockAction.Paste -> SfSymbol.Search
                         }
-                        GlasmioTabItem(entry.action, entry.label, symbol)
+                        val badge = if (updateBadge && entry.action == DockAction.Settings) {
+                            io.github.neoruaa.glasmio.ui.GlasmioBarButtonItemBadge.indicatorBadge(
+                                contentDescription = "有应用更新", backgroundColor = Color(0xFFDE3749),
+                            )
+                        } else null
+                        GlasmioTabItem(entry.action, entry.label, symbol, badge = badge)
                     }
                 }
 
                 val featuredTask = uiState.featuredTask
+                val handoff = remember { HomeHandoff() }
                 val editingHome = activeTab == PreviewTab.Home && WindowInsets.isImeVisible
+                val inPinnedComicDetail = activeTab == PreviewTab.Comics &&
+                    comicUiState.pageTab == 0 && comicUiState.workTitle.isNotEmpty()
+                val hideDock = editingHome || inPinnedComicDetail
 
                 val pageModifier = if (liquidGlassEnabled) {
                     Modifier.fillMaxSize().layerBackdrop(backdrop).background(colorScheme.background)
@@ -463,20 +594,19 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                         .nestedScroll(scrollConnection),
                 ) {
                     Box(modifier = pageModifier) {
+                        // Top-level bottom-nav switch: clean pure crossfade (zero jarring slide).
                         AnimatedContent(
                             targetState = activeTab,
                             transitionSpec = {
-                                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(200, easing = FastOutSlowInEasing)
-                                val fadeInSpec = tween<Float>(200, easing = FastOutSlowInEasing)
-                                val fadeOutSpec = tween<Float>(130, easing = FastOutSlowInEasing)
-                                (slideInHorizontally(slideSpec) { (it * 0.06f * dir).toInt() } + fadeIn(fadeInSpec)) togetherWith
-                                    (slideOutHorizontally(slideSpec) { -(it * 0.06f * dir).toInt() } + fadeOut(fadeOutSpec))
+                                (fadeIn(tween(160, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(110, easing = FastOutSlowInEasing)))
+                                    .using(SizeTransform(clip = false))
                             },
                             label = "glasmio_tab",
                         ) { tab ->
                             when (tab) {
                                 PreviewTab.Home -> GlasmioHomePage(
+                                    handoff = handoff,
                                     listState = homeListState,
                                     uiState = uiState,
                                     isDark = isDark,
@@ -488,7 +618,7 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                                     viewModel = viewModel,
                                 )
                                 PreviewTab.Queue -> GlasmioQueuePage(
-                                    onFiles = { activeSubPage = SubPage.Files },
+                                    onFiles = { openModule(SubPage.Files) },
                                     onReconnectPan = viewModel::openPanSheet,
                                     listState = queueListState,
                                     uiState = uiState,
@@ -515,24 +645,66 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                                     onForgetTask = { card -> viewModel.requestForget(card.id, false) },
                                     onResetCheckTask = { card -> viewModel.requestResetCheck(card.id, card.name) },
                                 )
+                                PreviewTab.Library -> TopLevelModuleShell(
+                                    title = "资源库",
+                                    isDark = isDark,
+                                    showHeader = true,
+                                    bottomInset = if (hideDock) 0.dp else 86.dp,
+                                ) {
+                                    SmartLibraryScreen(controller = smartLibVm)
+                                }
+                                PreviewTab.Comics -> TopLevelModuleShell(
+                                    title = "漫画",
+                                    isDark = isDark,
+                                    showHeader = !inPinnedComicDetail,
+                                    bottomInset = if (inPinnedComicDetail) 0.dp else 86.dp,
+                                ) {
+                                    ComicScreen(controller = comicSession.controller)
+                                }
+                                PreviewTab.Files -> TopLevelModuleShell(
+                                    title = "通用文件下载",
+                                    isDark = isDark,
+                                    showHeader = true,
+                                    bottomInset = if (hideDock) 0.dp else 86.dp,
+                                ) {
+                                    GeneralDownloadScreen(controller = generalCtrl)
+                                }
+                                PreviewTab.LanSync -> TopLevelModuleShell(
+                                    title = "局域网同步",
+                                    isDark = isDark,
+                                    showHeader = true,
+                                    bottomInset = if (hideDock) 0.dp else 86.dp,
+                                ) {
+                                    LanSyncScreen(
+                                        vm = lanSyncVm,
+                                        onBack = { activeTab = PreviewTab.Home },
+                                        onAddLocalDownload = { url ->
+                                            viewModel.onInputChange(url)
+                                            viewModel.identify(url)
+                                            activeTab = PreviewTab.Home
+                                        },
+                                    )
+                                }
                                 PreviewTab.Settings -> GlasmioSettingsPage(
                                     previewDock = previewDock,
-                                    onPreviewDockChange = { previewDock = it },
+                                    onPreviewDockChange = ::updatePreviewDock,
+                                    pinnedModules = pinnedModules,
+                                    onOpenNavPicker = { navPickerOpen = true },
                                     listState = settingsListState,
                                     isDark = isDark,
-                                    onDarkChange = { isDark = it },
+                                    onDarkChange = ::updateDark,
                                     liquidGlassEnabled = liquidGlassEnabled,
-                                    onLiquidGlassChange = { liquidGlassEnabled = it },
+                                    onLiquidGlassChange = ::updateGlass,
                                     totalTasks = uiState.totalCount,
                                     finishedTasks = uiState.finishedCount,
-                                    onOpenSubPage = { activeSubPage = it },
+                                    onOpenSubPage = ::openModule,
                                     onOpenPan = { viewModel.openPanSheet() },
                                     onOpenAbout = { showAbout = true },
                                 )
                             }
                         }
                         // Fade scrolling text inside the sampled layer, before glass refraction.
-                        if (!editingHome) {
+                        if (!hideDock) {
                             val surface = colorScheme.background
                             Box(
                                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -575,7 +747,7 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                     }
 
                     // Floating Mini Download Bar + Liquid Glass Navigation Bar.
-                    if (!editingHome) Column(
+                    if (!hideDock) Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
@@ -584,7 +756,7 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        androidx.compose.animation.AnimatedVisibility(visible = featuredTask != null) {
+                        androidx.compose.animation.AnimatedVisibility(visible = featuredTask != null && activeTab != PreviewTab.Comics) {
                             MiniDownloadBar(
                                 task = featuredTask,
                                 runningCount = uiState.runningCount,
@@ -606,35 +778,69 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
                             )
                         }
 
-                        key(isDark, liquidGlassEnabled) {
-                            GlasmioNavigationBarWithTrailingItem(
+                        key(isDark, liquidGlassEnabled, previewDock, pinnedModules) {
+                            val repeatTab: (DockAction) -> Unit = {
+                                compactTarget = false
+                                val list = when (activeTab) {
+                                    PreviewTab.Home -> homeListState
+                                    PreviewTab.Queue -> queueListState
+                                    PreviewTab.Settings -> settingsListState
+                                    else -> null
+                                }
+                                if (list != null) scrollScope.launch { list.scrollToItem(0) }
+                            }
+                            if (previewDock) AnimatedGlassDock(
+                                dock, activeTab.dockAction(), compactProgress, backdrop,
+                                onSelect = { compactTarget = false; activeTab = it.destination(activeTab) },
+                                onRepeat = repeatTab, onExpand = { compactTarget = false },
+                                onBounds = { action, bounds -> if (action == DockAction.Queue) handoff.queue = bounds },
+                            ) else GlasmioNavigationBarWithTrailingItem(
                                 items = dock.dropLast(1),
                                 trailingItem = dock.last(),
                                 detachTrailingItem = !previewDock,
                                 selectedKey = activeTab.dockAction(),
                                 onSelected = { selected ->
                                     compactTarget = false
-                                    if (selected == DockAction.Paste) viewModel.pasteFromHome()
-                                    if (selected == DockAction.Library) activeSubPage = SubPage.SmartLibrary
-                                    activeTab = selected.destination(activeTab)
-                                },
-                                onReselect = {
-                                    compactTarget = false
-                                    val list = when (activeTab) {
-                                        PreviewTab.Home -> homeListState
-                                        PreviewTab.Queue -> queueListState
-                                        PreviewTab.Settings -> settingsListState
+                                    if (selected == DockAction.Paste) {
+                                        viewModel.pasteFromHome()
+                                        activeTab = PreviewTab.Home
+                                    } else {
+                                        activeTab = selected.destination(activeTab)
                                     }
-                                    scrollScope.launch { list.scrollToItem(0) }
                                 },
+                                onReselect = repeatTab,
                                 onExpand = { compactTarget = false },
                                 compactProgress = compactProgress,
                                 backdrop = backdrop,
-                                onItemBoundsChanged = { _, _ -> },
+                                onItemBoundsChanged = { action, bounds ->
+                                    if (action == DockAction.Queue) handoff.queue = bounds
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
+                    HomeQueueFlight(handoff, uiState.homeSubmitted, activeTab, !hideDock, isDark)
+                }
+            }
+
+            if (navPickerOpen) {
+                LinkExpressiveTheme(darkTheme = isDark) {
+                    CustomNavPickerSheet(
+                        pinned = pinnedModules,
+                        onToggle = { mod ->
+                            val next = if (mod in pinnedModules) {
+                                pinnedModules - mod
+                            } else if (pinnedModules.size < PinnedModule.MAX_PINNED) {
+                                pinnedModules + mod
+                            } else {
+                                toastMessage = "最多可固定 ${PinnedModule.MAX_PINNED} 个自定义入口"
+                                pinnedModules
+                            }
+                            updatePinned(next)
+                        },
+                        onReset = { updatePinned(PinnedModule.DEFAULT) },
+                        onDismiss = { navPickerOpen = false },
+                    )
                 }
             }
 
@@ -645,6 +851,11 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
             }
 
             LinkExpressiveTheme(darkTheme = isDark) {
+                AndroidUpdateHost(
+                    uiState, comicUiState, generalCtrl,
+                    showAbout || navPickerOpen || activeSubPage != null || WindowInsets.isImeVisible ||
+                        activeTab == PreviewTab.Comics || activeTab == PreviewTab.Library,
+                )
                 PanBrowserSheet(
                     state = uiState.panSheet,
                     onDismiss = viewModel::dismissPanSheet,
@@ -696,9 +907,134 @@ internal fun GlasmioPreviewApp(viewModel: LinkViewModel) {
 }
 
 @Composable
+private fun TopLevelModuleShell(
+    title: String,
+    isDark: Boolean,
+    showHeader: Boolean,
+    bottomInset: androidx.compose.ui.unit.Dp,
+    content: @Composable () -> Unit,
+) {
+    LinkExpressiveTheme(darkTheme = isDark) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                .padding(bottom = bottomInset),
+        ) {
+            AnimatedVisibility(visible = showHeader) {
+                Text(
+                    text = title,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                content()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomNavPickerSheet(
+    pinned: List<PinnedModule>,
+    onToggle: (PinnedModule) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val preview = customWorkbenchDock(pinned).joinToString(" · ") { it.label }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "自定义导航入口",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        "最多固定 ${PinnedModule.MAX_PINNED} 个常用模块到底栏（当前：$preview）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "关闭")
+                }
+            }
+            PinnedModule.entries.forEach { mod ->
+                val selected = mod in pinned
+                val icon = when (mod) {
+                    PinnedModule.Library -> Icons.Rounded.VideoLibrary
+                    PinnedModule.Comics -> Icons.AutoMirrored.Rounded.MenuBook
+                    PinnedModule.Files -> Icons.Rounded.FolderCopy
+                    PinnedModule.LanSync -> Icons.Rounded.Wifi
+                }
+                Surface(
+                    onClick = { onToggle(mod) },
+                    shape = ContinuousRoundedRectangle(16.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        width = if (selected) 1.dp else 0.5.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                        else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(mod.fullLabel, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text("底栏显示为「${mod.shortLabel}」", fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (selected) {
+                            Icon(Icons.Rounded.Check, contentDescription = "已固定", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = onReset,
+                modifier = Modifier.fillMaxWidth(),
+                shape = CircleShape,
+            ) {
+                Text("恢复默认（仅资源库）")
+            }
+        }
+    }
+}
+
+@Composable
 private fun GlasmioSubPageHost(
     page: SubPage,
     isDark: Boolean,
+    backLabel: String = "设置",
     onBack: () -> Unit,
     onAddLocalDownload: (String) -> Unit,
 ) {
@@ -709,46 +1045,55 @@ private fun GlasmioSubPageHost(
         SubPage.SmartLibrary -> "智能资源库"
         SubPage.LanSync -> "局域网同步"
     }
+    val comicController = if (page == SubPage.Comics) {
+        androidx.lifecycle.viewmodel.compose.viewModel<ComicSession>().controller
+    } else null
+    val comicUiState = comicController?.state?.collectAsStateWithLifecycle()?.value
+    val hideOuterTopBar = page == SubPage.Comics && comicUiState != null &&
+        comicUiState.pageTab == 0 && comicUiState.workTitle.isNotEmpty()
     LinkExpressiveTheme(darkTheme = isDark) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .statusBarsPadding()
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            AnimatedVisibility(visible = !hideOuterTopBar) {
                 Row(
                     modifier = Modifier
-                        .clip(ContinuousRoundedRectangle(18.dp))
-                        .clickable(onClick = onBack)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBackIos,
-                        contentDescription = "返回",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
+                    Row(
+                        modifier = Modifier
+                            .clip(ContinuousRoundedRectangle(18.dp))
+                            .clickable(onClick = onBack)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBackIos,
+                            contentDescription = "返回",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(backLabel, color = MaterialTheme.colorScheme.primary, fontSize = 16.sp)
+                    }
+                    Text(
+                        text = title,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text("设置", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp)
                 }
-                Text(
-                    text = title,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (page) {
@@ -757,8 +1102,7 @@ private fun GlasmioSubPageHost(
                         GeneralDownloadScreen(controller = controller)
                     }
                     SubPage.Comics -> {
-                        val comicController = androidx.lifecycle.viewmodel.compose.viewModel<ComicSession>().controller
-                        ComicScreen(controller = comicController)
+                        ComicScreen(controller = comicController!!)
                     }
                     SubPage.SmartLibrary -> {
                         val smartLibVm: SmartLibraryViewModel = viewModel()
@@ -889,6 +1233,7 @@ private fun MiniDownloadBar(
 
 @Composable
 private fun GlasmioHomePage(
+    handoff: HomeHandoff,
     listState: LazyListState,
     uiState: LinkUiState,
     isDark: Boolean,
@@ -953,79 +1298,17 @@ private fun GlasmioHomePage(
             }
             itemsIndexed(uiState.plannedItems, key = { index, it -> "plan_${index}_${it.cardId}_${it.kind}" }) { _, item ->
                 Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .then(if (uiState.plannedItems.size == 1) Modifier.onGloballyPositioned {
+                        handoff.source = it.boundsInWindow()
+                        handoff.armed = !handoff.source.isEmpty
+                    } else Modifier)
                     .resultEntrance(item).animateContentSize(androidx.compose.animation.core.tween(220))) {
                     LinkExpressiveTheme(darkTheme = isDark) {
-                        ParsedResultCard(
+                        ParsedResultCardFor(
                             item = item,
+                            uiState = uiState,
                             multipleDirect = batch,
-                            importPlaylist = if (uiState.inputText.trim() == item.url) { links ->
-                                viewModel.onInputChange(links)
-                                viewModel.identify()
-                            } else null,
-                            directOpts = uiState.directOptions[item.cardId],
-                            cnState = uiState.cnStates[item.cardId],
-                            cnSeriesState = uiState.cnSeriesStates[item.cardId],
-                            biliListState = uiState.biliListStates[item.cardId],
-                            biliOpusState = uiState.biliOpusStates[item.cardId],
-                            biliState = uiState.biliStates[item.cardId],
-                            dropboxState = uiState.dropboxStates[item.cardId],
-                            onToggleDirectOption = viewModel::toggleDirectOption,
-                            onDownloadDirectSingle = viewModel::downloadDirectSingle,
-                            onCancelDirectSeal = viewModel::cancelDirectSeal,
-                            onDownloadDropbox = viewModel::downloadDropbox,
-                            onCancelDropbox = viewModel::cancelDropbox,
-                            onInspectBili = viewModel::inspectBiliVideo,
-                            onCancelBili = viewModel::cancelBiliInspect,
-                            onOpenBiliPartPicker = viewModel::openBiliPartPicker,
-                            onOpenBiliMultiPicker = viewModel::openBiliMultiPicker,
-                            onConfirmBiliMulti = viewModel::confirmBiliMultiEnqueue,
-                            onCancelBiliBatch = viewModel::cancelBiliBatchEnqueue,
-                            onOpenBiliQualityPicker = viewModel::openBiliQualityPicker,
-                            onLoadBiliStream = viewModel::loadBiliStream,
-                            onCancelBiliStream = viewModel::cancelBiliStream,
-                            onEnqueueBili = viewModel::enqueueBili,
-                            onBiliAttachment = viewModel::enqueueBiliAttachment,
-                            onEnqueueBiliAudio = viewModel::enqueueBiliAudio,
-                            onBiliWifi = viewModel::setBiliWifiOnly,
-                            onBiliPart = viewModel::selectBiliPart,
-                            onEnqueueWeb = viewModel::enqueueWeb,
-                            onInspectCnMedia = viewModel::inspectCnMedia,
-                            onCancelCnMedia = viewModel::cancelCnMedia,
-                            onToggleCnItem = viewModel::toggleCnItem,
-                            onCnMissing = viewModel::selectCnMissing,
-                            onCnGroup = viewModel::selectCnGroup,
-                            onSelectAllCnItems = viewModel::selectAllCnItems,
-                            onClearAllCnItems = viewModel::clearAllCnItems,
-                            onPreviewCnItem = viewModel::previewCnItem,
-                            onToggleCnWifiOnly = viewModel::toggleCnWifiOnly,
-                            onEnqueueCnMedia = viewModel::enqueueCnMedia,
-                            onCopyCode = viewModel::copyExtractionCode,
-                            onOpenShareUrl = viewModel::openExternalShare,
-                            onInspectBiliList = viewModel::inspectBiliList,
-                            onCancelBiliList = viewModel::cancelBiliList,
-                            onToggleBiliListItem = viewModel::toggleBiliListItem,
-                            onSelectBiliListVisible = viewModel::setBiliListVisible,
-                            onExpandArchive = viewModel::expandArchive,
-                            onSetBiliListOutput = viewModel::setBiliListOutput,
-                            onSetBiliListQuality = viewModel::setBiliListQuality,
-                            onSetBiliListWifi = viewModel::setBiliListWifi,
-                            onEnqueueBiliList = viewModel::enqueueBiliList,
-                            onInspectBiliOpus = viewModel::inspectBiliOpus,
-                            onCancelBiliOpus = viewModel::cancelBiliOpus,
-                            onToggleBiliOpusItem = viewModel::toggleBiliOpusItem,
-                            onSelectBiliOpusAll = viewModel::setBiliOpusAll,
-                            onBiliOpusIncludeLive = viewModel::setBiliOpusIncludeLive,
-                            onBiliOpusWifi = viewModel::setBiliOpusWifi,
-                            onEnqueueBiliOpus = viewModel::enqueueBiliOpus,
-                            onToggleCnSeriesEpisode = viewModel::toggleCnSeriesEpisode,
-                            onCancelCnSeries = viewModel::cancelCnSeries,
-                            onSelectAllCnSeries = viewModel::selectAllCnSeries,
-                            onResolveCnSeries = viewModel::resolveCnSeriesSelection,
-                            onMissingCnSeries = viewModel::selectMissingCnSeries,
-                            onClearCnSeriesResolved = viewModel::clearCnSeriesResolved,
-                            onToggleCnSeriesResolvedItem = viewModel::toggleCnSeriesResolvedItem,
-                            onCnSeriesWifi = viewModel::toggleCnSeriesWifi,
-                            onEnqueueCnSeries = viewModel::enqueueCnSeries,
+                            viewModel = viewModel,
                         )
                     }
                 }
@@ -1475,6 +1758,8 @@ private fun phaseIconAndTint(phase: TaskSnapshot.Phase): Pair<androidx.compose.u
 private fun GlasmioSettingsPage(
     previewDock: Boolean,
     onPreviewDockChange: (Boolean) -> Unit,
+    pinnedModules: List<PinnedModule>,
+    onOpenNavPicker: () -> Unit,
     listState: LazyListState,
     isDark: Boolean,
     onDarkChange: (Boolean) -> Unit,
@@ -1544,9 +1829,22 @@ private fun GlasmioSettingsPage(
         item(key = "settings_group") {
             GlasmioGroupedList(modifier = Modifier.padding(horizontal = 16.dp)) {
                 GlasmioPreferenceEntry(
-                    title = { Text("四入口预览") },
-                    description = "首页、下载、资源库、我的。粘贴解析在首页，关闭可恢复原底栏。",
+                    title = { Text("自定义底栏") },
+                    description = "将常用模块固定到底栏，关闭可恢复原底栏。",
                     trailingContent = { Switch(checked = previewDock, onCheckedChange = onPreviewDockChange) },
+                )
+                GlasmioListRow(
+                    title = "导航栏固定入口",
+                    leading = { Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    trailing = {
+                        Text(
+                            if (pinnedModules.isEmpty()) "未固定"
+                            else pinnedModules.joinToString("、") { it.shortLabel },
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    onClick = onOpenNavPicker,
                 )
                 GlasmioPreferenceEntry(
                     title = { Text("深色模式") },
@@ -1558,6 +1856,13 @@ private fun GlasmioSettingsPage(
                     description = "为底栏与卡片启用模糊材质，省电时可关闭",
                     trailingContent = { Switch(checked = liquidGlassEnabled, onCheckedChange = onLiquidGlassChange) },
                 )
+            }
+        }
+        item(key = "application_update") {
+            LinkExpressiveTheme(darkTheme = isDark) {
+                androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 16.dp)) {
+                    app.link.mobile.ui.components.AndroidUpdatePanel()
+                }
             }
         }
         item(key = "about_group") {

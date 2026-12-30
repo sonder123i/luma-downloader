@@ -39,13 +39,22 @@ final class AccountVault implements SiteAuth.Provider {
         String value = site.filter(header);
         if (value == null) return false;
         String sealed = ResumeLink.seal(ALIAS, site.name(), System.currentTimeMillis()+"\n"+value);
-        changed.add(site);
-        return prefs.edit().putString(site.name(),sealed).commit();
+        return commit(site, prefs.edit().putString(site.name(),sealed));
     }
 
     synchronized boolean clear(SiteAuth.Site site) {
+        return commit(site, prefs.edit().remove(site.name()));
+    }
+
+    private boolean commit(SiteAuth.Site site, SharedPreferences.Editor editor) {
         changed.add(site);
-        return prefs.edit().remove(site.name()).commit();
+        try {
+            return editor.commit();
+        } finally {
+            // SharedPreferences updates memory before reporting disk failure.
+            SiteAuth.bumpEpoch(site);
+            if (site == SiteAuth.Site.BILI) PublicMedia.clearWbiCache();
+        }
     }
 
     synchronized EnumSet<SiteAuth.Site> takeChanges() {

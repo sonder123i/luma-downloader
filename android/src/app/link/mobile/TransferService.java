@@ -173,12 +173,17 @@ public final class TransferService extends Service {
     }
     /** Pause a queued or running item immediately; also disconnects an active socket. */
     static boolean pause(Context context,String id) {
+        return pause(context,id,queue.revision(id));
+    }
+    static boolean pause(Context context,String id,int expectedRevision) {
+        ActiveHandle handle;
         synchronized(queue) {
+            if(queue.revision(id)!=expectedRevision)return false;
             if(queue.pause(id)==null && !NetHold.isNetHeld(id))return false;
             NetHold.markUserPaused(id);
+            handle=activeHandles.get(id);
+            context.getSharedPreferences(STORE,MODE_PRIVATE).edit().putBoolean(id+".paused",true).apply();
         }
-        context.getSharedPreferences(STORE,MODE_PRIVATE).edit().putBoolean(id+".paused",true).apply();
-        ActiveHandle handle=activeHandles.get(id);
         if(handle!=null)handle.abort();
         return true;
     }
@@ -189,13 +194,15 @@ public final class TransferService extends Service {
     }
     static boolean pauseForNet(Context context,String id,boolean wifiOnly,Integer expectedToken) {
         TransferQueue.State prev;
+        ActiveHandle handle;
         synchronized(queue) {
+            if(NetHold.isUserPaused(id))return false;
             prev=queue.pauseToken(id,expectedToken);
-            if(prev==null || NetHold.isUserPaused(id))return false;
+            if(prev==null)return false;
             NetHold.markNetHeld(id);
+            handle=activeHandles.get(id);
             prefsSet(context,id,false,"流量保护暂停中 · 连回免费网络自动继续");
         }
-        ActiveHandle handle=activeHandles.get(id);
         if(handle!=null)handle.closeConnections();
         synchronized(waitGlobalMonitor){waitGlobalMonitor.notifyAll();}
         return prev!=null;
@@ -1045,14 +1052,21 @@ public final class TransferService extends Service {
                 return;
             }
             PublicMedia.Stream stream;
-            try { stream=PublicMedia.stream(video,part,plan.quality,net,cancelCheck); }
+            try { stream=PublicMedia.streamForRecovery(video,part,plan,net,cancelCheck); }
             catch(InterruptedIOException cancelled) { throw cancelled; }
             catch(Exception refreshFailure) { throw e; }
             if(!plan.accepts(stream.quality,stream.audio!=null))throw e;
             request.putExtra("url",stream.url).putExtra("ref",video.ref(part))
                 .putExtra("urlBackups",stream.videoAlternates.toArray(new String[0]));
-            if(stream.audio!=null)request.putExtra("audio",stream.audio);
-            else request.removeExtra("audio");
+            if(stream.audio!=null) {
+                request.putExtra("audio",stream.audio);
+                request.removeExtra("mediaExactSize");
+            } else {
+                request.removeExtra("audio");
+                long exact=SingleFileIntegrity.exactMediaSize(stream);
+                if(exact>0)request.putExtra("mediaExactSize",exact);
+                else request.removeExtra("mediaExactSize");
+            }
             request.putExtra("audioBackups",stream.audioAlternates.toArray(new String[0]));
             transfer(request,id,name,handle);
         }
@@ -1384,16 +1398,25 @@ public final class TransferService extends Service {
             android.util.Log.i("LumaMux","fast="+fastMux+" mux_ms="+(SystemClock.elapsedRealtime()-muxStart));
         }
         check(id,handle);
-        if(doc==null && (request.getBooleanExtra("biliCover",false) || request.getBooleanExtra("webMp4",false) || Sources.isCnOriginReferer(request.getStringExtra("ref")))) {
-            // Shared production verifier: reject empty, HTML error pages on HTTP 200, and wrong magic bytes.
-            String expectedFamily=CnMediaGuard.expectedMimeFamilyFromName(name);
+        RecoveryPlan savePlan=RecoveryPlan.read(
+                request.getStringExtra("plan"),doc!=null,request.getLongExtra("expected",-1)>=0);
+        long exactMediaSize=second==null?request.getLongExtra("mediaExactSize",-1L):-1L;
+        boolean verifyContainer=SingleFileIntegrity.shouldVerifyContainer(
+                savePlan.kind,second!=null,doc!=null,
+                request.getBooleanExtra("biliCover",false),
+                request.getBooleanExtra("webMp4",false),
+                Sources.isCnOriginReferer(request.getStringExtra("ref")));
+        if(doc==null && (verifyContainer || exactMediaSize>0L)) {
+            boolean requireMp4=second==null && (savePlan.kind==RecoveryPlan.Kind.BILI
+                    || savePlan.kind==RecoveryPlan.Kind.PGC
+                    || request.getBooleanExtra("webMp4",false));
             try {
-                CnMediaGuard.verifyStagedFile(output,expectedFamily);
-            } catch(CnMediaModels.CnMediaError invalid) {
+                SingleFileIntegrity.verifyStagedMedia(output,name,exactMediaSize,requireMp4);
+            } catch(IOException invalid) {
                 output.delete();
                 new File(output+".checkpoint").delete();
                 SegmentedRangeDownloader.clearSegmentMeta(output);
-                throw new RangeFile.Invalid();
+                throw (invalid instanceof RangeFile.Invalid)?invalid:new RangeFile.Invalid();
             }
         }
         File pubRoot=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);

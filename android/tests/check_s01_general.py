@@ -61,6 +61,16 @@ final class GeneralStore implements Publication.Store {
     @Override public void clean() { data = null; }
     String publishedUri() { return context.prefs.getString(key + ".uri", null); }
     String publishedName() { return context.prefs.getString(key + ".name", null); }
+    PublicationStoreSupport.ReceiptStatus receiptStatus() {
+        String u = publishedUri();
+        if (u == null) return PublicationStoreSupport.ReceiptStatus.UNPUBLISHED;
+        return data != null ? PublicationStoreSupport.ReceiptStatus.PRESENT : PublicationStoreSupport.ReceiptStatus.MISSING_AFTER_PUBLISH;
+    }
+    Publication.State reconcile() {
+        Publication.State result = Publication.recover(folder, this);
+        if (result != Publication.State.FREE) return result;
+        return publishedUri() != null ? Publication.State.SAVED : Publication.State.FREE;
+    }
     String findLegacyProduct(String name, long size) { return null; }
 }
 """
@@ -73,11 +83,8 @@ def main():
     javac = jdk_bin / ("javac.exe" if os.name == "nt" else "javac")
     java = jdk_bin / ("java.exe" if os.name == "nt" else "java")
     with tempfile.TemporaryDirectory(dir=ROOT / ".tmp", prefix="s01-general-") as work:
-        sources = [SRC / (name + ".java") for name in (
-            "GeneralDownloadManager", "TransferWakeLock", "NetPolicy", "NetHold", "GeneralFileTransfer",
-            "GeneralFilePlan", "RangeFile", "DiskSpace", "SegmentedRangeDownloader", "Publication",
-            "TaskSnapshot", "TransferQueue", "TaskIndex",
-        )]
+        from jvm_sources import GENERAL_MANAGER_CORE, java_paths
+        sources = java_paths(GENERAL_MANAGER_CORE)
         stubs = dict(STUBS)
         stubs["app.link.mobile.GeneralStore"] = GENERAL_STORE_DOUBLE
         for qualified, body in stubs.items():

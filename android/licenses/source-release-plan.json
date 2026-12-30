@@ -1,20 +1,20 @@
 {
   "schema_version": 1,
-  "app_version": "0.1.0-beta.3",
-  "version_code": 14,
-  "runtime_version": "0.18.1-ndk-r2",
+  "app_version": "0.1.0-beta.7",
+  "version_code": 18,
+  "runtime_version": "0.18.1-ndk-r3",
   "source_lock_file": "android/licenses/native-sources.json",
   "runtime_manifest_file": "android/native-runtime/manifest.json",
   "distribution_channel": "github_release",
   "repository_url": "https://github.com/sonder123i/luma-downloader",
-  "release_tag": "android-v0.1.0-beta.3",
-  "expected_source_bundle_name": "luma-android-0.1.0-beta.3-corresponding-sources-manifest.json",
+  "release_tag": "android-v0.1.0-beta.7",
+  "expected_source_bundle_name": "luma-android-0.1.0-beta.7-corresponding-sources-manifest.json",
   "github_release_uploaded": false,
   "archive_count": 21,
   "archive_total_bytes": 374055795,
-  "public_release_gaps": ["source_availability_pending: android-v0.1.0-beta.3"],
+  "public_release_gaps": ["source_availability_pending: android-v0.1.0-beta.7"],
   "source_availability_notice": "微光下载器 Android 完整版使用 NDK r28c 从源码构建 CPython 3.12.11、OpenSSL 3.5.2、QuickJS 2025-04-26 和 pycryptodomex 3.23.0 等组件。Termux 补丁来自 1632e9353cc6c994feaafa16598ad3be6903ab8a。",
   "extension_recipe": "android/native-runtime/linux/crypt.py",
   "extension_evidence": "android/native-runtime/linux-evidence.json",
-  "release_notice": "微光下载器 Android 0.1.0-beta.3（版本码 14）\n对应源码、构建脚本及许可材料随同版本提供。请在 https://github.com/sonder123i/luma-downloader/releases/tag/android-v0.1.0-beta.3 的附件中查阅 Luma-android-0.1.0-beta.3-source.zip 和 luma-android-0.1.0-beta.3-corresponding-sources-manifest.json。"
+  "release_notice": "微光下载器 Android 0.1.0-beta.7（版本码 18）\n对应源码、构建脚本及许可材料随同版本提供。请在 https://github.com/sonder123i/luma-downloader/releases/tag/android-v0.1.0-beta.7 的附件中查阅 Luma-android-0.1.0-beta.7-source.zip 和 luma-android-0.1.0-beta.7-corresponding-sources-manifest.json。"
 }

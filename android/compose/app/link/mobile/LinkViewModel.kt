@@ -55,6 +55,8 @@ internal data class BiliStreamState(
     val error: String? = null,
     val stream: PublicMedia.Stream? = null,
     val requestedQuality: Int = 0,
+    val partBvid: String = "",
+    val partCid: Long = 0L,
 )
 
 internal data class BiliCardState(
@@ -68,6 +70,7 @@ internal data class BiliCardState(
     val multiTargetQuality: Int = 0,
     val wifiOnly: Boolean = false,
     val batchBusy: Boolean = false,
+    val authEpoch: Long = 0L,
 )
 
 /** One confirmed batch. Completion also runs when a lazy job is cancelled before its body starts. */
@@ -99,6 +102,7 @@ internal data class CnCardState(
     val previewItem: CnMediaModels.MediaItem? = null,
     val wifiOnly: Boolean = false,
     val enqueueBusy: Boolean = false,
+    val authEpoch: Long = 0L,
 )
 
 internal data class ResolvedCnSeriesItem(
@@ -124,49 +128,6 @@ internal data class CnSeriesCardState(
     val wifiOnly: Boolean = false,
 )
 
-internal enum class ListOutput(val label: String, val side: RecoveryPlan.Kind? = null) {
-    VIDEO("视频"), AUDIO("原音轨 M4A"), SRT("字幕 SRT", RecoveryPlan.Kind.BILI_SRT),
-    ASS("弹幕 ASS", RecoveryPlan.Kind.BILI_ASS), XML("原始 XML", RecoveryPlan.Kind.BILI_XML)
-}
-
-internal data class ArchiveRow(val entry: BiliListParser.ArchiveEntry, val part: PublicMedia.Part?) {
-    val subtitle = if (part == null) entry.videoId() else "P${part.pageInBvid} · ${part.title}"
-    val seconds = part?.durationSec ?: entry.durationSec
-    val key = if (part == null) entry.videoId() else "${entry.videoId()}:${part.cid}"
-}
-
-internal data class BiliListCardState(
-    val loading: Boolean = false,
-    val error: String? = null,
-    val target: BiliListParser.Target? = null,
-    val title: String = "",
-    val archives: List<BiliListParser.ArchiveEntry> = emptyList(),
-    val bangumi: List<BiliListParser.BangumiEp> = emptyList(),
-    val skippedCount: Int = 0,
-    val truncatedNote: String = "",
-    val checkedKeys: Set<String> = emptySet(),
-    val targetQuality: Int = 0,
-    val outputs: Set<ListOutput> = setOf(ListOutput.VIDEO),
-    val expanded: Map<String, List<PublicMedia.Part>> = emptyMap(),
-    val expanding: String? = null,
-    val wifiOnly: Boolean = false,
-    val batchBusy: Boolean = false,
-) {
-    fun rows() = archives.flatMap { entry ->
-        expanded[entry.videoId()]?.map { ArchiveRow(entry, it) } ?: listOf(ArchiveRow(entry, null))
-    }
-}
-
-internal data class BiliOpusCardState(
-    val loading: Boolean = false,
-    val error: String? = null,
-    val gallery: BiliOpusParser.Gallery? = null,
-    val selectedIdentities: Set<String> = emptySet(),
-    val includeLive: Boolean = false,
-    val wifiOnly: Boolean = false,
-    val enqueueBusy: Boolean = false,
-)
-
 internal data class BiliMultiConfirmDialog(
     val rowKey: Int,
     val video: PublicMedia.Video,
@@ -174,6 +135,7 @@ internal data class BiliMultiConfirmDialog(
     val qualityLabel: String,
     val targetQuality: Int,
     val wifiOnly: Boolean,
+    val authEpoch: Long = 0L,
 )
 
 internal data class DocProposal(
@@ -960,6 +922,11 @@ internal class LinkViewModel(
         val state = _uiState.value.cnStates[line] ?: return
         val post = state.post ?: return
         if (state.enqueueBusy || state.selectedIds.isEmpty()) return
+        val authSite = SiteAuth.siteForCnKey(post.ref.site.key)
+        if (authSite != null && SiteAuth.epoch(authSite) != state.authEpoch) {
+            emitToast("账号授权已变化，请重新解析后确认。")
+            return
+        }
         val plan = CnMediaParser.plan(post, state.selectedIds, 0)
         if (plan.entries.isEmpty()) {
             emitToast("未选择可下载的媒体项。")
@@ -973,7 +940,7 @@ internal class LinkViewModel(
         }
         _events.tryEmit(UiEvent.RequestNotifyPermission)
         parseJobs.remove("cn_missing:$line")?.cancel()
-        submitCnEntries("cn_enqueue:$line", rev, wifiOnly, plan.entries) {
+        submitCnEntries("cn_enqueue:$line", rev, wifiOnly, plan.entries, authSite, state.authEpoch) {
             _uiState.update { st ->
                 val cur = st.cnStates[line] ?: return@update st
                 st.copy(cnStates = st.cnStates + (line to cur.copy(enqueueBusy = false)))
@@ -1112,14 +1079,19 @@ internal class LinkViewModel(
                 loading = true, wifiOnly = prevWifiOnly,
             )))
         }
+        val authSite = SiteAuth.siteForCnKey(ref.site.key)
+        val authEpoch = SiteAuth.epoch(authSite)
         val cancelledFlag = java.util.concurrent.atomic.AtomicBoolean(false)
         val job = viewModelScope.launch {
             try {
                 val post = withContext(Dispatchers.IO) {
                     val activeJob = kotlinx.coroutines.currentCoroutineContext()[Job]
-                    CnMediaParser.resolve(ref, CnMediaGuard.HTTP) { cancelledFlag.get() || activeJob?.isActive == false }
+                    CnMediaParser.resolve(ref, CnMediaGuard.HTTP) {
+                        cancelledFlag.get() || activeJob?.isActive == false
+                            || (authSite != null && SiteAuth.epoch(authSite) != authEpoch)
+                    }
                 }
-                if (revision != rev) return@launch
+                if (revision != rev || (authSite != null && SiteAuth.epoch(authSite) != authEpoch)) return@launch
                 val defaultSelected = if (post.type == CnMediaModels.PostType.VIDEO) {
                     post.items.map { it.selection() }.toSet()
                 } else {
@@ -1131,6 +1103,7 @@ internal class LinkViewModel(
                         cnStates = state.cnStates + (
                             item.cardId to CnCardState(
                                 post = post, selectedIds = defaultSelected, wifiOnly = currentWifi,
+                                authEpoch = authEpoch,
                             )
                         )
                     )
@@ -1139,7 +1112,7 @@ internal class LinkViewModel(
                 cancelledFlag.set(true)
                 throw e
             } catch (e: Exception) {
-                if (revision != rev) return@launch
+                if (revision != rev || (authSite != null && SiteAuth.epoch(authSite) != authEpoch)) return@launch
                 val msg = if (e is CnMediaModels.CnMediaError) e.message else "网络或页面结构异常，请稍后重试。"
                 _uiState.update { state ->
                     val currentWifi = state.cnStates[item.cardId]?.wifiOnly ?: prevWifiOnly
@@ -1403,17 +1376,23 @@ internal class LinkViewModel(
 
     private fun submitCnEntries(
         jobKey: String, rev: Int, wifiOnly: Boolean,
-        plans: List<CnMediaModels.DownloadEntry>, releaseBusy: () -> Unit,
+        plans: List<CnMediaModels.DownloadEntry>,
+        authSite: SiteAuth.Site? = null,
+        authEpoch: Long = 0L,
+        releaseBusy: () -> Unit,
     ) {
         val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val owner = coroutineContext[Job]!!
             var queued = 0
             var skipped = 0
             var failed = 0
+            var authChanged = false
+            fun authValid() = authSite == null || SiteAuth.epoch(authSite) == authEpoch
             try {
                 withContext(Dispatchers.IO) {
                     for (entry in plans) {
                         if (!isActive || revision != rev) break
+                        if (!authValid()) { authChanged = true; break }
                         try {
                             val primary = entry.candidates.firstOrNull() ?: run { failed++; continue }
                             val backups = if (entry.candidates.size > 1) entry.candidates.drop(1).toTypedArray() else null
@@ -1427,6 +1406,7 @@ internal class LinkViewModel(
                                 .putExtra("plan", rp.encode())
                             if (!backups.isNullOrEmpty()) req.putExtra("urlBackups", backups)
                             if (!isActive || revision != rev) break
+                            if (!authValid()) { authChanged = true; break }
                             if (TransferService.start(app, req)) queued++ else failed++
                         } catch (e: CancellationException) {
                             throw e
@@ -1439,12 +1419,17 @@ internal class LinkViewModel(
                 if (parseJobs.remove(jobKey, owner) && revision == rev) {
                     releaseBusy()
                     val pending = plans.size - queued - skipped - failed
-                    val hint = if (failed > 0 || pending > 0) "，可用「仅选缺项」重新核对" else ""
-                    emitToast("已加入 $queued 项，已有记录 $skipped 项，失败 $failed 项，未提交 $pending 项$hint")
-                    if (isActive && queued > 0 && failed == 0 && pending == 0) {
-                        if (skipped == 0) markHomeSubmitted(rev)
-                        navigate(MainTab.TASKS)
-                    } else refreshTasks()
+                    if (authChanged) {
+                        emitToast("账号授权已变化，已保留已提交的 $queued 项并停止其余提交，请重新核对。")
+                        refreshTasks()
+                    } else {
+                        val hint = if (failed > 0 || pending > 0) "，可用「仅选缺项」重新核对" else ""
+                        emitToast("已加入 $queued 项，已有记录 $skipped 项，失败 $failed 项，未提交 $pending 项$hint")
+                        if (isActive && queued > 0 && failed == 0 && pending == 0) {
+                            if (skipped == 0) markHomeSubmitted(rev)
+                            navigate(MainTab.TASKS)
+                        } else refreshTasks()
+                    }
                 }
             }
         }
@@ -1456,6 +1441,7 @@ internal class LinkViewModel(
 
     fun inspectBiliList(item: LinkPlanner.Item) {
         val rev = revision
+        val authEpoch = SiteAuth.epoch(SiteAuth.Site.BILI)
         val jobKey = "bili_list:${item.cardId}"
         parseJobs[jobKey]?.cancel()
         val prevWifi = _uiState.value.biliListStates[item.cardId]?.wifiOnly ?: false
@@ -1463,7 +1449,7 @@ internal class LinkViewModel(
         _uiState.update { st ->
             st.copy(biliOpusStates = st.biliOpusStates - item.cardId,
                 biliListStates = st.biliListStates + (item.cardId to BiliListCardState(
-                loading = true, wifiOnly = prevWifi, targetQuality = prevQ,
+                loading = true, wifiOnly = prevWifi, targetQuality = prevQ, authEpoch = authEpoch,
             )))
         }
         val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -1471,7 +1457,10 @@ internal class LinkViewModel(
             try {
                 val payload = withContext(Dispatchers.IO) {
                     val owner = kotlinx.coroutines.currentCoroutineContext()[Job]
-                    val cancelled = { cancelFlag.get() || owner?.isActive == false }
+                    val cancelled = {
+                        cancelFlag.get() || owner?.isActive == false
+                            || SiteAuth.epoch(SiteAuth.Site.BILI) != authEpoch
+                    }
                     var url = item.url
                     var target = BiliListParser.parseTarget(url)
                     if (target?.kind == BiliListParser.Kind.SHORT_LINK) {
@@ -1500,7 +1489,7 @@ internal class LinkViewModel(
                         null -> Triple(null, null, url)
                     }
                 }
-                if (revision != rev) return@launch
+                if (revision != rev || SiteAuth.epoch(SiteAuth.Site.BILI) != authEpoch) return@launch
                 val (target, data, resolvedUrl) = payload
                 if (target == null) {
                     val finalUrl = resolvedUrl.ifBlank { item.url }
@@ -1662,6 +1651,11 @@ internal class LinkViewModel(
     fun enqueueBiliList(cardId: Int) {
         val s = _uiState.value.biliListStates[cardId] ?: return
         if (s.batchBusy || s.expanding != null || s.target == null || s.outputs.isEmpty() || s.checkedKeys.size !in 1..BILI_LIST_MAX_BATCH) return
+        val authEpoch = s.authEpoch
+        if (SiteAuth.epoch(SiteAuth.Site.BILI) != authEpoch) {
+            emitToast("账号授权已变化，请重新解析后确认。")
+            return
+        }
         val archives = s.rows().associateBy { it.key }
         val episodes = s.bangumi.associateBy { "ep:${it.epId}" }
         val keys = (archives.keys + episodes.keys).filter { it in s.checkedKeys }
@@ -1678,7 +1672,9 @@ internal class LinkViewModel(
             try {
                 withContext(Dispatchers.IO) {
                     val videos = mutableMapOf<String, Result<PublicMedia.Video>>()
-                    val cancelled = java.util.function.BooleanSupplier { !isActive || revision != rev }
+                    val cancelled = java.util.function.BooleanSupplier {
+                        !isActive || revision != rev || SiteAuth.epoch(SiteAuth.Site.BILI) != authEpoch
+                    }
                     for ((index, key) in keys.withIndex()) {
                         if (index > 0) kotlinx.coroutines.delay(if (episodes.isEmpty()) 350L else 250L)
                         if (cancelled.getAsBoolean()) break
@@ -1745,6 +1741,9 @@ internal class LinkViewModel(
                                     .putExtra("expected", -1L).putExtra("wifi", s.wifiOnly).putExtra("plan", plan.encode())
                                 if (!audioOnly && stream.audio != null) {
                                     req.putExtra("audio", stream.audio).putExtra("audioBackups", stream.audioAlternates.toTypedArray())
+                                } else if (!audioOnly) {
+                                    val exactSize = SingleFileIntegrity.exactMediaSize(stream)
+                                    if (exactSize > 0L) req.putExtra("mediaExactSize", exactSize)
                                 }
                                 if (cancelled.getAsBoolean()) break
                                 if (TransferService.start(app, req)) { submitted++; progress.submitted() } else failed++
@@ -1977,20 +1976,23 @@ internal class LinkViewModel(
     private fun inspectBiliVideoUrl(cardId: Int, rawUrl: String) {
         parseJobs.remove("bili_batch:$cardId")?.cancel()
         val rev = revision
+        val authEpoch = SiteAuth.epoch(SiteAuth.Site.BILI)
         val key = "bili:$cardId"
         parseJobs[key]?.cancel()
         _uiState.update { state ->
-            state.copy(biliStates = state.biliStates + (cardId to BiliCardState(loading = true)))
+            state.copy(biliStates = state.biliStates + (cardId to BiliCardState(loading = true, authEpoch = authEpoch)))
         }
         parseJobs[key] = viewModelScope.launch {
             try {
                 val video = withContext(Dispatchers.IO) { PublicMedia.inspect(rawUrl) }
-                if (revision != rev) return@launch
+                if (revision != rev || SiteAuth.epoch(SiteAuth.Site.BILI) != authEpoch) return@launch
                 _uiState.update { state ->
                     state.copy(
                         biliListStates = state.biliListStates - cardId,
                         biliStates = state.biliStates + (
-                            cardId to BiliCardState(video = video, selectedPartIndex = video.index)
+                            cardId to BiliCardState(
+                                video = video, selectedPartIndex = video.index, authEpoch = authEpoch,
+                            )
                         )
                     )
                 }
@@ -1998,7 +2000,7 @@ internal class LinkViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (revision != rev) return@launch
+                if (revision != rev || SiteAuth.epoch(SiteAuth.Site.BILI) != authEpoch) return@launch
                 val msg = when (e) {
                     is PublicMedia.Problem -> e.message ?: "读取失败"
                     is IllegalArgumentException -> "链接或分集参数无效，请核对。"
@@ -2024,10 +2026,20 @@ internal class LinkViewModel(
         val cur = _uiState.value.biliStates[line] ?: return
         val video = cur.video ?: return
         if (partIndex !in video.parts.indices) return
+        val nextStreamState = if (partIndex != cur.selectedPartIndex) {
+            BiliStreamState(requestedQuality = cur.streamState.requestedQuality)
+        } else {
+            cur.streamState
+        }
         _uiState.update { state ->
             state.copy(
                 biliPickerModal = null,
-                biliStates = state.biliStates + (line to cur.copy(selectedPartIndex = partIndex))
+                biliStates = state.biliStates + (
+                    line to cur.copy(
+                        selectedPartIndex = partIndex,
+                        streamState = nextStreamState,
+                    )
+                )
             )
         }
         loadBiliStream(line, video, video.parts[partIndex], cur.streamState.requestedQuality)
@@ -2036,8 +2048,40 @@ internal class LinkViewModel(
     fun loadBiliStream(line: Int, video: PublicMedia.Video, part: PublicMedia.Part, requestedQuality: Int) {
         val rev = revision
         val active = _uiState.value.biliStates[line] ?: return
+        val authEpoch = active.authEpoch
+        if (SiteAuth.epoch(SiteAuth.Site.BILI) != authEpoch) {
+            emitToast("账号授权已变化，请重新解析后确认。")
+            return
+        }
         if (active.video !== video || video.parts.getOrNull(active.selectedPartIndex)?.cid != part.cid) return
         val key = "bili_stream:$line"
+        val curStream = active.streamState.stream
+        val samePart = active.streamState.partBvid == part.bvid && active.streamState.partCid == part.cid
+        if (samePart && requestedQuality > 0 && curStream != null && curStream.quality != requestedQuality) {
+            val switched = curStream.switchQuality(requestedQuality)
+            if (switched != null) {
+                parseJobs.remove(key)?.cancel()
+                _uiState.update { state ->
+                    val cur = state.biliStates[line] ?: return@update state
+                    if (cur.video !== video || video.parts.getOrNull(cur.selectedPartIndex)?.cid != part.cid) return@update state
+                    state.copy(
+                        biliPickerModal = null,
+                        biliStates = state.biliStates + (
+                            line to cur.copy(
+                                streamState = BiliStreamState(
+                                    loading = false,
+                                    stream = switched,
+                                    requestedQuality = requestedQuality,
+                                    partBvid = part.bvid,
+                                    partCid = part.cid,
+                                )
+                            )
+                        )
+                    )
+                }
+                return
+            }
+        }
         parseJobs[key]?.cancel()
         _uiState.update { state ->
             val cur = state.biliStates[line] ?: return@update state
@@ -2045,15 +2089,26 @@ internal class LinkViewModel(
                 biliPickerModal = null,
                 biliStates = state.biliStates + (
                     line to cur.copy(
-                        streamState = BiliStreamState(loading = true, requestedQuality = requestedQuality)
+                        streamState = BiliStreamState(
+                            loading = true,
+                            requestedQuality = requestedQuality,
+                            partBvid = part.bvid,
+                            partCid = part.cid,
+                        )
                     )
                 )
             )
         }
         parseJobs[key] = viewModelScope.launch {
             try {
-                val stream = withContext(Dispatchers.IO) { PublicMedia.stream(video, part, requestedQuality) }
-                if (revision != rev || !kotlinx.coroutines.currentCoroutineContext().isActive) return@launch
+                val stream = withContext(Dispatchers.IO) {
+                    val activeJob = kotlinx.coroutines.currentCoroutineContext()[Job]
+                    PublicMedia.stream(video, part, requestedQuality, null) {
+                        activeJob?.isActive == false || SiteAuth.epoch(SiteAuth.Site.BILI) != authEpoch
+                    }
+                }
+                if (revision != rev || !kotlinx.coroutines.currentCoroutineContext().isActive
+                    || SiteAuth.epoch(SiteAuth.Site.BILI) != authEpoch) return@launch
                 _uiState.update { state ->
                     val cur = state.biliStates[line] ?: return@update state
                     if (cur.video !== video || video.parts.getOrNull(cur.selectedPartIndex)?.cid != part.cid) return@update state
@@ -2064,6 +2119,8 @@ internal class LinkViewModel(
                                     loading = false,
                                     stream = stream,
                                     requestedQuality = requestedQuality,
+                                    partBvid = part.bvid,
+                                    partCid = part.cid,
                                 )
                             )
                         )
@@ -2072,7 +2129,8 @@ internal class LinkViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (revision != rev || !kotlinx.coroutines.currentCoroutineContext().isActive) return@launch
+                if (revision != rev || !kotlinx.coroutines.currentCoroutineContext().isActive
+                    || SiteAuth.epoch(SiteAuth.Site.BILI) != authEpoch) return@launch
                 val msg = when (e) {
                     is PublicMedia.Problem -> e.message ?: "读取失败"
                     is IllegalArgumentException -> "链接或分集参数无效，请核对。"
@@ -2083,7 +2141,14 @@ internal class LinkViewModel(
                     if (cur.video !== video || video.parts.getOrNull(cur.selectedPartIndex)?.cid != part.cid) return@update state
                     state.copy(
                         biliStates = state.biliStates + (
-                            line to cur.copy(streamState = BiliStreamState(error = msg, requestedQuality = requestedQuality))
+                            line to cur.copy(
+                                streamState = BiliStreamState(
+                                    error = msg,
+                                    requestedQuality = requestedQuality,
+                                    partBvid = part.bvid,
+                                    partCid = part.cid,
+                                )
+                            )
                         )
                     )
                 }
@@ -2205,6 +2270,10 @@ internal class LinkViewModel(
             return
         }
         val tq = cur.multiTargetQuality
+        if (SiteAuth.epoch(SiteAuth.Site.BILI) != cur.authEpoch) {
+            emitToast("账号授权已变化，请重新解析后确认。")
+            return
+        }
         _uiState.update { state ->
             state.copy(
                 biliPickerModal = null,
@@ -2212,6 +2281,7 @@ internal class LinkViewModel(
                     rowKey = line, video = video, preview = preview,
                     qualityLabel = BiliMultiSelect.TargetQuality(tq).label(),
                     targetQuality = tq, wifiOnly = cur.wifiOnly,
+                    authEpoch = cur.authEpoch,
                 ),
             )
         }
@@ -2223,6 +2293,10 @@ internal class LinkViewModel(
         if (!confirm) return
         val card = _uiState.value.biliStates[dlg.rowKey] ?: return
         val current = card.video ?: return
+        if (SiteAuth.epoch(SiteAuth.Site.BILI) != dlg.authEpoch || card.authEpoch != dlg.authEpoch) {
+            emitToast("账号授权已变化，旧确认已失效，请重新解析并确认。")
+            return
+        }
         if (card.batchBusy || current !== dlg.video || card.multiTargetQuality != dlg.targetQuality ||
             card.wifiOnly != dlg.wifiOnly || !dlg.preview.matches(BiliMultiSelect.preview(
                 card.checkedPartCids, current.parts.map { it.cid }, current.parts.map { it.number }, card.attemptedPartCids))
@@ -2241,6 +2315,11 @@ internal class LinkViewModel(
     private fun executeBiliMultiEnqueue(line: Int, preferredQuality: Int, preview: BiliMultiSelect.Preview) {
         val cur = _uiState.value.biliStates[line] ?: return
         val video = cur.video ?: return
+        val authEpoch = cur.authEpoch
+        if (SiteAuth.epoch(SiteAuth.Site.BILI) != authEpoch) {
+            emitToast("账号授权已变化，旧确认已失效，请重新解析并确认。")
+            return
+        }
         val rev = revision
         val jobKey = "bili_batch:$line"
         if (parseJobs.containsKey(jobKey)) {
@@ -2258,8 +2337,9 @@ internal class LinkViewModel(
         }
         val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val owner = coroutineContext[Job]!!
+            fun authCurrent() = SiteAuth.epoch(SiteAuth.Site.BILI) == authEpoch
             fun current() = revision == rev && parseJobs[jobKey] === owner &&
-                _uiState.value.biliStates[line]?.video === video
+                _uiState.value.biliStates[line]?.video === video && authCurrent()
             val submission = attempt.submission
             try {
                 _events.tryEmit(UiEvent.RequestNotifyPermission)
@@ -2267,13 +2347,16 @@ internal class LinkViewModel(
                     BiliMultiSelect.planBatch(
                         chosenSet, allCids, preferredQuality,
                         { cid, q ->
+                            if (!current()) throw CancellationException()
                             val part = video.parts.firstOrNull { it.cid == cid } ?: return@planBatch null
-                            val stream = PublicMedia.stream(video, part, q)
+                            val stream = PublicMedia.stream(video, part, q, null) { !isActive || !current() }
+                            if (!current()) throw CancellationException()
                             val rp = RecoveryPlan.bili(part.bvid, part.cid, stream.quality, stream.audio != null)
                             val name = DocumentCopy.biliPartFileName(video.title, part.bvid, part.number, stream.quality)
                             BiliMultiSelect.Resolved(stream.url, stream.audio, name, stream.quality,
                                 stream.audio != null, part.cid, video.ref(part), rp.identity(),
-                                stream.videoAlternates, stream.audioAlternates)
+                                stream.videoAlternates, stream.audioAlternates,
+                                SingleFileIntegrity.exactMediaSize(stream))
                         },
                         { key ->
                             val hash = if (key.startsWith("id:")) sha256Key(key.removePrefix("id:")) else ""
@@ -2312,6 +2395,7 @@ internal class LinkViewModel(
                             .putExtra("urlBackups", r.videoAlternates.toTypedArray())
                             .putExtra("audioBackups", r.audioAlternates.toTypedArray())
                             .putExtra("expected", -1L).putExtra("wifi", cur.wifiOnly).putExtra("plan", rp.encode())
+                        if (!r.separateAudio && r.exactSize > 0L) req.putExtra("mediaExactSize", r.exactSize)
                         if (!isActive || !current()) throw CancellationException()
                         TransferService.start(app, req)
                     }
@@ -2321,7 +2405,11 @@ internal class LinkViewModel(
                 emitToast(submission.summary())
                 if (submission.added() > 0) navigate(MainTab.TASKS) else refreshTasks()
             } catch (e: CancellationException) {
-                if (current()) emitToast("批量入队已取消，已提交 ${submission.added()} 集，其余保留勾选")
+                if (revision == rev && !authCurrent()) {
+                    emitToast("账号授权已变化，已保留已提交的 ${submission.added()} 集并停止其余提交，请重新核对。")
+                } else if (current()) {
+                    emitToast("批量入队已取消，已提交 ${submission.added()} 集，其余保留勾选")
+                }
                 throw e
             } catch (_: Exception) {
                 if (current()) emitToast("批量入队未完成，请检查网络后重试未提交的集。")
@@ -2347,6 +2435,10 @@ internal class LinkViewModel(
             emitToast("分集或画质已变化，请重新核对。")
             return
         }
+        if (SiteAuth.epoch(SiteAuth.Site.BILI) != card.authEpoch) {
+            emitToast("账号授权已变化，旧确认已失效，请重新解析并确认。")
+            return
+        }
         val ref = video.ref(part)
         val name = DocumentCopy.biliPartFileName(video.title, part.bvid, part.number, stream.quality)
         if (stream.quality <= 0 || video.parts.count { it.cid == part.cid } != 1) {
@@ -2362,7 +2454,8 @@ internal class LinkViewModel(
             return
         }
         enqueue(stream.url, plan.identity(), name, ref, stream.audio, -1L, null, card.wifiOnly, plan, false,
-            stream.videoAlternates.toTypedArray(), stream.audioAlternates.toTypedArray(), fromHome = true)
+            stream.videoAlternates.toTypedArray(), stream.audioAlternates.toTypedArray(), fromHome = true,
+            mediaExactSize = SingleFileIntegrity.exactMediaSize(stream))
     }
 
     fun enqueueBiliAttachment(video: PublicMedia.Video, part: PublicMedia.Part, kind: RecoveryPlan.Kind?) {
@@ -2962,7 +3055,7 @@ internal class LinkViewModel(
                 if (sha256Key(plan.identity()) != id) return "任务身份不匹配，请重新选择。"
                 if (alreadySavedBlocking(id)) return "任务正在执行、已保存或成品待核对。"
                 val p = runCatching { PublicMedia.pgcEpisodePart(plan.epId, null) { false } }.getOrNull()
-                val stream = PublicMedia.pgcStream(plan.epId, p?.cid ?: 0L, p?.bvid, plan.quality, null) { false }
+                val stream = PublicMedia.pgcStreamForRecovery(plan.epId, p?.cid ?: 0L, p?.bvid, plan, null) { false }
                 if (!plan.accepts(stream.quality, stream.audio != null))
                     return "原画质或音视频组合已不可用，请重新选择。"
                 val name = transferIndex.getString("$id.name", null) ?: return "任务已移除。"
@@ -2972,7 +3065,12 @@ internal class LinkViewModel(
                     .putExtra("url", stream.url).putExtra("wifi", transferIndex.getBoolean("$id.wifi", false))
                     .putExtra("urlBackups", stream.videoAlternates.toTypedArray())
                     .putExtra("audioBackups", stream.audioAlternates.toTypedArray())
-                if (stream.audio != null) request.putExtra("audio", stream.audio)
+                if (stream.audio != null) {
+                    request.putExtra("audio", stream.audio)
+                } else {
+                    val exactSize = SingleFileIntegrity.exactMediaSize(stream)
+                    if (exactSize > 0L) request.putExtra("mediaExactSize", exactSize)
+                }
                 return if (TransferService.start(app, request)) null else "任务状态已变化或存储空间不足，请刷新。"
             }
             if (plan.kind != RecoveryPlan.Kind.BILI && plan.kind != RecoveryPlan.Kind.BILI_AUDIO) {
@@ -2997,12 +3095,14 @@ internal class LinkViewModel(
                 request.putExtra("url", audioStream.audio)
                 request.putExtra("urlBackups", audioStream.audioAlternates.toTypedArray())
             } else {
-                val stream = PublicMedia.stream(video, part, plan.quality)
+                val stream = PublicMedia.streamForRecovery(video, part, plan)
                 if (!plan.accepts(stream.quality, stream.audio != null))
                     return "原画质或音视频组合已不可用，请重新选择。"
                 request.putExtra("url", stream.url).putExtra("audio", stream.audio)
                 request.putExtra("urlBackups", stream.videoAlternates.toTypedArray())
                 request.putExtra("audioBackups", stream.audioAlternates.toTypedArray())
+                val exactSize = SingleFileIntegrity.exactMediaSize(stream)
+                if (exactSize > 0L) request.putExtra("mediaExactSize", exactSize)
             }
             return if (TransferService.start(app, request)) null else "任务状态已变化或存储空间不足，请刷新。"
         } catch (_: Exception) {
@@ -3091,7 +3191,7 @@ internal class LinkViewModel(
         val targets = _uiState.value.batchTargets.filterValues { it.pausable }
         viewModelScope.launch {
             val count = withContext(Dispatchers.IO) {
-                targets.count { (id, target) -> stillMatches(id, target) && TransferService.pause(app, id) }
+                targets.count { (id, target) -> stillMatches(id, target) && TransferService.pause(app, id, target.revision) }
             }
             emitToast(when {
                 count == 0 -> "没有可暂停的任务，请刷新队列。"
@@ -3333,6 +3433,7 @@ internal class LinkViewModel(
         audioBackups: Array<String>? = null,
         fromHome: Boolean = false,
         biliCover: Boolean = false,
+        mediaExactSize: Long = -1L,
     ) {
         val rev = revision
         val hash = sha256Key(identity)
@@ -3364,6 +3465,7 @@ internal class LinkViewModel(
                     .putExtra("wifi", wifi)
                 if (!urlBackups.isNullOrEmpty()) req.putExtra("urlBackups", urlBackups)
                 if (!audioBackups.isNullOrEmpty()) req.putExtra("audioBackups", audioBackups)
+                if (audio == null && mediaExactSize > 0L) req.putExtra("mediaExactSize", mediaExactSize)
                 req.putExtra("restoreSealed", restoreSealed)
                 if (plan != null) req.putExtra("plan", plan.encode())
                 if (withContext(Dispatchers.IO) { TransferService.start(app, req) }) {

@@ -517,6 +517,90 @@ public class RangeChecks {
 
 
             System.out.println("PASS transient 503 retry vs non-retry 403/404/LowSpace");
+            // A01: failed fallback (416->403, empty 200, first-read disconnect, cancel) must preserve
+            // the verified partial file and checkpoint until valid new bytes actually arrive.
+            File a01File = new File(root, "a01-preserve");
+            File a01Meta = new File(a01File + ".checkpoint");
+            String a01Url = "http://127.0.0.1/a01.bin";
+            String a01Key = RangeFile.hash(a01Url);
+            byte[] a01Prefix = "abc".getBytes("US-ASCII");
+            Files.write(a01File.toPath(), a01Prefix);
+            RangeFile.save(a01File, a01Meta, a01Key, a01Key, "\"a\"", 6L, 3L, RangeFile.prefix(a01File, 3L, null));
+            byte[] a01MetaBytes = Files.readAllBytes(a01Meta.toPath());
+
+            URL a01ParsedUrl = new URL(a01Url);
+            java.util.function.BiFunction<Integer, InputStream, HttpURLConnection> fakeConn = (code, bodyStream) ->
+                new HttpURLConnection(a01ParsedUrl) {
+                    public void connect() {}
+                    public void disconnect() {}
+                    public boolean usingProxy() { return false; }
+                    public int getResponseCode() { return code; }
+                    public long getContentLengthLong() { return code == 200 ? 6L : 0L; }
+                    public String getContentEncoding() { return "identity"; }
+                    public String getContentType() { return "application/octet-stream"; }
+                    public String getHeaderField(String name) {
+                        if ("ETag".equalsIgnoreCase(name)) return code == 200 ? "\"b\"" : "\"a\"";
+                        if ("Content-Range".equalsIgnoreCase(name) && code == 416) return "bytes */6";
+                        return null;
+                    }
+                    public InputStream getInputStream() { return bodyStream; }
+                };
+
+            // 1) 416 followed by 403 keeps 3-byte partial and checkpoint.
+            final int[] seq416 = {0};
+            try {
+                RangeFile.transfer(a01File, a01Key, () -> ++seq416[0] == 1
+                    ? fakeConn.apply(416, new ByteArrayInputStream(new byte[0]))
+                    : fakeConn.apply(403, new ByteArrayInputStream(new byte[0])), (n, t) -> {});
+                throw new AssertionError("416->403 must fail");
+            } catch (RangeFile.HttpStatusException expected) {
+                check(expected.status == 403, "416->403 status");
+            }
+            check(Arrays.equals(a01Prefix, Files.readAllBytes(a01File.toPath())), "416->403 preserves partial bytes");
+            check(Arrays.equals(a01MetaBytes, Files.readAllBytes(a01Meta.toPath())), "416->403 preserves checkpoint");
+
+            // 2) 200 declaring 6 bytes with empty body keeps 3-byte partial and checkpoint.
+            try {
+                RangeFile.transfer(a01File, a01Key, () -> fakeConn.apply(200, new ByteArrayInputStream(new byte[0])), (n, t) -> {});
+                throw new AssertionError("empty 200 must fail");
+            } catch (EOFException expected) {}
+            check(Arrays.equals(a01Prefix, Files.readAllBytes(a01File.toPath())), "empty 200 preserves partial bytes");
+            check(Arrays.equals(a01MetaBytes, Files.readAllBytes(a01Meta.toPath())), "empty 200 preserves checkpoint");
+
+            // 3) 200 disconnecting on first read keeps 3-byte partial and checkpoint.
+            InputStream failingStream = new InputStream() {
+                public int read() throws IOException { throw new IOException("first read reset"); }
+                public int read(byte[] b, int off, int len) throws IOException { throw new IOException("first read reset"); }
+            };
+            try {
+                RangeFile.transfer(a01File, a01Key, () -> fakeConn.apply(200, failingStream), (n, t) -> {});
+                throw new AssertionError("first-read IO error must fail");
+            } catch (IOException expected) {}
+            check(Arrays.equals(a01Prefix, Files.readAllBytes(a01File.toPath())), "first-read disconnect preserves partial bytes");
+            check(Arrays.equals(a01MetaBytes, Files.readAllBytes(a01Meta.toPath())), "first-read disconnect preserves checkpoint");
+
+            // 4) 200 cancelled before first byte is committed keeps 3-byte partial and checkpoint.
+            final boolean[] cancelOnRead = {false};
+            InputStream cancelTrigger = new InputStream() {
+                public int read() { return -1; }
+                public int read(byte[] b, int off, int len) { cancelOnRead[0] = true; b[off] = 'U'; return 1; }
+            };
+            try {
+                RangeFile.transfer(a01File, a01Key, () -> fakeConn.apply(200, cancelTrigger), (n, t) -> {},
+                    new RangeFile.Hook() { public boolean cancelled() { return cancelOnRead[0]; } });
+                throw new AssertionError("cancelled 200 must throw InterruptedIOException");
+            } catch (InterruptedIOException expected) {}
+            check(Arrays.equals(a01Prefix, Files.readAllBytes(a01File.toPath())), "cancelled 200 preserves partial bytes");
+            check(Arrays.equals(a01MetaBytes, Files.readAllBytes(a01Meta.toPath())), "cancelled 200 preserves checkpoint");
+
+            // 5) 416 followed by valid full 200 replaces with exact new version and never splices.
+            final int[] seqReplace = {0};
+            byte[] a01NewBody = "UVWXYZ".getBytes("US-ASCII");
+            RangeFile.transfer(a01File, a01Key, () -> ++seqReplace[0] == 1
+                ? fakeConn.apply(416, new ByteArrayInputStream(new byte[0]))
+                : fakeConn.apply(200, new ByteArrayInputStream(a01NewBody)), (n, t) -> {});
+            check(Arrays.equals(a01NewBody, Files.readAllBytes(a01File.toPath())), "416->200 replaces cleanly without splice");
+            System.out.println("PASS A01 delayed truncation preserves checkpoint on failed fallback and replaces cleanly");
         } finally {
             server.stop(0);
             for(File file:root.listFiles())Files.delete(file.toPath());

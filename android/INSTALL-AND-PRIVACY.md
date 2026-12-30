@@ -1,12 +1,12 @@
 # 微光下载器 Android 端 · 安装、升级、权限与隐私说明
 
-适用版本：`versionCode 13` / `versionName 0.1.0-beta.2`（以应用内「右上角 ⓘ → 版本」显示为准；当前源码需 Android 12 / API 31 及以上，旧 A11 发布包需 Android 10 / API 29 及以上，旧版版本码为 11）。本说明对应官网或 GitHub Releases 直接分发 APK 的场景，不承诺应用商店政策合规。
+适用版本：当前源码（`minSdk 29`，Android 10 及以上；Android 12 及以上使用液态玻璃界面，Android 10–11 自动使用兼容界面；发版前版本码与发布说明以实际发行清单为准）。本说明对应官网或 GitHub Releases 直接分发 APK 的场景，不承诺应用商店政策合规。
 
 ## 1. 下载与安装前核对
 
 1. 只从项目官网或官方 GitHub 仓库 Releases 页面下载 APK，不要安装群聊、网盘转存或第三方站点转发的同名包。
 2. 下载后在电脑上核对 SHA-256 与页面公示值一致（Windows PowerShell：`Get-FileHash .\Luma-0.1.0-beta.2.apk -Algorithm SHA256`）。核对同一版本的 **APK SHA-256** 与 **签名证书 SHA-256**。
-3. 系统开启「安装未知应用」权限后安装。当前源码构建要求 Android 12（API 31）及以上。Android 10 和 11 设备请保留兼容的旧版，不要卸载后尝试安装新版。
+3. 系统开启「安装未知应用」权限后安装。当前源码构建支持 Android 10（API 29）及以上；Android 12+ 默认启用液态玻璃界面，Android 10–11 自动使用纯 Compose 兼容界面。
 4. 本应用与桌面端（Windows）是独立产品，手机端不会自动同步桌面队列。
 
 ## 2. 升级、覆盖安装与回退的数据边界

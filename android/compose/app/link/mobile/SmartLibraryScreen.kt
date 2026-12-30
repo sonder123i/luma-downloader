@@ -6,6 +6,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -129,7 +133,6 @@ internal fun SmartLibraryScreen(
             pickRelocate = { id -> onPickRelocate?.invoke(id) ?: relocateLauncher.launch(arrayOf("*/*")) },
             setBookshelfFilter = { controller.setBookshelfFilter(it) },
             toggleFollowWork = { controller.toggleFollowWork(it) },
-            checkBookshelfUpdates = { controller.checkBookshelfUpdates(it) },
             toggleSubscriptionPaused = { controller.toggleSubscriptionPaused(it) },
             checkSubscription = { subId, confirmAuto -> controller.checkSubscription(subId, confirmAuto) },
             setAutomationEnabled = { enabled, paused -> controller.setAutomationEnabled(enabled, paused) },
@@ -162,7 +165,6 @@ private class SmartLibraryActions(
     val pickRelocate: (String) -> Unit = {},
     val setBookshelfFilter: (String) -> Unit = {},
     val toggleFollowWork: (String) -> Unit = {},
-    val checkBookshelfUpdates: (String) -> Unit = {},
     val toggleSubscriptionPaused: (String) -> Unit = {},
     val checkSubscription: (String, Boolean) -> Unit = { _, _ -> },
     val setAutomationEnabled: (Boolean, Boolean) -> Unit = { _, _ -> },
@@ -265,7 +267,7 @@ private fun SmartLibraryScreenContent(
     modifier: Modifier = Modifier,
     actions: SmartLibraryActions = SmartLibraryActions(),
 ) {
-    BackHandler(enabled = uiState.detail != null || uiState.selectedIds.isNotEmpty() || uiState.query.isNotEmpty()) {
+    BackHandler(enabled = uiState.detail != null || (uiState.pageTab == 0 && (uiState.selectedIds.isNotEmpty() || uiState.query.isNotEmpty()))) {
         when {
             uiState.detail != null -> actions.closeDetail()
             uiState.selectedIds.isNotEmpty() -> actions.clearSelection()
@@ -279,11 +281,14 @@ private fun SmartLibraryScreenContent(
     var addSubDialogOpen by remember { mutableStateOf(false) }
 
     val p = LumaTheme.palette
+    val pages = rememberSaveableStateHolder()
+    val focus = LocalFocusManager.current
     Column(modifier = modifier.fillMaxSize().background(p.bg)) {
         LumaSegmentedControl(
             items = listOf("资源库", "书架", "订阅与规则"),
             selectedIndex = uiState.pageTab,
-            onSelect = actions.setPageTab,
+            onSelect = { focus.clearFocus(); actions.setPageTab(it) },
+            height = 44.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = LumaSpace.Lg, vertical = 6.dp),
@@ -310,13 +315,15 @@ private fun SmartLibraryScreenContent(
             }
         }
 
-        when (uiState.pageTab) {
-            0 -> ResourceTab(uiState, actions, onRequestRemove = { removal = uiState.selectedIds.toSet() }, onRequestTag = { tagDialogOpen = true })
-            1 -> BookshelfTab(uiState, actions)
-            else -> SubscriptionAutomationTab(uiState, actions,
-                onRequestAutoEnable = { showAutoEnableConfirm = true },
-                onAddSubscription = { addSubDialogOpen = true },
-            )
+        pages.SaveableStateProvider(uiState.pageTab) {
+            when (uiState.pageTab) {
+                0 -> ResourceTab(uiState, actions, onRequestRemove = { removal = uiState.selectedIds.toSet() }, onRequestTag = { tagDialogOpen = true })
+                1 -> BookshelfTab(uiState, actions)
+                else -> SubscriptionAutomationTab(uiState, actions,
+                    onRequestAutoEnable = { showAutoEnableConfirm = true },
+                    onAddSubscription = { addSubDialogOpen = true },
+                )
+            }
         }
     }
 
@@ -409,7 +416,7 @@ private fun SmartLibraryScreenContent(
             onDismissRequest = { addSubDialogOpen = false },
             title = "添加订阅",
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     LumaTextField(
                         value = name,
                         onValueChange = { name = it },
@@ -423,14 +430,19 @@ private fun SmartLibraryScreenContent(
                         onValueChange = { url = it },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("来源标识或 https 链接") },
+                        label = { Text("来源标识或 HTTPS 链接") },
                     )
-                    Text("仅匹配本地资源，保存来源摘要，不保存原始链接。", style = MaterialTheme.typography.bodySmall)
+                    Text("仅匹配本地资源。只存摘要，不存原链接。", style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().toggleable(
+                            value = includeExisting, role = Role.Switch, onValueChange = { includeExisting = it },
+                        ).defaultMinSize(minHeight = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Switch(
                             checked = includeExisting,
-                            onCheckedChange = { includeExisting = it },
+                            onCheckedChange = null,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                                 checkedTrackColor = MaterialTheme.colorScheme.primary,
@@ -438,7 +450,7 @@ private fun SmartLibraryScreenContent(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "首次纳入已有内容（默认仅跟踪未来更新）",
+                            "同时纳入已有内容",
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                             color = p.textPrimary,
@@ -481,7 +493,7 @@ private fun ResourceTab(
                 onValueChange = { actions.setQuery(it) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("搜索标题、作者、标签…", maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.textMuted) },
+                placeholder = { Text("标题、作者、标签", maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.textMuted) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = p.textMuted) },
             )
             IconButton(
@@ -599,7 +611,7 @@ private fun ResourceTab(
             LumaEmptyState(
                 icon = Icons.AutoMirrored.Rounded.List,
                 title = if (filtered) "没有匹配的资源" else "资源库暂无内容",
-                message = if (filtered) "试试其他关键词或清除筛选，已选内容会保留。" else "可同步本机已完成的下载记录，或从其他应用分享导入。",
+                message = if (filtered) "试试其他关键词或清除筛选，已选内容会保留。" else "同步已完成的下载，或从其他应用分享导入。",
                 actionLabel = if (filtered) "清除筛选" else if (uiState.busy) "正在同步…" else "同步本地下载记录",
                 onAction = {
                     if (filtered) {
@@ -607,7 +619,7 @@ private fun ResourceTab(
                         actions.setCategory("all")
                     } else if (!uiState.busy) actions.syncSources()
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
             )
             return@Column
         }
@@ -867,29 +879,55 @@ private fun DetailRow(label: String, value: String) {
 }
 
 @Composable
+private fun LibraryActionsRow(
+    left: String, onLeft: () -> Unit, right: String, onRight: () -> Unit, rightEnabled: Boolean = true,
+) {
+    val p = LumaTheme.palette
+    LumaHairline()
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onLeft, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)) {
+            Text(left, color = p.textPrimary)
+        }
+        Spacer(Modifier.width(1.dp).height(18.dp).background(p.separator))
+        TextButton(enabled = rightEnabled, onClick = onRight, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)) {
+            Text(right, color = if (rightEnabled) p.accent else p.textMuted)
+        }
+    }
+}
+
+@Composable
 private fun BookshelfTab(uiState: SmartLibraryUiState, actions: SmartLibraryActions) {
     val p = LumaTheme.palette
     Column(modifier = Modifier.fillMaxSize()) {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = LumaSpace.Lg, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        val filters = listOf("all" to "全部", "favorite" to "收藏", "following" to "追更", "local" to "本地")
+        val selected = filters.indexOfFirst { it.first == uiState.bookshelfFilter }.coerceAtLeast(0)
+        LumaSegmentedControl(
+            items = filters.map { it.second },
+            selectedIndex = selected,
+            onSelect = { actions.setBookshelfFilter(filters[it].first) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = LumaSpace.Lg, vertical = 4.dp),
+            height = 42.dp,
+        )
+        val works = uiState.visibleBookshelf
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = LumaSpace.Lg),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val filters = listOf("all" to "全部", "favorite" to "收藏", "following" to "追更", "local" to "本地")
-            items(filters.size) { i ->
-                val (k, label) = filters[i]
-                LumaPillChip(
-                    selected = uiState.bookshelfFilter == k,
-                    label = label,
-                    onClick = { actions.setBookshelfFilter(k) },
-                )
-            }
+            Text("共 ${works.size} 部", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+            LumaDialogAction(
+                text = if (uiState.busy) "正在刷新…" else "刷新本地记录",
+                enabled = !uiState.busy, emphasized = true, onClick = actions.syncSources,
+            )
         }
-        if (uiState.visibleBookshelf.isEmpty()) {
+        if (works.isEmpty()) {
+            val filtered = selected != 0 && uiState.bookshelf.isNotEmpty()
             LumaEmptyState(
                 icon = Icons.AutoMirrored.Rounded.MenuBook,
-                title = "书架暂无漫画",
-                message = "下载漫画成品后会自动出现在这里。",
-                modifier = Modifier.weight(1f),
+                title = if (filtered) "「${filters[selected].second}」中还没有作品" else "书架暂无漫画",
+                message = if (filtered) "书架中还有 ${uiState.bookshelf.size} 部作品。" else "下载漫画成品后会自动出现在这里。",
+                actionLabel = if (filtered) "查看全部作品" else null,
+                onAction = { actions.setBookshelfFilter("all") },
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
             )
             return@Column
         }
@@ -898,7 +936,7 @@ private fun BookshelfTab(uiState: SmartLibraryUiState, actions: SmartLibraryActi
             contentPadding = PaddingValues(start = LumaSpace.Lg, end = LumaSpace.Lg, top = LumaSpace.Sm, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(LumaSpace.Md),
         ) {
-            items(uiState.visibleBookshelf, key = { it.workId }) { work ->
+            items(works, key = { it.workId }) { work ->
                 LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
                         CoverGlyphBox("comic", modifier = Modifier.size(72.dp))
@@ -914,39 +952,30 @@ private fun BookshelfTab(uiState: SmartLibraryUiState, actions: SmartLibraryActi
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text("最新：${work.latestTitle}", style = MaterialTheme.typography.bodySmall, color = p.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(6.dp))
-                            LumaStatusPill(
-                                label = when {
-                                    work.following -> "追更状态：追更中"
-                                    work.isLocal -> "追更状态：本地作品（不自动联网）"
-                                    else -> "追更状态：未开启追更"
-                                },
-                                tint = when {
-                                    work.following -> p.accent
-                                    work.isLocal -> p.textMuted
-                                    else -> p.textSecondary
-                                },
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                OutlinedButton(
-                                    onClick = { actions.toggleFollowWork(work.workId) },
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                    shape = CircleShape,
-                                    border = BorderStroke(0.5.dp, p.separator),
-                                ) { Text(if (work.following) "暂停追更" else "开启追更", color = p.textPrimary, maxLines = 1, softWrap = false) }
-                                OutlinedButton(
-                                    onClick = { actions.checkBookshelfUpdates(work.workId) },
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                    shape = CircleShape,
-                                    border = BorderStroke(0.5.dp, p.separator),
-                                ) { Text("检查更新", color = p.textPrimary, maxLines = 1, softWrap = false) }
-                            }
                         }
+                    }
+                    LumaHairline()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().toggleable(
+                            value = work.following,
+                            role = Role.Switch,
+                            onValueChange = { actions.toggleFollowWork(work.workId) },
+                        ).padding(horizontal = 16.dp).defaultMinSize(minHeight = 52.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("追更", style = MaterialTheme.typography.bodyLarge, color = p.textPrimary)
+                        Spacer(Modifier.weight(1f))
+                        if (work.isLocal) Text(
+                            "本地作品", style = MaterialTheme.typography.bodySmall, color = p.textSecondary,
+                            modifier = Modifier.padding(end = 10.dp),
+                        )
+                        Switch(
+                            checked = work.following, onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                            ),
+                        )
                     }
                 }
             }
@@ -967,23 +996,19 @@ private fun SubscriptionAutomationTab(
         verticalArrangement = Arrangement.spacedBy(LumaSpace.Md),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item {
+        if (uiState.subscriptions.isNotEmpty()) item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text("订阅与追更", style = MaterialTheme.typography.titleMedium, color = p.textPrimary, modifier = Modifier.weight(1f))
-                OutlinedButton(
-                    onClick = onAddSubscription,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    shape = CircleShape,
-                    border = BorderStroke(0.5.dp, p.separator),
-                ) { Text("添加订阅", color = p.textPrimary, maxLines = 1, softWrap = false) }
+                LumaDialogAction(text = "添加订阅", onClick = onAddSubscription, emphasized = true)
             }
+            Text("仅检查已同步的本地资源，不联网、不自动下载。", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
         }
         if (uiState.subscriptions.isEmpty()) {
             item {
                 LumaEmptyState(
                     icon = Icons.AutoMirrored.Rounded.List,
                     title = "暂无订阅",
-                    message = "订阅首次检查只建立基线，不会自动批量下载已有内容。",
+                    message = "默认从下次更新开始追踪。只检查本地资源，不会自动下载。",
                     actionLabel = "添加订阅",
                     onAction = onAddSubscription,
                 )
@@ -993,52 +1018,39 @@ private fun SubscriptionAutomationTab(
                 val sub = uiState.subscriptions[i]
                 val subId = sub["subId"]?.toString().orEmpty()
                 val paused = sub["paused"] == true
+                val mode = when (sub["mode"]) {
+                    "include_existing" -> "含已有内容"
+                    "import_choose" -> "按需导入"
+                    else -> "仅跟踪新内容"
+                }
+                val outcome = sub["lastOutcome"]
+                val attention = outcome == "needs_confirm" || outcome == "empty_suspect" || outcome == "deferred"
                 LumaInsetGroup(cornerRadius = 18.dp, containerColor = p.surface) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                sub["title"]?.toString() ?: "未命名订阅",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = p.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            LumaStatusPill(
-                                label = "状态：${sub["statusText"]?.toString() ?: "未知"}",
-                                tint = if (paused) p.warning else p.success,
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            "模式：${sub["mode"]?.toString() ?: "future_only"} · 已记录 ${sub["seenCount"]?.toString() ?: "0"} 项",
+                            sub["title"]?.toString().orEmpty().ifBlank { "未命名订阅" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.textPrimary,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "$mode · 已记录 ${sub["seenCount"] ?: 0} 项 · 待确认 ${sub["pendingCount"] ?: 0} 项",
+                            style = MaterialTheme.typography.bodyMedium, color = p.textSecondary,
+                        )
+                        Text(
+                            sub["statusText"]?.toString() ?: "状态未知",
                             style = MaterialTheme.typography.bodySmall,
-                            color = p.textSecondary,
+                            color = if (attention && !paused) p.warning else p.textSecondary,
                         )
-                        Text(
-                            "仅检查已同步到本地的资源，不联网、不自动下载。待确认 ${sub["pendingCount"] ?: 0} 项。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = p.textMuted,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedButton(
-                                onClick = { actions.toggleSubscriptionPaused(subId) },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                shape = CircleShape,
-                                border = BorderStroke(0.5.dp, p.separator),
-                            ) { Text(if (paused) "恢复" else "暂停", color = p.textPrimary, maxLines = 1, softWrap = false) }
-                            OutlinedButton(
-                                onClick = { actions.checkSubscription(subId, false) },
-                                enabled = !paused,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                                shape = CircleShape,
-                                border = BorderStroke(0.5.dp, p.separator),
-                            ) { Text("手动检查", color = p.textPrimary, maxLines = 1, softWrap = false) }
-                        }
                     }
+                    LibraryActionsRow(
+                        left = if (paused) "恢复订阅" else "暂停订阅",
+                        onLeft = { actions.toggleSubscriptionPaused(subId) },
+                        right = "手动检查",
+                        onRight = { actions.checkSubscription(subId, false) },
+                        rightEnabled = !paused,
+                    )
                 }
             }
         }
@@ -1073,7 +1085,7 @@ private fun SubscriptionAutomationTab(
 
         item {
             LumaHairline(modifier = Modifier.padding(vertical = 4.dp))
-            LumaSectionHeader("下载预设（内置方案摘要）")
+            LumaSectionHeader("内置下载预设")
         }
         items(uiState.presets, key = { it.id }) { preset ->
             LumaInsetGroup(cornerRadius = 16.dp, containerColor = p.surface) {

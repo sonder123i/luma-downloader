@@ -23,14 +23,30 @@ COPYRIGHT = {
 }
 
 
-def load_apache_text():
-    aar = next((cache / "androidx.core/core/1.18.0").glob("*/core-1.18.0.aar"))
-    with zipfile.ZipFile(aar) as z:
-        raw = z.read("META-INF/androidx/core/core/LICENSE.txt").decode("utf-8").strip()
+def load_apache_text(coords):
+    versions = [c.removeprefix("androidx.core:core:") for c in coords if c.startswith("androidx.core:core:")]
+    if len(versions) != 1 or not versions[0]:
+        raise SystemExit("Expected exactly one androidx.core:core version in runtime inventory")
+    version = versions[0]
+    directory = cache / "androidx.core/core" / version
+    aars = sorted(directory.glob(f"*/core-{version}.aar"))
+    if not aars:
+        raise SystemExit(f"Missing cached AAR for androidx.core:core:{version} in {directory}")
+    reference = None
+    for aar in aars:
+        try:
+            with zipfile.ZipFile(aar) as z:
+                content = z.read("META-INF/androidx/core/core/LICENSE.txt").decode("utf-8")
+        except (OSError, KeyError, UnicodeError, zipfile.BadZipFile) as exc:
+            raise SystemExit(f"Unreadable LICENSE for androidx.core:core:{version} in {aar}") from exc
+        if reference is not None and content != reference:
+            raise SystemExit(f"Conflicting LICENSE for androidx.core:core:{version} in {aars[0]} and {aar}")
+        reference = content
+    raw = reference.strip()
     compact = "\n".join(line.rstrip() for line in raw.splitlines())
     compact = re.sub(r"\n{3,}", "\n\n", compact)
-    assert compact.startswith("Apache License") and "Version 2.0, January 2004" in compact
-    assert len(compact) > 9000
+    if not compact.startswith("Apache License") or "Version 2.0, January 2004" not in compact or len(compact) <= 9000:
+        raise SystemExit(f"Invalid Apache LICENSE for androidx.core:core:{version}")
     return compact
 
 
@@ -164,7 +180,7 @@ def main():
     coords = args.inventory.read_text(encoding="utf-8").splitlines()
     if not coords or coords != sorted(set(coords)):
         raise SystemExit("Invalid runtimeInventory output")
-    apache = load_apache_text()
+    apache = load_apache_text(coords)
 
     evidence = json.loads((android / "licenses/pom-evidence.json").read_text("utf8"))
     groups = {}
@@ -265,7 +281,7 @@ def main():
     else:
         engine = args.engine_dir
         parts.extend(["四、独立打包的解析引擎与原生运行库", "=" * 72,
-                      "Luma NDK r2 | Linux NDK 28.2.13676358 | API 31",
+                      "Luma NDK r3 | Linux NDK 28.2.13676358 | API 29",
                       "libpython.so, libpython.zip.so, libqjs.so"])
         if plan_notice:
             parts.append(plan_notice)

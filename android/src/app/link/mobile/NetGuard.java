@@ -82,7 +82,8 @@ public final class NetGuard {
     }
 
     private static boolean isMeteredCaps(ConnectivityManager cm, NetworkCapabilities caps) {
-        boolean tempNotMetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED);
+        boolean tempNotMetered = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED);
         return NetPolicy.metered(
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED), tempNotMetered,
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),

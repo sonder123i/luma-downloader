@@ -1,8 +1,9 @@
-import sys,hashlib,zipfile,io,json,shutil
+import os,sys,hashlib,zipfile,io,json,shutil
 from pathlib import Path
 project=Path('/mnt/e/link')
 root=project/'build/android-0.1.0-beta.1'
-dest=root/'native-linux'
+dest=root/os.environ.get('LUMA_OUT_DIR','native-linux-api29')
+build_root=os.environ.get('LUMA_BUILD_ROOT','/opt/luma-api29').rstrip('/')
 dest.mkdir(exist_ok=True)
 sha=lambda x: hashlib.sha256(x).hexdigest()
 import tarfile
@@ -24,7 +25,7 @@ def package(a,base):
   put(z,'usr/lib/libpython3.12.so.1.0',(d/'libpython3.12.so.1.0').read_bytes())
   put(z,'usr/lib/libpython3.12.so',b'libpython3.12.so.1.0',0o120777)
   cfg,=(d.parent/'py/build').glob('lib.*/_sysconfigdata*.py')
-  put(z,lib+cfg.name,cfg.read_bytes().replace(b'/opt/luma/one/',b'/build/'))
+  put(z,lib+cfg.name,cfg.read_bytes().replace((build_root+'/one/').encode(),b'/build/'))
   for f in sorted((d/'lib-dynload').glob('*.so')):
    put(z,lib+'lib-dynload/'+f.name,f.read_bytes())
   for f in sorted(Path('src/py/Lib').rglob('*.py')):

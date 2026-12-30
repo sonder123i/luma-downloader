@@ -5,6 +5,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 ANDROID = ROOT / "android"
@@ -21,6 +23,58 @@ class LicenseGateTest(unittest.TestCase):
         td = tempfile.TemporaryDirectory(dir=TMP, prefix="lic-gate-")
         self.addCleanup(td.cleanup)
         self.work = Path(td.name)
+
+    def _cache_core(self, version, digest="hash", extra=""):
+        aar = self.work / "androidx.core/core" / version / digest / f"core-{version}.aar"
+        aar.parent.mkdir(parents=True)
+        with zipfile.ZipFile(aar, "w") as archive:
+            archive.writestr("META-INF/androidx/core/core/LICENSE.txt",
+                             "Apache License\nVersion 2.0, January 2004\n" + version * 1800 + extra)
+
+    def test_identical_cached_licenses(self):
+        self._cache_core("1.20.0", "a")
+        self._cache_core("1.20.0", "b")
+        with patch.object(glb, "cache", self.work):
+            self.assertIn("1.20.0" * 1800, glb.load_apache_text(["androidx.core:core:1.20.0"]))
+
+    def test_conflicting_cached_licenses(self):
+        self._cache_core("1.20.0", "a")
+        self._cache_core("1.20.0", "b", "different")
+        with patch.object(glb, "cache", self.work), self.assertRaisesRegex(SystemExit, "Conflicting LICENSE"):
+            glb.load_apache_text(["androidx.core:core:1.20.0"])
+
+    def test_multiple_core_versions(self):
+        with self.assertRaisesRegex(SystemExit, "exactly one"):
+            glb.load_apache_text(["androidx.core:core:1.19.1", "androidx.core:core:1.20.0"])
+
+    def test_empty_inventory(self):
+        inventory = self.work / "empty.txt"
+        inventory.write_bytes(b"")
+        with patch.object(sys, "argv", [str(SCRIPT), "--inventory", str(inventory)]):
+            with self.assertRaisesRegex(SystemExit, "Invalid runtimeInventory"):
+                glb.main()
+
+    def test_bundle_uses_resolved_core_version(self):
+        self._cache_core("1.20.0")
+        inventory = self.work / "runtime.txt"
+        inventory.write_text("androidx.core:core:1.20.0\n", encoding="utf8")
+        out = self.work / "licenses.txt"
+        argv = [str(SCRIPT), "--lite", "--internal-candidate", "--inventory", str(inventory), "--out", str(out)]
+        with patch.object(glb, "cache", self.work), patch.object(sys, "argv", argv):
+            glb.main()
+        report = out.read_text("utf8")
+        self.assertIn("androidx.core:core:1.20.0", report)
+        self.assertIn("1.20.0" * 1800, report)
+
+    def test_missing_resolved_core_aar_reports_coordinate(self):
+        self._cache_core("1.19.1")
+        with patch.object(glb, "cache", self.work):
+            with self.assertRaisesRegex(SystemExit, r"Missing cached AAR for androidx\.core:core:1\.20\.0"):
+                glb.load_apache_text(["androidx.core:core:1.20.0"])
+
+    def test_missing_core_inventory_entry(self):
+        with self.assertRaisesRegex(SystemExit, "androidx.core:core version in runtime inventory"):
+            glb.load_apache_text(["androidx.core:core-ktx:1.19.1"])
 
     def _base_report(self):
         parts = list(glb.REQUIRED_REPORT_MARKERS)
