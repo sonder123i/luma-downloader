@@ -2,25 +2,25 @@
   "schemaVersion": 2,
   "channel": "stable",
   "keyId": "luma-update-2026-12",
-  "version": "0.1.0-beta.6",
-  "versionCode": 17,
-  "size": 59106581,
-  "sha256": "98a96fb78e89c57086cdb4407c05c0d54270fe0534791814f764986d3b5dd296",
-  "sourceSha": "2fc3eb707db45bdc5cf558982a1664c7bff3b780",
-  "publishedAt": "2026-12-29T16:22:11Z",
-  "releaseNotes": "支持 Android 10（API 29）及以上设备。Android 12+ 保持真液态玻璃体验，Android 10–11 自动使用纯 Compose 兼容界面（补齐深色外观开关、更新角标与版本说明）。修复长条漫画阅读器、API 30 常量守卫、更新弹窗与 Komiic 章节 Referer 等问题。建议等待当前下载完成后安装。",
+  "version": "0.1.0-beta.7",
+  "versionCode": 18,
+  "size": 59168992,
+  "sha256": "78b72bfb6e51489698fb86d7061f7068afac62ab6dc325de9ca8dff1be612ec5",
+  "sourceSha": "efe71d2cd2e91c080cbefee6a2f768d882794ee4",
+  "publishedAt": "2026-12-30T13:25:12Z",
+  "releaseNotes": "漫画阅读支持双指缩放，下载支持多页并发。新增漫画源管理、健康检测和一键换源，修复切源闪退和空目录提示。拷贝漫画保留为备用源，移除 JJ 漫画。可稍后更新，建议等待下载完成后安装。",
   "forceUpdate": false,
   "mirrors": [
     {
       "id": "r2",
       "name": "Cloudflare R2",
-      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.6/Luma-0.1.0-beta.6.apk"
+      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.7/Luma-0.1.0-beta.7.apk"
     },
     {
       "id": "github",
       "name": "GitHub Release",
-      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.6/Luma-0.1.0-beta.6.apk"
+      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.7/Luma-0.1.0-beta.7.apk"
     }
   ],
-  "signature": "MEYCIQDhn4E9gP4fiLqxkw4Ns3zJI2BnZLwWjNJVEUatx22STAIhAL0HBWOalEaSgNxE1JcSZgZtsY94Sp8cqjlQcRsykZtY"
+  "signature": "MEYCIQCWPdfS3BEi/nR+/MyFOSWmacqasaqJr58nmbmcMZcXGgIhAMPIdTT3nq6gYqEd5t8RRs5wwv6rDi+8v4XGvKVSCOji"
 }
