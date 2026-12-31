@@ -5,7 +5,7 @@ import java.util.*;
 import java.security.MessageDigest;
 import java.util.zip.*;
 
-/** Pure-JVM JPEG/PNG structural & stream verification without Android dependencies. */
+/** Pure-JVM JPEG/PNG verification and WebP container/frame checks. */
 final class ComicImage {
     static final class Info {
         final int width, height;
@@ -35,6 +35,153 @@ final class ComicImage {
             if (in.read() != -1) throw new BadImage("size_changed");
         }
         return inspectBytes(all, maxPixels);
+    }
+
+    static Info inspectWithWebp(File file, long maxPixels) throws IOException {
+        if (!file.isFile()) throw new BadImage("missing");
+        long len = file.length();
+        if (len > 64L * 1024 * 1024) throw new BadImage("oversize");
+        byte[] all = new byte[(int) len];
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
+            in.readFully(all);
+            if (in.read() != -1) throw new BadImage("size_changed");
+        }
+        return inspectBytesWithWebp(all, maxPixels);
+    }
+
+    static Info inspectBytesWithWebp(byte[] all, long maxPixels) throws IOException {
+        if (all.length >= 20 && all[0] == 'R' && all[1] == 'I' && all[2] == 'F' && all[3] == 'F'
+                && all[8] == 'W' && all[9] == 'E' && all[10] == 'B' && all[11] == 'P') {
+            int len = all.length;
+            if (len > 64L * 1024 * 1024) throw new BadImage("oversize");
+            if (webpSize(all, 4) != len - 8) throw new BadImage("truncated");
+            int[] wh = webpChunks(all, 12, len, false);
+            if ((long) wh[0] * wh[1] > maxPixels) throw new BadImage("oversize");
+            return new Info(wh[0], wh[1], ".webp", len, sha256(all));
+        }
+        return inspectBytes(all, maxPixels);
+    }
+
+    private static int le24(byte[] b, int p) {
+        return (b[p] & 255) | ((b[p + 1] & 255) << 8) | ((b[p + 2] & 255) << 16);
+    }
+
+    private static long webpSize(byte[] b, int p) {
+        return le24(b, p) | ((b[p + 3] & 255L) << 24);
+    }
+
+    // ANMF contains one image, never another animation. Check padding inside each parent.
+    private static int[] webpChunks(byte[] b, int start, int end, boolean frame) throws BadImage {
+        int w = 0, h = 0;
+        int frames = 0;
+        long rawAlphaSamples = -1;
+        boolean animated = false, animHeader = false, image = false, alpha = false;
+        for (int pos = start; pos < end; ) {
+            if (end - pos < 8) throw new BadImage("truncated");
+            int p = pos + 8;
+            long size = webpSize(b, pos + 4);
+            long next = p + size + (size & 1);
+            if (next > end) throw new BadImage("truncated");
+            if ((size & 1) != 0 && b[(int) next - 1] != 0) throw new BadImage("corrupt");
+            String tag = new String(b, pos, 4, java.nio.charset.StandardCharsets.US_ASCII);
+            if ("VP8X".equals(tag)) {
+                if (frame || pos != start || size != 10) throw new BadImage("corrupt");
+                animated = (b[p] & 2) != 0;
+                w = 1 + le24(b, p + 4);
+                h = 1 + le24(b, p + 7);
+                if ((long) w * h > 0xffffffffL) throw new BadImage("oversize");
+            } else if ("ANIM".equals(tag)) {
+                if (!animated || animHeader || size != 6) throw new BadImage("corrupt");
+                animHeader = true;
+            } else if ("ANMF".equals(tag)) {
+                if (!animHeader || size < 16) throw new BadImage("corrupt");
+                if (++frames > 512) throw new BadImage("oversize");
+                int fw = 1 + le24(b, p + 6), fh = 1 + le24(b, p + 9);
+                if (2 * le24(b, p) + fw > w || 2 * le24(b, p + 3) + fh > h)
+                    throw new BadImage("corrupt");
+                int[] actual = webpChunks(b, p + 16, p + (int) size, true);
+                if (actual[0] != fw || actual[1] != fh) throw new BadImage("corrupt");
+                image = true;
+            } else if ("ALPH".equals(tag)) {
+                if (animated || image || alpha || (!frame && pos == start) || size < 2
+                        || (b[p] & 0xc0) != 0 || (b[p] & 3) > 1 || (b[p] & 0x30) > 0x10)
+                    throw new BadImage("corrupt");
+                alpha = true;
+                if ((b[p] & 3) == 0) rawAlphaSamples = size - 1;
+            } else if ("VP8L".equals(tag) || "VP8 ".equals(tag)) {
+                if (animated || image) throw new BadImage("corrupt");
+                int iw, ih;
+                if ("VP8L".equals(tag)) {
+                    // Five-byte header, then at least three flags and five prefix codes (>= 4 bits each).
+                    if (alpha || size < 8 || b[p] != 0x2f || (b[p + 4] & 0xe0) != 0) throw new BadImage("corrupt");
+                    int first = p + 5;
+                    while (first < p + size && b[first] == 0) first++;
+                    if (first == p + size) throw new BadImage("corrupt");
+                    // At most 40 bits remain. Only subtract-green needs no auxiliary image.
+                    if (size <= 10) {
+                        int limit = ((int) size - 5) * 8;
+                        long stream = 0;
+                        for (int n = 0; n < limit; n += 8)
+                            stream |= (long) (b[p + 5 + n / 8] & 255) << n;
+                        int bitPos = (stream & 7) == 5 ? 3 : 0;
+                        if (((stream >>> bitPos++) & 1) != 0) throw new BadImage("corrupt");
+                        if (((stream >>> bitPos++) & 1) != 0) {
+                            int cacheBits = (int) (stream >>> bitPos) & 15;
+                            if (cacheBits == 0 || cacheBits > 11) throw new BadImage("corrupt");
+                            bitPos += 4;
+                        }
+                        if (((stream >>> bitPos++) & 1) != 0) throw new BadImage("corrupt");
+                        int pixelBits = 0;
+                        for (int i = 0; i < 5; i++) {
+                            if (bitPos + 4 > limit) throw new BadImage("corrupt");
+                            int header = (int) (stream >>> bitPos);
+                            if ((header & 1) == 0) {
+                                // Normal code: length descriptors, max-symbol flag and remaining trees.
+                                int lengths = 3 * (4 + ((header >>> 1) & 15));
+                                if (bitPos + 5 + lengths + 1 + 4 * (4 - i) + pixelBits > limit
+                                        || ((stream >>> (bitPos + 5)) & ((1L << lengths) - 1)) == 0)
+                                    throw new BadImage("corrupt");
+                                break; // Full normal tree decoding belongs to the decoder.
+                            }
+                            int width = (header & 4) == 0 ? 1 : 8;
+                            int symbol = (header >>> 3) & ((1 << width) - 1);
+                            // Green has >=280 symbols, RGB companions 256, distance only 40.
+                            int alphabet = i == 4 ? 40 : i == 0 ? 280 : 256;
+                            if (symbol >= alphabet) throw new BadImage("corrupt");
+                            bitPos += 3 + width;
+                            if ((header & 2) != 0) {
+                                int second = (int) (stream >>> bitPos) & 255;
+                                if (second >= alphabet || second == symbol) throw new BadImage("corrupt");
+                                bitPos += 8;
+                                if (i < 4) pixelBits++;
+                            }
+                            if (bitPos + pixelBits > limit) throw new BadImage("corrupt");
+                        }
+                    }
+                    int bits = (int) webpSize(b, p + 1);
+                    iw = 1 + (bits & 0x3fff);
+                    ih = 1 + ((bits >>> 14) & 0x3fff);
+                } else {
+                    if (size <= 10) throw new BadImage("truncated");
+                    int tagBits = le24(b, p), partition = tagBits >>> 5;
+                    if ((tagBits & 0x11) != 0x10 || (tagBits & 14) > 6 || partition == 0 || partition >= size - 10
+                            || (b[p + 3] & 255) != 0x9d || b[p + 4] != 1 || b[p + 5] != 0x2a)
+                        throw new BadImage("corrupt");
+                    iw = le24(b, p + 6) & 0x3fff;
+                    ih = ((b[p + 8] & 255) | ((b[p + 9] & 63) << 8));
+                }
+                if (iw == 0 || ih == 0 || (w != 0 && (w != iw || h != ih))) throw new BadImage("corrupt");
+                if (rawAlphaSamples >= 0 && rawAlphaSamples != (long) iw * ih) throw new BadImage("corrupt");
+                w = iw;
+                h = ih;
+                image = true;
+            } else if (!frame && pos == start) {
+                throw new BadImage("corrupt");
+            }
+            pos = (int) next;
+        }
+        if (!image) throw new BadImage("truncated");
+        return new int[]{w, h};
     }
 
     static Info inspectBytes(byte[] all, long maxPixels) throws IOException {

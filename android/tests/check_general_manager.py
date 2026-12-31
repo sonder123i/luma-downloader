@@ -64,6 +64,12 @@ STUBS = {
         public void resetForTest() { exempt.clear(); currentMode = NetPolicy.CONTINUE; sessionAllowed = false; }
         public boolean isMetered() { return android.net.NetworkCapabilities.metered; }
         public String mode() { return currentMode; }
+    }
+    // Both suites wrap stub bodies in a plain class. Keep the transport as a package peer.
+    final class GeneralPinnedTransport implements GeneralDownloadManager.Transport {
+        public java.net.HttpURLConnection open(java.net.URL url, android.net.Network network) throws java.io.IOException {
+            return (java.net.HttpURLConnection) (network == null ? url.openConnection() : network.openConnection(url));
+        }
     """,
     "app.link.mobile.GeneralTransferService": """
         static boolean deny;
@@ -96,7 +102,7 @@ STUBS = {
             return url.openConnection();
         }
     """,
-    "android.os.Build": "public static class VERSION { public static final int SDK_INT = 31; }",
+    "android.os.Build": "public static class VERSION { public static final int SDK_INT = 31; } public static class VERSION_CODES { public static final int R = 30; }",
     "android.net.NetworkCapabilities": """
         public static final int TRANSPORT_WIFI = 1, TRANSPORT_CELLULAR = 0, NET_CAPABILITY_INTERNET = 12,
             NET_CAPABILITY_NOT_METERED = 11, NET_CAPABILITY_TEMPORARILY_NOT_METERED = 25,
@@ -165,12 +171,12 @@ STUBS = {
 
 
 def main():
+    import sys
+    sys.path.insert(0, str(TEST))
+    from jvm_sources import GENERAL_MANAGER_CORE, GENERAL_TRANSFER_SERVICE_CORE, java_paths
     (ROOT / ".tmp").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / ".tmp", prefix="manager-") as work:
-        sources = [SRC / (name + ".java") for name in (
-            "GeneralDownloadManager", "TransferWakeLock", "NetPolicy", "NetHold", "GeneralFileTransfer", "GeneralFilePlan", "RangeFile", "DiskSpace",
-            "SegmentedRangeDownloader", "Publication", "TaskSnapshot", "TransferQueue", "TaskIndex",
-        )]
+        sources = java_paths(GENERAL_MANAGER_CORE)
         for qualified, body in STUBS.items():
             package, name = qualified.rsplit(".", 1)
             file = Path(work, name + ".java")
@@ -188,6 +194,67 @@ def main():
         subprocess.run(["java", "-Xmx256m", f"-Djdk.net.hosts.file={hosts}", "-cp", work,
                         "app.link.mobile.GeneralManagerChecks", work],
                        check=True, timeout=40)
+
+        # --- A07: Verify REAL GeneralTransferService.resolvePauseTarget against android.jar ---
+        import os
+        sdk = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or r"E:\AndroidSdk")
+        platforms = sorted((sdk / "platforms").glob("android-*/android.jar"))
+        if platforms:
+            a07_work = Path(work, "a07")
+            a07_work.mkdir()
+            a07_test = Path(a07_work, "A07ServiceSessionChecks.java")
+            a07_test.write_text("""package app.link.mobile;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import sun.misc.Unsafe;
+
+public final class A07ServiceSessionChecks {
+    static void check(boolean ok, String msg) { if (!ok) throw new AssertionError(msg); }
+    public static void main(String[] args) throws Exception {
+        Field uf = Unsafe.class.getDeclaredField("theUnsafe");
+        uf.setAccessible(true);
+        Unsafe u = (Unsafe) uf.get(null);
+        GeneralDownloadManager mgr = (GeneralDownloadManager) u.allocateInstance(GeneralDownloadManager.class);
+        GeneralDownloadManager.Session sessionA = mgr.new Session();
+        GeneralDownloadManager.Session sessionB = mgr.new Session();
+        check(sessionA.token != sessionB.token && sessionA.token > 0 && sessionB.token > 0, "distinct positive tokens");
+
+        // 1) Owner is B; stale notification from A (lookedUp=null) MUST NOT pause B!
+        check(GeneralTransferService.resolvePauseTarget(sessionA.token, sessionB, null) == null,
+                "A07 stale token A must not resolve to replacement owner B");
+        // 2) Owner is B; stale notification from A even if lookedUp were A MUST NOT pause B!
+        check(GeneralTransferService.resolvePauseTarget(sessionA.token, sessionB, sessionA) == null,
+                "A07 mismatched token A must not bypass owner B");
+        // 3) Owner is B; valid notification with B's token resolves to B!
+        check(GeneralTransferService.resolvePauseTarget(sessionB.token, sessionB, sessionB) == sessionB,
+                "A07 matching token B must resolve to owner B");
+        // 4) Zero/negative/missing token rejected even when owner is B!
+        check(GeneralTransferService.resolvePauseTarget(0L, sessionB, sessionB) == null,
+                "A07 missing token 0 must be rejected");
+        // 5) Service recreated (owner == null): live lookedUp matching token B is accepted, stale A (lookedUp=null) rejected!
+        check(GeneralTransferService.resolvePauseTarget(sessionB.token, null, sessionB) == sessionB,
+                "A07 recreated service accepts live lookedUp matching token");
+        check(GeneralTransferService.resolvePauseTarget(sessionA.token, null, null) == null,
+                "A07 recreated service rejects stale absent token");
+        check(GeneralTransferService.resolvePauseTarget(sessionA.token, null, sessionB) == null,
+                "A07 recreated service rejects token/session mismatch");
+        System.out.println("PASS A07 GeneralTransferService.resolvePauseTarget (7 assertions)");
+    }
+}
+""", encoding="utf-8")
+            Path(a07_work, "MainActivity.java").write_text("package app.link.mobile; public class MainActivity {}", encoding="utf-8")
+            Path(a07_work, "TransferService.java").write_text('package app.link.mobile; public class TransferService { static final String CHANNEL = "transfers"; }', encoding="utf-8")
+            a07_min_sources = java_paths(GENERAL_TRANSFER_SERVICE_CORE) + [
+                Path(a07_work, "MainActivity.java"), Path(a07_work, "TransferService.java"), a07_test,
+            ]
+            subprocess.run([
+                "javac", "-J-Duser.language=en", "-J-Xmx256m", "-encoding", "UTF-8",
+                "-d", str(a07_work), "-cp", str(platforms[-1]), *map(str, a07_min_sources),
+            ], check=True, timeout=60)
+            subprocess.run([
+                "java", "-Xmx256m", "-cp", os.pathsep.join([str(a07_work), str(platforms[-1])]),
+                "app.link.mobile.A07ServiceSessionChecks",
+            ], check=True, timeout=20)
 
 
 if __name__ == "__main__":

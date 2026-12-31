@@ -11,11 +11,39 @@ import java.util.*;
  * live TokenBucket rate limit and crash-safe sidecar checkpoint metadata.
  */
 final class GeneralFileTransfer {
+    /** Per-window space reservation for streams without Content-Length / Content-Range (A06). */
+    static final long UNKNOWN_SPACE_WINDOW = 4L * 1024 * 1024;
+
     static boolean discardPartial(File part, boolean protectedOutput) throws IOException {
         if (protectedOutput) return false;
         Files.deleteIfExists(new File(part + ".gen-meta").toPath());
         Files.deleteIfExists(part.toPath());
         return true;
+    }
+
+    // One immutable answer per hop. Never consult another resolver on route failure.
+    static final class PinnedAddresses {
+        private final String host;
+        private final List<InetAddress> addresses;
+
+        PinnedAddresses(String host, InetAddress[] answer) throws RangeFile.Invalid {
+            this.host = host;
+            addresses = Collections.unmodifiableList(Arrays.asList(answer.clone()));
+            if (addresses.isEmpty()) throw new RangeFile.Invalid();
+            for (InetAddress address : addresses) {
+                byte[] bytes = address.getAddress();
+                if (address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isSiteLocalAddress()
+                        || address.isLinkLocalAddress() || address.isMulticastAddress()
+                        || (bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc)
+                        || (bytes.length == 4 && (bytes[0] == 0 || (bytes[0] & 255) >= 240
+                            || (bytes[0] == 100 && (bytes[1] & 0xc0) == 64)))) throw new RangeFile.Invalid();
+            }
+        }
+
+        List<InetAddress> lookup(String name) throws UnknownHostException {
+            if (!host.equalsIgnoreCase(name)) throw new UnknownHostException();
+            return addresses;
+        }
     }
 
     interface Hooks {
@@ -30,6 +58,8 @@ final class GeneralFileTransfer {
         default boolean connected() { return true; }
         default void waiting(boolean waiting) {}
         default void checkSpace(long remainingBytes) throws IOException {}
+        /** Window size (bytes) between disk space checks for unknown-length streams. */
+        default long unknownSpaceWindow() { return UNKNOWN_SPACE_WINDOW; }
         void progress(long done, long total, long speedBps);
         default void onConnection(HttpURLConnection conn) {}
         default void onFileName(String suggestedName) {}
@@ -216,7 +246,9 @@ final class GeneralFileTransfer {
                     requestFull = true;
                     continue;
                 }
-                hooks.checkSpace(Math.max(0, responseTotal - start));
+                long unknownWindow = Math.max(65536L, hooks.unknownSpaceWindow());
+                long initialReserve = responseTotal > 0 ? Math.max(0L, responseTotal - start) : unknownWindow;
+                hooks.checkSpace(initialReserve);
                 long bytesWindow = 0;
                 long lastLog = System.nanoTime();
                 try (InputStream in = c.getInputStream();
@@ -224,7 +256,7 @@ final class GeneralFileTransfer {
                     boolean started = false;
                     byte[] buf = new byte[65536];
                     long nextSave = start + 2 * 1024 * 1024;
-                    long nextSpaceCheck = start + 16L * 1024 * 1024;
+                    long nextSpaceCheck = responseTotal > 0 ? start + 16L * 1024 * 1024 : start + unknownWindow;
                     for (int n; (n = in.read(buf)) != -1; ) {
                         if (hooks.paused()) throw new PauseException();
                         if (hooks.cancelled()) throw new InterruptedIOException("cancelled");
@@ -261,12 +293,34 @@ final class GeneralFileTransfer {
                             requestFull = false;
                             started = true;
                         }
+                        if (total <= 0 && offset + n > nextSpaceCheck) {
+                            try {
+                                hooks.checkSpace(unknownWindow);
+                            } catch (IOException spaceErr) {
+                                if (offset > 0 && RangeFile.isLowSpace(spaceErr)) {
+                                    out.getFD().sync();
+                                    try { saveMeta(part, meta, url, expectedTag, total, offset, target, digest); }
+                                    catch (IOException ignored) {}
+                                }
+                                throw spaceErr;
+                            }
+                            nextSpaceCheck = offset + unknownWindow;
+                        }
                         out.write(buf, 0, n);
                         digest.update(buf, 0, n);
                         offset += n;
                         bytesWindow += n;
                         if (total > 0 && offset >= nextSpaceCheck) {
-                            hooks.checkSpace(total - offset);
+                            try {
+                                hooks.checkSpace(total - offset);
+                            } catch (IOException spaceErr) {
+                                if (offset > 0 && RangeFile.isLowSpace(spaceErr)) {
+                                    out.getFD().sync();
+                                    try { saveMeta(part, meta, url, expectedTag, total, offset, target, digest); }
+                                    catch (IOException ignored) {}
+                                }
+                                throw spaceErr;
+                            }
                             nextSpaceCheck = offset + 16L * 1024 * 1024;
                         }
                         if (dt >= 300) {

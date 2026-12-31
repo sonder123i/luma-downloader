@@ -27,6 +27,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -133,6 +141,15 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
     val matches = remember(st.tasks, st.fileQuery) { st.searchRows() }
     val visible = remember(matches, st.taskFilter, st.taskSort) { st.visibleRows(matches) }
     val searching = searchOpen || st.fileQuery.isNotEmpty()
+    val focus = LocalFocusManager.current
+    val searchFocus = remember { FocusRequester() }
+    var focusOnOpen by remember { mutableStateOf(false) }
+    fun exitSearch() {
+        focus.clearFocus()
+        controller.setFileQuery("")
+        searchOpen = false
+    }
+    BackHandler(enabled = st.pageTab == 0 && searching) { exitSearch() }
     var pendingAction by remember { mutableStateOf<FileConfirmation?>(null) }
     pendingAction?.let { confirmation ->
         val current = confirmation.stillApplies(st)
@@ -215,6 +232,12 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
         when (st.pageTab) {
             0 -> Column(modifier = Modifier.fillMaxSize()) {
                 if (searching) {
+                    LaunchedEffect(focusOnOpen) {
+                        if (focusOnOpen) {
+                            searchFocus.requestFocus()
+                            focusOnOpen = false
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -222,13 +245,11 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                         LumaTextField(
                             value = st.fileQuery,
                             onValueChange = controller::setFileQuery,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).focusRequester(searchFocus),
+                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
                             placeholder = { Text("搜索文件名或扩展名", color = p.textMuted) },
                         )
-                        TextButton(onClick = {
-                            controller.setFileQuery("")
-                            searchOpen = false
-                        }) { Text("退出搜索") }
+                        TextButton(onClick = { exitSearch() }) { Text("退出搜索") }
                     }
                 } else Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -245,16 +266,22 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                     Button(
                         enabled = st.enabled && !st.submitting && st.singleInput.isNotBlank(),
                         shape = CircleShape,
-                        onClick = { controller.submit(batch = false) },
+                        onClick = { focus.clearFocus(); controller.submit(batch = false) },
                         modifier = Modifier.defaultMinSize(minHeight = 50.dp),
-                    ) { Text("下载") }
+                    ) {
+                        if (st.submitting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Text("下载")
+                    }
                 }
                 if (st.tasks.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(LumaSpace.Sm),
                     ) {
-                        if (!searching) TextButton(onClick = { searchOpen = true }) { Text("搜索") }
+                        if (!searching) TextButton(onClick = {
+                            focusOnOpen = true
+                            searchOpen = true
+                        }) { Text("搜索") }
                         Box {
                             TextButton(onClick = { sortOpen = true }) { Text("${st.taskSort.label} ▾") }
                             DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
@@ -319,14 +346,33 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                     )
                 }
                 if (visible.isEmpty()) {
+                    val firstUse = st.tasks.isEmpty()
+                    val noMatch = !firstUse && matches.isEmpty()
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         LumaEmptyState(
-                            icon = Icons.Rounded.Download,
-                            title = if (st.tasks.isEmpty()) "还没有通用文件下载" else "没有符合筛选条件的任务",
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            icon = if (firstUse) Icons.Rounded.Download else Icons.Rounded.Search,
+                            title = when {
+                                firstUse -> "还没有文件任务"
+                                noMatch -> "没有匹配的文件"
+                                else -> "没有「${st.taskFilter.label}」任务"
+                            },
                             message = when {
-                                st.tasks.isEmpty() -> "支持 HTTPS 直链、批量导入与断点续传。"
-                                matches.isEmpty() -> "请检查文件名或清空搜索内容。"
-                                else -> "切换到「全部」查看其他文件任务。"
+                                firstUse -> "在上方粘贴 HTTPS 文件直链，或一次导入多个链接。"
+                                noMatch -> "试试更短的文件名或扩展名。"
+                                else -> "其他分类中有 ${matches.size} 个文件任务。"
+                            },
+                            actionLabel = when {
+                                firstUse -> "批量导入"
+                                noMatch -> "清空搜索"
+                                else -> "查看全部分类"
+                            },
+                            onAction = {
+                                when {
+                                    firstUse -> controller.setPageTab(1)
+                                    noMatch -> { controller.setFileQuery(""); searchFocus.requestFocus() }
+                                    else -> controller.setTaskFilter(GeneralTaskFilter.ALL)
+                                }
                             },
                         )
                     }
@@ -360,7 +406,7 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                                         Text(
                                             task.filename,
                                             modifier = Modifier.weight(1f),
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             style = MaterialTheme.typography.titleMedium,
                                             color = p.textPrimary,
@@ -370,7 +416,7 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                                     if (task.size > 0) {
                                         LinearProgressIndicator(
                                             progress = { (task.done.toFloat() / task.size.toFloat()).coerceIn(0f, 1f) },
-                                            color = p.accent,
+                                            color = statusTint,
                                             trackColor = p.separator,
                                             strokeCap = StrokeCap.Round,
                                             drawStopIndicator = {},
@@ -408,13 +454,19 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                                             Text(task.message, style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
                                         }
                                     } else if (task.message.isNotEmpty()) {
+                                        var expanded by remember(task.message) { mutableStateOf(false) }
+                                        var clipped by remember(task.message) { mutableStateOf(false) }
                                         Text(
                                             task.message,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = p.textMuted,
-                                            maxLines = 2,
+                                            color = if (task.status == "failed") p.danger else p.textSecondary,
+                                            maxLines = if (expanded) Int.MAX_VALUE else 2,
                                             overflow = TextOverflow.Ellipsis,
+                                            onTextLayout = { if (!expanded) clipped = it.hasVisualOverflow },
                                         )
+                                        if (clipped) TextButton(onClick = { expanded = !expanded }) {
+                                            Text(if (expanded) "收起说明" else "展开说明")
+                                        }
                                     }
                                     Row(
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -462,23 +514,27 @@ internal fun GeneralDownloadScreen(controller: GeneralDownloadController, modifi
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(LumaSpace.Md),
             ) {
-                Text(
-                    "每行一个 HTTPS 文件链接。自动去重（保留参数差异），不支持明文 HTTP。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = p.textSecondary,
-                )
+                val lineCount = remember(st.batchInput) { st.batchInput.lineSequence().count { it.isNotBlank() } }
                 LumaTextField(
                     value = st.batchInput,
                     onValueChange = { controller.setBatchInput(it) },
+                    singleLine = false,
+                    label = { Text("HTTPS 文件直链 · 每行一个") },
                     modifier = Modifier.fillMaxWidth().height(200.dp),
-                    placeholder = { Text("https://example.com/file.zip", color = p.textMuted) },
+                    placeholder = { Text("https://example.com/file.zip\nhttps://example.com/photo.jpg", color = p.textMuted) },
+                )
+                Text(
+                    if (lineCount == 0) "仅支持 HTTPS。相同链接自动去重，参数不同的链接会保留。"
+                    else "已输入 $lineCount 行 · 空行不计入，提交时自动去重",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = p.textSecondary,
                 )
                 Button(
                     enabled = st.enabled && !st.submitting && st.batchInput.isNotBlank(),
                     shape = CircleShape,
-                    onClick = { controller.submit(batch = true) },
+                    onClick = { focus.clearFocus(); controller.submit(batch = true) },
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                ) { Text("解析并批量下载") }
+                ) { Text(if (st.submitting) "正在提交…" else "解析并批量下载") }
             }
             else -> Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),

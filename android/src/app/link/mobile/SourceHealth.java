@@ -63,6 +63,7 @@ public final class SourceHealth {
         Map<String, Recovery> r = new LinkedHashMap<>();
         r.put("http_429", new Recovery("http_429", RATE_LIMITED, "wait_cooldown", "来源触发限流，已进入冷却期，请等待倒计时结束后再重试。", true));
         r.put("http_403", new Recovery("http_403", AUTH_REQUIRED, "check_access", "来源拒绝访问（HTTP 403），请确认网络与访问权限，或稍后手动重试。", false));
+        r.put("copy_restricted", new Recovery("copy_restricted", DEGRADED, "check_access", "拷贝漫画部分请求受限（210），可换源搜索同名作品。", false));
         r.put("login_required", new Recovery("login_required", AUTH_REQUIRED, "relogin", "登录状态已失效或需要登录，请重新登录后再试。", false));
         r.put("download_forbidden", new Recovery("download_forbidden", AUTH_REQUIRED, "check_permission", "当前账号无权下载或配额不足，请确认权限后手动处理。", false));
         r.put("search_timeout", new Recovery("search_timeout", UNREACHABLE, "retry_later", "请求超时，请检查网络连接或稍后重试。", true));
@@ -157,7 +158,7 @@ public final class SourceHealth {
     }
 
     private static double computeCooldown(String code, int consecutiveFailures, Double retryAfter) {
-        if (NEUTRAL_CODES.contains(code) || "source_disabled".equals(code)
+        if (NEUTRAL_CODES.contains(code) || "source_disabled".equals(code) || "copy_restricted".equals(code)
                 || "unsupported_source".equals(code) || "login_required".equals(code)
                 || "download_forbidden".equals(code) || "schema_changed".equals(code)
                 || "chapter_identity_mismatch".equals(code)) {

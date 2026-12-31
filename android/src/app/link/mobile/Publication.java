@@ -24,6 +24,7 @@ final class Publication {
         boolean index(String uri,String displayName) throws IOException;
         default String indexedUri(){return null;}
         default String indexedName(){return null;}
+        default boolean receiptPresent(){return true;}
         void clean() throws IOException;
     }
     interface Writer { void write(OutputStream out) throws IOException; }
@@ -377,6 +378,16 @@ final class Publication {
                 require(p.size>=0 && receipt.equals(p.uri));
                 String name=store.indexedName();
                 require(name!=null && !name.isEmpty());
+                // A mux source need not match the final digest. Only skip verification
+                // when cleanup has already removed all possible source files.
+                for(String part:new String[]{"primary","audio","joined.mp4","primary.hls.part"}) {
+                    if(Files.notExists(new File(folder,part).toPath()))continue;
+                    require(store.receiptPresent());
+                    Row row=store.inspect(p);
+                    require(row!=null && !row.pending && name.equals(row.name));
+                    p.verify(store);
+                    break;
+                }
                 p.indexAndClear(store,name);
                 return State.SAVED;
             }

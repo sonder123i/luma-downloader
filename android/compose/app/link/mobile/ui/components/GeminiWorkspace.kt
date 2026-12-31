@@ -1199,15 +1199,36 @@ private fun BiliSection(
                     )
                 }
                 QualityStrip(stream, streamState.loading, onOpenQualityPicker) { onRefreshStream(video, part, it) }
-                val sizeLabel = if (stream.size > 0)
-                    android.text.format.Formatter.formatFileSize(androidx.compose.ui.platform.LocalContext.current, stream.size) else "大小待定"
-                val format = if (stream.audio != null) "音画合并 MP4" else "MP4"
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val sizeLabel = when {
+                    stream.size > 0 -> android.text.format.Formatter.formatFileSize(ctx, stream.size)
+                    stream.estimatedBytes > 0 -> "约 " + android.text.format.Formatter.formatFileSize(ctx, stream.estimatedBytes)
+                    else -> "大小待定"
+                }
+                val codecSuffix = if (stream.videoCodec.isNotEmpty()) " · ${stream.videoCodec}" else ""
+                val format = (if (stream.audio != null) "音画合并 MP4" else "MP4") + codecSuffix
                 val filename = DocumentCopy.biliPartFileName(video.title, part.bvid, part.number, stream.quality)
                 OutputDetails(
                     if (current == null) "正在核对画质…" else "$format · $sizeLabel",
                     if (current == null) listOf("文件名待定") else listOf(filename),
                     state.wifiOnly, onWifi, expansion,
                 )
+                val availBytes by produceState<Long?>(initialValue = null, key1 = current) {
+                    value = if (current == null || current.estimatedBytes <= 0L) null
+                    else withContext(Dispatchers.IO) {
+                        runCatching { android.os.StatFs(ctx.filesDir.absolutePath).availableBytes }.getOrNull()
+                    }
+                }
+                val est = current?.estimatedBytes ?: -1L
+                val avail = availBytes
+                if (est > 0L && avail != null && avail / 2L < est) {
+                    val need = if (est <= Long.MAX_VALUE / 2L) est * 2L else Long.MAX_VALUE
+                    Text(
+                        text = "本机可用空间约 ${android.text.format.Formatter.formatFileSize(ctx, avail)}，合并此画质预计需约 ${android.text.format.Formatter.formatFileSize(ctx, need)}，建议改选较低画质或清理空间。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = p.warning,
+                    )
+                }
                 if (expansion.value && current != null) {
                     key(current) { BiliDiagnostics(current, video, part) }
                 }

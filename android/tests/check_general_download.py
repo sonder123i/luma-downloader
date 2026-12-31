@@ -18,6 +18,10 @@ def main() -> int:
     compose = ROOT / "android/compose/app/link/mobile"
     shell = (compose / "MainActivity.kt").read_text(encoding="utf-8")
     controller = (compose / "GeneralDownloadController.kt").read_text(encoding="utf-8")
+    screen = (compose / "GeneralDownloadScreen.kt").read_text(encoding="utf-8")
+    batch_field = screen.partition("value = st.batchInput,")[2].partition("placeholder =")[0]
+    if "singleLine = false" not in batch_field:
+        raise AssertionError("Batch import must let users enter one file URL per line")
     manager = (src / "GeneralDownloadManager.java").read_text(encoding="utf-8")
     if ("generalController: GeneralDownloadController = androidx.lifecycle.viewmodel.compose.viewModel()" not in shell
             or "generalController.dispose()" in shell or "GeneralDownloadController(context)" in shell
@@ -34,11 +38,10 @@ def main() -> int:
         work = Path(work)
         out = work / "classes"
         out.mkdir()
+        sys.path.insert(0, str(tests))
+        from jvm_sources import GENERAL_TRANSFER_CORE, java_paths
         files = [
-            src / "RangeFile.java",
-            src / "SegmentedRangeDownloader.java",
-            src / "GeneralFilePlan.java",
-            src / "GeneralFileTransfer.java",
+            *java_paths(GENERAL_TRANSFER_CORE),
             tests / "GeneralDownloadChecks.java",
             tests / "GeneralRangeLiveChecks.java",
             tests / "GeneralTransferLiveChecks.java",

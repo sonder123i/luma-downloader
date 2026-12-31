@@ -33,12 +33,14 @@ data class GeneralTaskRow(
     val priority: Int,
     val createdAt: Long = 0,
     val completedAt: Long = 0,
+    val canResumeDirectly: Boolean? = null,
 ) {
     val canPause: Boolean get() = status == "running" || status == "queued" || status == "waiting"
     val canCancel: Boolean get() = canPause || status == "paused" || status == "failed"
     val selectable: Boolean get() = canPause || canResume || canCancel
     val canResume: Boolean
-        get() = !needsOriginalLink && (status == "paused" || status == "failed" || status == "cancelled")
+        get() = canResumeDirectly
+            ?: (!needsOriginalLink && (status == "paused" || status == "failed" || status == "cancelled"))
 }
 
 private val productDigest = Regex("[a-fA-F0-9]{64}")
@@ -308,6 +310,7 @@ class GeneralDownloadController(application: Application) : AndroidViewModel(app
                 priority = t.priority,
                 createdAt = t.createdAt,
                 completedAt = t.completedAt,
+                canResumeDirectly = t.canResumeDirectly(),
             )
         }
         _state.update {
