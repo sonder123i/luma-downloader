@@ -2,25 +2,25 @@
   "schemaVersion": 2,
   "channel": "stable",
   "keyId": "luma-update-2026-12",
-  "version": "0.1.0-beta.7",
-  "versionCode": 18,
-  "size": 59168992,
-  "sha256": "78b72bfb6e51489698fb86d7061f7068afac62ab6dc325de9ca8dff1be612ec5",
-  "sourceSha": "efe71d2cd2e91c080cbefee6a2f768d882794ee4",
-  "publishedAt": "2026-12-30T13:25:12Z",
-  "releaseNotes": "漫画阅读支持双指缩放，下载支持多页并发。新增漫画源管理、健康检测和一键换源，修复切源闪退和空目录提示。拷贝漫画保留为备用源，移除 JJ 漫画。可稍后更新，建议等待下载完成后安装。",
+  "version": "0.1.0-beta.8",
+  "versionCode": 19,
+  "size": 59181223,
+  "sha256": "835f76c8b543efcc810ae88d654f3954a62af8963c785c7b34e261798dcb9e2d",
+  "sourceSha": "a6e3a6f72020d7eed85a26933619da134e462a9e",
+  "publishedAt": "2026-12-31T04:02:27Z",
+  "releaseNotes": "若旧版提示无法确认签名，请选「改用系统浏览器下载」并覆盖安装，无需卸载。新版改善 Android 10/11 更新兼容性。兼容界面支持应用内播放预览。漫画成品库显示下载时间，文件移走后自动刷新。可稍后更新，建议等待下载完成后安装。",
   "forceUpdate": false,
   "mirrors": [
     {
       "id": "r2",
       "name": "Cloudflare R2",
-      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.7/Luma-0.1.0-beta.7.apk"
+      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.8/Luma-0.1.0-beta.8.apk"
     },
     {
       "id": "github",
       "name": "GitHub Release",
-      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.7/Luma-0.1.0-beta.7.apk"
+      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.8/Luma-0.1.0-beta.8.apk"
     }
   ],
-  "signature": "MEYCIQCWPdfS3BEi/nR+/MyFOSWmacqasaqJr58nmbmcMZcXGgIhAMPIdTT3nq6gYqEd5t8RRs5wwv6rDi+8v4XGvKVSCOji"
+  "signature": "MEQCIEgP6Ns/nfjIGIRGQ3/rWowMRuYtyFiWLE93G9u8qaYTAiBHQd1SDtgSNiLxoStQfu+gNPUH2brJhe/5Rd5vUT5otw=="
 }
