@@ -2,25 +2,25 @@
   "schemaVersion": 2,
   "channel": "stable",
   "keyId": "luma-update-2026-12",
-  "version": "0.1.0-beta.8",
-  "versionCode": 19,
-  "size": 59181223,
-  "sha256": "835f76c8b543efcc810ae88d654f3954a62af8963c785c7b34e261798dcb9e2d",
-  "sourceSha": "a6e3a6f72020d7eed85a26933619da134e462a9e",
-  "publishedAt": "2026-12-31T04:02:27Z",
-  "releaseNotes": "若旧版提示无法确认签名，请选「改用系统浏览器下载」并覆盖安装，无需卸载。新版改善 Android 10/11 更新兼容性。兼容界面支持应用内播放预览。漫画成品库显示下载时间，文件移走后自动刷新。可稍后更新，建议等待下载完成后安装。",
+  "version": "0.1.0-beta.9",
+  "versionCode": 20,
+  "size": 59183294,
+  "sha256": "ec0ae6a393b48acf4b424a2199436bd3afca91562d719c363dec7f89bacba724",
+  "sourceSha": "5821eed263be0baa11d809b7a041c6e49fd4982a",
+  "publishedAt": "2027-01-01T13:11:16Z",
+  "releaseNotes": "修复抖音实况图文（/slides/）解析与下载，支持独立保存实况 MP4（可在图文卡片中点「仅选实况」或「全选」）。保持默认仅勾选静态图片，兼容 Android 10（API 29）及以上。已实测核验小红书实况图解析与下载正常。可稍后更新，建议等待下载完成后安装。",
   "forceUpdate": false,
   "mirrors": [
     {
       "id": "r2",
       "name": "Cloudflare R2",
-      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.8/Luma-0.1.0-beta.8.apk"
+      "url": "https://pub-cc8d4c57db1e4b2b9e5ba601a1f96f1c.r2.dev/android/releases/0.1.0-beta.9/Luma-0.1.0-beta.9.apk"
     },
     {
       "id": "github",
       "name": "GitHub Release",
-      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.8/Luma-0.1.0-beta.8.apk"
+      "url": "https://github.com/sonder123i/luma-downloader/releases/download/android-v0.1.0-beta.9/Luma-0.1.0-beta.9.apk"
     }
   ],
-  "signature": "MEQCIEgP6Ns/nfjIGIRGQ3/rWowMRuYtyFiWLE93G9u8qaYTAiBHQd1SDtgSNiLxoStQfu+gNPUH2brJhe/5Rd5vUT5otw=="
+  "signature": "MEUCICK0Qdvf7SEVLWVoGVGrR3Z0vnYrQY9fLo04xc3ryAR7AiEA0NyDV1caPlZ9ScuyTOJoRLSC1thB9o74HBg23WpoB+I="
 }
