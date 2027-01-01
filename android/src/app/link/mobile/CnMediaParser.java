@@ -440,9 +440,139 @@ public final class CnMediaParser {
 
         List<Object> images = asList(item.get("images"));
         if (!images.isEmpty()) {
-            return buildDouyinGallery(ref, item, title, author, images);
+            List<Object> enriched = enrichDouyinSlides(ref, images, tx, cancelled);
+            return buildDouyinGallery(ref, item, title, author, enriched);
         }
         return buildDouyinVideo(ref, item, title, author, tx, cancelled);
+    }
+
+    /**
+     * Enriches Douyin gallery images with live-photo {@code video} entries from the
+     * public {@code slidesinfo} endpoint when the share page omits them.
+     * Rate-limit (429) and cancellation propagate; all other failures degrade silently
+     * to the static images already parsed from the share page.
+     */
+    private static List<Object> enrichDouyinSlides(PostRef ref, List<Object> images,
+                                                   Transport tx, BooleanSupplier cancelled)
+            throws CnMediaError {
+        if (tx == null || ref == null || images == null || images.isEmpty()) return images;
+        if (!DIGITS_ID.matcher(ref.postId).matches()) return images;
+        for (Object obj : images) {
+            Map<String, Object> img = asMap(obj);
+            if (img != null && asMap(img.get("video")) != null) return images;
+        }
+        checkCancelled(cancelled);
+        List<Object> slidesImages = fetchDouyinSlidesImages(ref.postId, tx, cancelled);
+        if (slidesImages == null || slidesImages.isEmpty()) return images;
+        return mergeDouyinLiveVideos(images, slidesImages);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> fetchDouyinSlidesImages(String postId, Transport tx,
+                                                        BooleanSupplier cancelled)
+            throws CnMediaError {
+        String current = "https://www.iesdouyin.com/web/api/v2/aweme/slidesinfo/?aweme_ids=%5B"
+                + postId + "%5D&request_source=200";
+        for (int hop = 0; hop < CnMediaModels.MAX_REDIRECTS; hop++) {
+            checkCancelled(cancelled);
+            URI u = CnMediaGuard.parseSafeUri(current);
+            if (u == null || !"https".equalsIgnoreCase(u.getScheme())
+                    || !CnMediaGuard.isAllowedPageHost(Site.DOUYIN, u.getHost())) {
+                return null;
+            }
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put("User-Agent", CnMediaGuard.MOBILE_UA);
+            headers.put("Accept", "application/json");
+            headers.put("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+            try (Response resp = tx.open(current, headers, cancelled)) {
+                int st = resp.status();
+                checkRateLimit(resp);
+                if (st >= 300 && st < 400) {
+                    String loc = resp.header("Location");
+                    if (loc == null || loc.trim().isEmpty()) return null;
+                    String next = u.resolve(loc.trim()).toString();
+                    URI nu = CnMediaGuard.parseSafeUri(next);
+                    if (nu == null || !"https".equalsIgnoreCase(nu.getScheme())
+                            || !CnMediaGuard.isAllowedPageHost(Site.DOUYIN, nu.getHost())) {
+                        return null;
+                    }
+                    current = next;
+                    continue;
+                }
+                if (st != 200) return null;
+                String mime = CnMediaGuard.declaredMime(resp.header("Content-Type"));
+                if (!"application/json".equals(mime) && !"text/json".equals(mime)) return null;
+                String text = CnMediaGuard.readBoundedText(resp, CnMediaModels.HTML_LIMIT_BYTES, cancelled);
+                Object parsed = parseBoundedJson(text);
+                Map<String, Object> root = asMap(parsed);
+                if (root == null) return null;
+                List<Object> details = asList(root.get("aweme_details"));
+                Map<String, Object> first = (!details.isEmpty() && details.get(0) instanceof Map)
+                        ? (Map<String, Object>) details.get(0) : null;
+                if (first == null || !postId.equals(asString(first.get("aweme_id")))) return null;
+                List<Object> slidesImages = asList(first.get("images"));
+                return slidesImages.isEmpty() ? null : slidesImages;
+            } catch (CnMediaError e) {
+                if (e.code == Code.RATE_LIMITED || e.code == Code.CANCELLED) throw e;
+                return null;
+            } catch (IOException | IllegalArgumentException e) {
+                checkCancelled(cancelled);
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static List<Object> mergeDouyinLiveVideos(List<Object> images, List<Object> slidesImages) {
+        boolean changed = false;
+        List<Object> merged = new ArrayList<>(images.size());
+        if (slidesImages.size() == images.size()) {
+            for (int i = 0; i < images.size(); i++) {
+                Map<String, Object> orig = asMap(images.get(i));
+                Map<String, Object> slide = asMap(slidesImages.get(i));
+                Map<String, Object> video = slide == null ? null : asMap(slide.get("video"));
+                if (orig != null && video != null) {
+                    String origUri = asString(orig.get("uri"));
+                    String slideUri = asString(slide.get("uri"));
+                    if (origUri.isEmpty() || slideUri.isEmpty() || origUri.equals(slideUri)) {
+                        Map<String, Object> copy = new LinkedHashMap<>(orig);
+                        copy.put("video", video);
+                        merged.add(copy);
+                        changed = true;
+                        continue;
+                    }
+                }
+                merged.add(images.get(i));
+            }
+            return changed ? merged : images;
+        }
+        Map<String, List<Map<String, Object>>> byUri = new HashMap<>();
+        for (Object obj : slidesImages) {
+            Map<String, Object> slide = asMap(obj);
+            if (slide == null) continue;
+            Map<String, Object> video = asMap(slide.get("video"));
+            String uri = asString(slide.get("uri"));
+            if (video != null && !uri.isEmpty()) {
+                byUri.computeIfAbsent(uri, k -> new ArrayList<>()).add(video);
+            }
+        }
+        if (byUri.isEmpty()) return images;
+        for (Object obj : images) {
+            Map<String, Object> orig = asMap(obj);
+            if (orig != null) {
+                String uri = asString(orig.get("uri"));
+                List<Map<String, Object>> bucket = uri.isEmpty() ? null : byUri.get(uri);
+                if (bucket != null && !bucket.isEmpty()) {
+                    Map<String, Object> copy = new LinkedHashMap<>(orig);
+                    copy.put("video", bucket.remove(0));
+                    merged.add(copy);
+                    changed = true;
+                    continue;
+                }
+            }
+            merged.add(obj);
+        }
+        return changed ? merged : images;
     }
 
     private static Post buildDouyinGallery(PostRef ref, Map<String, Object> item,
@@ -468,8 +598,18 @@ public final class CnMediaParser {
 
             Map<String, Object> liveVideo = asMap(img.get("video"));
             if (liveVideo != null) {
-                Map<String, Object> playAddr = asMap(liveVideo.get("play_addr"));
-                List<String> liveUrls = filterDouyinMediaUrls(asList(playAddr == null ? null : playAddr.get("url_list")));
+                Map<String, Object> playAddr = null;
+                List<String> liveUrls = Collections.emptyList();
+                for (String key : Arrays.asList("play_addr", "play_addr_h264")) {
+                    Map<String, Object> cand = asMap(liveVideo.get(key));
+                    if (cand == null) continue;
+                    List<String> candUrls = filterDouyinMediaUrls(asList(cand.get("url_list")));
+                    if (!candUrls.isEmpty()) {
+                        playAddr = cand;
+                        liveUrls = candUrls;
+                        break;
+                    }
+                }
                 if (!liveUrls.isEmpty()) {
                     String liveStable = stableIdFrom(asString(playAddr.get("uri")), liveUrls.get(0));
                     if (liveStable != null) {

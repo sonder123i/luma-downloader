@@ -28,9 +28,9 @@ internal object DesktopExtractor {
             else -> native.name
         }
         check(abi in android.os.Build.SUPPORTED_ABIS)
-        val root = File(context.noBackupFilesDir, "webRuntime-0181-ndk2-$abi")
+        val root = File(context.noBackupFilesDir, "webRuntime-0181-ndk3-$abi")
         if (root.isDirectory) return root
-        val staging = File(context.noBackupFilesDir, "webRuntime-0181-ndk2-$abi.part")
+        val staging = File(context.noBackupFilesDir, "webRuntime-0181-ndk3-$abi.part")
         if (staging.exists()) check(staging.deleteRecursively())
         check(staging.mkdir())
         val links = context.assets.open("$abi.links").bufferedReader().use { it.readLines().toSet() }
@@ -50,6 +50,10 @@ internal object DesktopExtractor {
             }
         }
         check(staging.renameTo(root))
+        runCatching {
+            val legacy = File(context.noBackupFilesDir, "webRuntime-0181-ndk2-$abi")
+            if (legacy.exists()) legacy.deleteRecursively()
+        }
         return root
     }
 

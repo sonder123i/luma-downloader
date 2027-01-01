@@ -224,7 +224,7 @@ internal fun BiliListSection(
                 }
                 if (ListOutput.VIDEO in state.outputs) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("目标画质", style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
-                    listOf(0 to "自动", 80 to "1080P", 64 to "720P", 32 to "480P").forEach { (q, label) ->
+                    listOf(0 to "自动", 120 to "4K", 116 to "1080P60", 112 to "1080P+", 80 to "1080P", 64 to "720P", 32 to "480P").forEach { (q, label) ->
                         TextButton(onClick = { onQuality(q) }, enabled = !state.batchBusy) {
                             Text(label, color = if (state.targetQuality == q) p.accent else p.textPrimary, style = MaterialTheme.typography.labelMedium)
                         }

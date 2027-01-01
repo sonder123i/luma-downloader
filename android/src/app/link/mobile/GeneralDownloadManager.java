@@ -45,7 +45,14 @@ public final class GeneralDownloadManager {
         private volatile long savedOffset, savedTotal;
         private volatile boolean missingOriginal;
         public boolean requiresOriginalLink() {
-            return missingOriginal && needsLink() && previewable();
+            return missingOriginal && needsLink() && resumableStatus();
+        }
+        /** Unified recovery rule (A09): true iff the task can resume directly without supplying a link. */
+        public boolean canResumeDirectly() {
+            return resumableStatus() && !needsLink();
+        }
+        private boolean resumableStatus() {
+            return ST_PAUSED.equals(status) || ST_FAILED.equals(status) || ST_CANCELLED.equals(status);
         }
         private boolean previewable() { return ST_PAUSED.equals(status) || ST_FAILED.equals(status); }
         private boolean hasPreview() { return previewable() && savedOffset > 0; }
@@ -54,11 +61,13 @@ public final class GeneralDownloadManager {
 
         private static final String NEED_LINK = "请重新提交原链接以核对并继续下载。";
         private static final String NEED_LINK_WITH_PART = "已找到断点，请重新提交原链接以核对进度。";
+        private static final String RE_ADD_LINK = "缺少原链接记录，请重新添加下载。";
         private static final String CHECK_PART = "已找到断点，继续时将核对文件和来源。";
 
         private void recoveryHint() {
             missingOriginal = needsLink() && sourceHash.matches("[A-Za-z0-9_-]{43}");
-            String hint = needsLink() ? (hasPreview() ? NEED_LINK_WITH_PART : NEED_LINK)
+            String hint = needsLink()
+                    ? (missingOriginal ? (hasPreview() ? NEED_LINK_WITH_PART : NEED_LINK) : RE_ADD_LINK)
                     : hasPreview() ? CHECK_PART : "";
             if (!ST_FAILED.equals(status)) {
                 if (!hint.isEmpty()) message = hint;
@@ -66,7 +75,7 @@ public final class GeneralDownloadManager {
             }
             // A settings change can persist the decorated message. Replace an old
             // suffix when the checkpoint disappears or the user repeats Resume.
-            for (String prior : new String[]{NEED_LINK, NEED_LINK_WITH_PART, CHECK_PART}) {
+            for (String prior : new String[]{NEED_LINK, NEED_LINK_WITH_PART, RE_ADD_LINK, CHECK_PART}) {
                 if (message.equals(prior)) message = "";
                 else if (message.endsWith(" · " + prior))
                     message = message.substring(0, message.length() - (" · " + prior).length());
@@ -83,7 +92,8 @@ public final class GeneralDownloadManager {
         // Guarded by the manager. Reservation spans submission through final cleanup.
         boolean reserved, resumePending, localOnly;
         volatile boolean netHeld;
-        long runToken;
+        volatile long runToken;
+        long metaRevision;
         long waitingSince;
         volatile Thread worker;
         volatile GeneralFileTransfer.RateLimitControl rateControl;
@@ -194,14 +204,30 @@ public final class GeneralDownloadManager {
         }
 
         void pauseTransfers() {
+            List<Runnable> effects;
             synchronized (GeneralDownloadManager.this) {
-                if (session == this) pause(new ArrayList<>(tasks.keySet()));
+                if (session != this) return;
+                effects = stopLocked(tasks.keySet(), false);
             }
+            finishStops(effects);
         }
 
         void stop(String reason) {
+            Runnable cleanup = revokeForStop(reason);
+            if (cleanup != null) cleanup.run();
+        }
+
+        /** Non-blocking stop for service onDestroy/onTimeout: revokes under short lock, cleans up off-thread (A08). */
+        void stopAsync(String reason) {
+            Runnable cleanup = revokeForStop(reason);
+            if (cleanup != null) ComicResourceBudget.runAsyncCleanup(cleanup);
+        }
+
+        private Runnable revokeForStop(String reason) {
+            final List<Runnable> toPersist = new ArrayList<>();
+            final List<HttpURLConnection> toDisconnect = new ArrayList<>();
             synchronized (GeneralDownloadManager.this) {
-                if (session != this) return;
+                if (session != this) return null;
                 ready = false;
                 for (Task task : tasks.values()) {
                     task.resumePending = false;
@@ -210,14 +236,21 @@ public final class GeneralDownloadManager {
                     task.status = ST_PAUSED;
                     task.message = reason;
                     task.errorCode = "service_stopped";
-                    saveMeta(task);
+                    toPersist.add(snapshotWrite(task));
                     HttpURLConnection connection = activeConns.get(task.id);
-                    if (connection != null) connection.disconnect();
+                    if (connection != null) toDisconnect.add(connection);
                     Thread w = task.worker;
                     if (w != null && w != Thread.currentThread()) w.interrupt();
                 }
-                detach();
+                current = session = null;
             }
+            return () -> {
+                for (HttpURLConnection conn : toDisconnect) {
+                    try { conn.disconnect(); } catch (RuntimeException ignored) {}
+                }
+                for (Runnable write : toPersist) write.run();
+                shutdown();
+            };
         }
 
         private void detach() {
@@ -274,7 +307,7 @@ public final class GeneralDownloadManager {
 
     static synchronized GeneralDownloadManager tryAcquire(Context context) {
         if (shared != null && shared.shutdown) {
-            if (!shared.pool.isTerminated()) return null;
+            if (!shared.pool.isTerminated() || shared.pendingStops.get() != 0) return null;
             shared = null;
         }
         if (shared == null) shared = new GeneralDownloadManager(context);
@@ -340,7 +373,8 @@ public final class GeneralDownloadManager {
                 if (p.containsKey("url") || new File(d, "task.properties.tmp").exists()
                         || (t.sealed.isEmpty() && p.containsKey("sealed"))) saveMeta(t);
                 File[] checkpoints = d.listFiles((dir, name) -> name.equals("primary.gen-meta")
-                        || (name.startsWith("primary.gen-meta.") && name.endsWith(".tmp")));
+                        || ((name.startsWith("primary.gen-meta.") || name.matches("task-[0-9]+\\.tmp"))
+                            && name.endsWith(".tmp")));
                 if (checkpoints != null) for (File checkpoint : checkpoints) {
                     if (!checkpoint.isFile()) continue;
                     try {
@@ -407,8 +441,15 @@ public final class GeneralDownloadManager {
     }
 
     private void writeMetaFile(Task t) throws IOException {
+        ++t.metaRevision;
         File d = folderFor(t.id);
         d.mkdirs();
+        Properties p = metadata(t);
+        writeProperties(new File(d, "task.properties.tmp"), p);
+        replaceMeta(new File(d, "task.properties.tmp"), d);
+    }
+
+    private Properties metadata(Task t) {
         Properties p = new Properties();
         p.setProperty("sourceHash", t.sourceHash);
         if (!t.sealed.isEmpty() && !ST_DONE.equals(t.status)) p.setProperty("sealed", t.sealed);
@@ -425,11 +466,17 @@ public final class GeneralDownloadManager {
         p.setProperty("createdAt", String.valueOf(t.createdAt));
         p.setProperty("completedAt", String.valueOf(t.completedAt));
         p.setProperty("productUri", t.productUri == null ? "" : t.productUri);
-        File tmp = new File(d, "task.properties.tmp");
+        return p;
+    }
+
+    private void writeProperties(File tmp, Properties p) throws IOException {
         try (FileOutputStream out = new FileOutputStream(tmp)) {
             p.store(out, "luma-general");
             out.getFD().sync();
         }
+    }
+
+    private void replaceMeta(File tmp, File d) throws IOException {
         java.nio.file.Files.move(tmp.toPath(), new File(d, "task.properties").toPath(),
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
@@ -437,8 +484,24 @@ public final class GeneralDownloadManager {
     private File folderFor(String id) { return new File(baseDir(), id); }
     private static String safe(String s) { return s == null ? "" : s.replace('\n', ' '); }
 
-    // Apply the same literal-address policy to pasted links, restored tasks and every redirect.
+    public interface Transport {
+        HttpURLConnection open(java.net.URL url, android.net.Network network) throws IOException;
+    }
+
+    private static Transport transport() throws IOException {
+        try {
+            return (Transport) Class.forName("app.link.mobile.GeneralPinnedTransport")
+                    .getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException failure) {
+            throw new IOException("Pinned transport unavailable", failure);
+        }
+    }
+
     private static boolean publicDestination(String url) {
+        return publicDestination(url, true);
+    }
+
+    private static boolean publicDestination(String url, boolean preflight) {
         try {
             java.net.URI uri = java.net.URI.create(url);
             if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
@@ -447,30 +510,14 @@ public final class GeneralDownloadManager {
             if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
             if (host.startsWith("[") || host.matches("[0-9.]+")) {
                 if (host.contains("%")) return false;
-                java.net.InetAddress address = java.net.InetAddress.getByName(host);
-                byte[] bytes = address.getAddress();
-                return !address.isLoopbackAddress() && !address.isAnyLocalAddress()
-                        && !address.isSiteLocalAddress() && !address.isLinkLocalAddress()
-                        && !address.isMulticastAddress()
-                        && !(bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc)
-                        && !(bytes.length == 4 && (bytes[0] == 0 || (bytes[0] & 255) >= 240
-                        || (bytes[0] == 100 && (bytes[1] & 0xc0) == 64)));
+                new GeneralFileTransfer.PinnedAddresses(host, java.net.InetAddress.getAllByName(host));
+                return true;
             }
             if (!host.contains(".") || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal"))
                 return false;
-            // Resolve DNS and verify every resolved address is public (defends DNS names pointing to 127.0.0.1 / RFC1918).
-            java.net.InetAddress[] all = java.net.InetAddress.getAllByName(host);
-            if (all.length == 0) return false;
-            for (java.net.InetAddress address : all) {
-                byte[] bytes = address.getAddress();
-                if (address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isSiteLocalAddress()
-                        || address.isLinkLocalAddress() || address.isMulticastAddress()
-                        || (bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc)
-                        || (bytes.length == 4 && (bytes[0] == 0 || (bytes[0] & 255) >= 240
-                            || (bytes[0] == 100 && (bytes[1] & 0xc0) == 64)))) return false;
-            }
+            if (preflight) new GeneralFileTransfer.PinnedAddresses(host, java.net.InetAddress.getAllByName(host));
             return true;
-        } catch (IllegalArgumentException | SecurityException | java.net.UnknownHostException invalid) {
+        } catch (IllegalArgumentException | SecurityException | IOException invalid) {
             return false;
         }
     }
@@ -676,24 +723,34 @@ public final class GeneralDownloadManager {
         return result;
     }
 
-    public synchronized void setEnabled(boolean value) {
-        enabled = value;
-        prefs.edit().putBoolean("enabled", value).apply();
-        if (!value) pause(new ArrayList<>(tasks.keySet()));
+    public void setEnabled(boolean value) {
+        List<Runnable> effects;
+        synchronized (this) {
+            enabled = value;
+            prefs.edit().putBoolean("enabled", value).apply();
+            if (value) return;
+            effects = stopLocked(tasks.keySet(), false);
+        }
+        finishStops(effects);
     }
 
-    public synchronized void setWifiOnly(boolean value) {
-        if (wifiOnly == value) return;
-        wifiOnly = value;
-        prefs.edit().putBoolean("wifiOnly", value).apply();
-        if (!value) return;
-        // Existing sockets may have been opened on cellular. Checkpoint and reopen via Network.
-        for (Task t : tasks.values()) {
-            if (!ST_RUNNING.equals(t.status)) continue;
-            t.status = ST_PAUSED;
-            t.resumePending = true;
-            HttpURLConnection c = activeConns.get(t.id);
-            if (c != null) c.disconnect();
+    public void setWifiOnly(boolean value) {
+        List<HttpURLConnection> connections = new ArrayList<>();
+        synchronized (this) {
+            if (wifiOnly == value) return;
+            wifiOnly = value;
+            prefs.edit().putBoolean("wifiOnly", value).apply();
+            if (!value) return;
+            for (Task t : tasks.values()) {
+                if (!ST_RUNNING.equals(t.status)) continue;
+                t.status = ST_PAUSED;
+                t.resumePending = true;
+                HttpURLConnection c = activeConns.get(t.id);
+                if (c != null) connections.add(c);
+            }
+        }
+        for (HttpURLConnection c : connections) {
+            try { c.disconnect(); } catch (RuntimeException ignored) {}
         }
     }
     public boolean enabled() { return enabled; }
@@ -720,29 +777,88 @@ public final class GeneralDownloadManager {
     }
 
     public void pause(Collection<String> ids) {
+        List<Runnable> effects;
+        synchronized (this) { effects = stopLocked(ids, false); }
+        finishStops(effects);
+    }
+
+    private final java.util.concurrent.atomic.AtomicInteger pendingStops = new java.util.concurrent.atomic.AtomicInteger();
+
+    private List<Runnable> stopLocked(Collection<String> ids, boolean cancel) {
+        List<Runnable> effects = new ArrayList<>();
         for (String id : ids) {
             Task t = tasks.get(id);
-            if (t == null) continue;
-            synchronized (this) {
-                t.resumePending = false;
-                if (ST_RUNNING.equals(t.status) || ST_WAITING.equals(t.status) || ST_QUEUED.equals(t.status)) {
-                    // Pause is expressed via status (not runToken++): runToken++ would trip hooks.cancelled()
-                    // and skip checkpointPause. Bump the run token only when a NEW worker is dispatched.
-                    t.netHeld = false;
-                    if (ST_WAITING.equals(t.status)) {
-                        t.message = "已手动暂停，点击继续后再检查网络。";
-                        t.errorCode = "";
-                    }
-                    t.status = ST_PAUSED;
-                    saveMeta(t);
-                    HttpURLConnection c = activeConns.get(id);
-                    if (c != null) c.disconnect();
-                    Thread w = t.worker;
-                    if (w != null && w != Thread.currentThread()) w.interrupt();
+            if (t == null || ST_DONE.equals(t.status) || ST_SAVING.equals(t.status)) continue;
+            t.resumePending = false;
+            if (cancel) {
+                if (ST_CANCELLED.equals(t.status) && t.reserved) continue;
+                ++t.runToken;
+                t.status = ST_CANCELLED;
+            } else {
+                if (!(ST_RUNNING.equals(t.status) || ST_WAITING.equals(t.status) || ST_QUEUED.equals(t.status))) continue;
+                if (ST_WAITING.equals(t.status)) {
+                    t.message = "已手动暂停，点击继续后再检查网络。";
+                    t.errorCode = "";
                 }
+                t.status = ST_PAUSED;
+            }
+            t.netHeld = false;
+            HttpURLConnection connection = activeConns.get(id);
+            // Interrupt before releasing the monitor: a pooled thread may next serve another task.
+            Thread worker = t.worker;
+            if (worker != null && worker != Thread.currentThread()) worker.interrupt();
+            if (connection != null) effects.add(() -> {
+                try { connection.disconnect(); } catch (RuntimeException ignored) {}
+            });
+            if (cancel && !t.reserved) {
+                t.reserved = true; // Rejoin/remove must wait for the sole cleanup owner.
+                t.localOnly = true;
+                effects.add(() -> release(t));
+            } else {
+                effects.add(snapshotWrite(t));
             }
         }
-        pump();
+        pendingStops.incrementAndGet();
+        return effects;
+    }
+
+    private void finishStops(List<Runnable> effects) {
+        try {
+            for (Runnable effect : effects) effect.run();
+            pump();
+        } finally {
+            pendingStops.decrementAndGet();
+        }
+    }
+
+    // Snapshot under the queue lock. Only the final generation check and rename need it again.
+    private Runnable snapshotWrite(Task t) {
+        long revision = ++t.metaRevision;
+        long token = t.runToken;
+        Properties properties = metadata(t);
+        return () -> {
+            File dir = folderFor(t.id);
+            File tmp = null;
+            try {
+                // An unreserved task can be removed during fsync. Keep the open file
+                // outside its directory, on the same filesystem for the final move.
+                tmp = File.createTempFile("task-", ".tmp", baseDir());
+                writeProperties(tmp, properties);
+                synchronized (this) {
+                    if (tasks.get(t.id) == t && t.metaRevision == revision && t.runToken == token) {
+                        replaceMeta(tmp, dir);
+                        tmp = null;
+                    }
+                }
+            } catch (IOException | SecurityException failure) {
+                synchronized (this) {
+                    if (tasks.get(t.id) == t && t.metaRevision == revision && t.runToken == token)
+                        lastPersistenceError = "任务记录保存失败，重启后列表可能未更新。";
+                }
+            } finally {
+                if (tmp != null) tmp.delete();
+            }
+        };
     }
 
     /** Reattach only the exact source for this row. Never create a different task. */
@@ -800,64 +916,59 @@ public final class GeneralDownloadManager {
     }
 
     /** Recheck the confirmed batch against live workers, not just the last UI poll. */
-    public synchronized boolean cancelIfUnchanged(Map<String, String> confirmed) {
-        if (shutdown || confirmed.isEmpty()) return false;
-        for (Map.Entry<String, String> entry : confirmed.entrySet()) {
-            Task t = tasks.get(entry.getKey());
-            if (t == null || !entry.getValue().equals(t.status)
-                    || ST_DONE.equals(t.status) || ST_SAVING.equals(t.status)
-                    || ST_CANCELLED.equals(t.status)) return false;
+    public boolean cancelIfUnchanged(Map<String, String> confirmed) {
+        return cancelConfirmed(new LinkedHashMap<>(confirmed), null);
+    }
+
+    private boolean cancelConfirmed(Map<String, String> confirmed, String filename) {
+        List<Runnable> effects;
+        synchronized (this) {
+            if (shutdown || confirmed.isEmpty()) return false;
+            for (Map.Entry<String, String> entry : confirmed.entrySet()) {
+                Task t = tasks.get(entry.getKey());
+                if (t == null || !t.status.equals(entry.getValue())
+                        || (filename != null && !t.filename.equals(filename))
+                        || ST_DONE.equals(t.status) || ST_SAVING.equals(t.status)
+                        || ST_CANCELLED.equals(t.status)) return false;
+            }
+            effects = stopLocked(confirmed.keySet(), true);
         }
-        cancel(confirmed.keySet());
+        finishStops(effects);
         return true;
     }
 
     public void cancel(Collection<String> ids) {
-        for (String id : ids) {
-            Task t = tasks.get(id);
-            if (t == null) continue;
-            synchronized (this) {
-                if (tasks.get(id) == t && !ST_DONE.equals(t.status) && !ST_SAVING.equals(t.status)) {
-                    t.runToken++;
-                    t.resumePending = false;
-                    t.netHeld = false;
-                    t.status = ST_CANCELLED;
-                    if (!t.reserved) discardCancelled(t);
-                    saveMeta(t);
-                    HttpURLConnection c = activeConns.get(id);
-                    if (c != null) c.disconnect();
-                    Thread w = t.worker;
-                    if (w != null && w != Thread.currentThread()) w.interrupt();
-                }
-            }
-        }
-        pump();
+        List<Runnable> effects;
+        synchronized (this) { effects = stopLocked(ids, true); }
+        finishStops(effects);
     }
 
-    // Called under the queue lock only when no worker can still write the checkpoint.
+    // Caller owns the queue lock or the exclusive reservation after the writer exits.
     private boolean discardCancelled(Task t) {
         File dir = folderFor(t.id);
         try {
             if (GeneralFileTransfer.discardPartial(new File(dir, "primary"),
                     !t.actualSha256.isEmpty() || !t.productUri.isEmpty() || Publication.journal(dir).exists()
                             || !prefs.getString("pub." + t.id + ".uri", "").isEmpty())) {
-                t.savedOffset = t.savedTotal = 0;
-                t.done = t.speedBps = 0;
-                t.message = t.errorCode = "";
+                synchronized (this) {
+                    t.savedOffset = t.savedTotal = 0;
+                    t.done = t.speedBps = 0;
+                    t.message = t.errorCode = "";
+                }
             }
             return true;
         } catch (IOException | SecurityException failure) {
-            lastPersistenceError = "取消后暂存文件未清理完毕，请重试。";
-            t.resumePending = false;
+            synchronized (this) {
+                lastPersistenceError = "取消后暂存文件未清理完毕，请重试。";
+                t.resumePending = false;
+            }
             return false;
         }
     }
 
     /** Single-row confirmations bind the displayed name and status to the same live task. */
-    public synchronized boolean cancelOneIfUnchanged(String id, String status, String filename) {
-        Task task = tasks.get(id);
-        return task != null && task.filename.equals(filename) && task.status.equals(status)
-                && cancelIfUnchanged(Collections.singletonMap(id, status));
+    public boolean cancelOneIfUnchanged(String id, String status, String filename) {
+        return filename != null && cancelConfirmed(Collections.singletonMap(id, status), filename);
     }
 
     public synchronized boolean removeRecordIfUnchanged(String id, String status, String filename) {
@@ -981,7 +1092,8 @@ public final class GeneralDownloadManager {
 
     private boolean isWifi(NetworkCapabilities nc) {
         if (nc == null) return false;
-        boolean temp = nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED);
+        boolean temp = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+                && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED);
         ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
         boolean metered = NetPolicy.metered(nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED), temp,
                 nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN), nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
@@ -998,12 +1110,14 @@ public final class GeneralDownloadManager {
 
     private void runTask(Task t, long token) {
         synchronized (this) {
-            if (!ST_RUNNING.equals(t.status) || shutdown) {
-                release(t);
-                return;
+            if (ST_RUNNING.equals(t.status) && !shutdown) {
+                t.worker = Thread.currentThread();
+                saveMeta(t);
             }
-            t.worker = Thread.currentThread();
-            saveMeta(t);
+        }
+        if (t.worker != Thread.currentThread()) {
+            release(t);
+            return;
         }
         final File part = new File(folderFor(t.id), "primary");
         final GeneralFileTransfer.RateLimitControl rc = new GeneralFileTransfer.RateLimitControl(effectiveRate(t));
@@ -1013,15 +1127,15 @@ public final class GeneralDownloadManager {
             @Override public boolean paused() { return t.runToken != token || ST_PAUSED.equals(t.status) || shutdown; }
             @Override public boolean wifiAllowed() { return GeneralDownloadManager.this.taskPolicyAllowed(t); }
             @Override public HttpURLConnection open(java.net.URL url) throws IOException {
-                if (!publicDestination(url.toExternalForm())) throw new RangeFile.Invalid();
-                if (!mustBindNetwork()) return GeneralFileTransfer.Hooks.super.open(url);
+                if (!publicDestination(url.toExternalForm(), false)) throw new RangeFile.Invalid();
+                if (!mustBindNetwork()) return transport().open(url, null);
                 ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
                 android.net.Network network = cm == null ? null : cm.getActiveNetwork();
                 NetworkCapabilities caps = network == null ? null : cm.getNetworkCapabilities(network);
                 if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                         || !taskPolicyAllowed(t) || (wifiOnly && !isWifi(caps)))
                     throw new IOException("Wi-Fi unavailable");
-                return (HttpURLConnection) network.openConnection(url);
+                return transport().open(url, network);
             }
             @Override public boolean deferOffline() { return true; }
             @Override public boolean connected() { return GeneralDownloadManager.this.connected(); }
@@ -1130,26 +1244,41 @@ public final class GeneralDownloadManager {
                 }
             }
         } finally {
-            synchronized (this) { release(t); }
+            release(t);
         }
     }
 
     private void release(Task t) {
-        t.rateControl = null;
-        t.speedBps = 0;
-        activeConns.remove(t.id);
-        if (t.previewable() && !t.resumePending && t.actualSha256.isEmpty()) refreshPreview(t);
-        t.worker = null;
+        Runnable write;
+        synchronized (this) {
+            t.rateControl = null;
+            t.speedBps = 0;
+            activeConns.remove(t.id);
+            t.worker = null;
+            if (!ST_CANCELLED.equals(t.status)) {
+                if (t.previewable() && !t.resumePending && t.actualSha256.isEmpty()) refreshPreview(t);
+                write = finishReleaseLocked(t);
+            } else {
+                write = null;
+            }
+        }
+        if (write == null) {
+            discardCancelled(t);
+            synchronized (this) { write = finishReleaseLocked(t); }
+        }
+        write.run();
+        pump();
+    }
+
+    private Runnable finishReleaseLocked(Task t) {
         t.localOnly = false;
         t.reserved = false;
-        if (ST_CANCELLED.equals(t.status)) discardCancelled(t);
         if (t.resumePending && enabled && !shutdown && (ST_PAUSED.equals(t.status) || ST_CANCELLED.equals(t.status))) {
             t.status = ST_QUEUED;
             t.errorCode = t.message = "";
         }
         t.resumePending = false;
-        saveMeta(t);
-        pump();
+        return snapshotWrite(t);
     }
 
     private static long usableSpace(File dir) {
@@ -1190,19 +1319,30 @@ public final class GeneralDownloadManager {
         t.status = ST_DONE;
     }
 
+    private void markPublishedMissing(Task t, String uri, String displayName) {
+        t.sealed = "";
+        t.productUri = uri;
+        t.filename = displayName;
+        t.message = "成品已发布，但文件已被移动或删除";
+        t.errorCode = "";
+        if (t.completedAt == 0) t.completedAt = System.currentTimeMillis();
+        t.status = ST_DONE;
+    }
+
     private boolean restoreIndex(Task t, GeneralStore store) {
-        String uri = store.publishedUri();
-        String name = store.publishedName();
+        String uri = store.indexedUri();
+        String name = store.indexedName();
         if (uri == null || !uri.startsWith("content://media/") || name == null || name.isEmpty()) return false;
-        // Verify the MediaStore row still exists and is not a leftover pending row before claiming completion.
-        android.content.ContentResolver cr = context.getContentResolver();
-        try (android.database.Cursor c = cr.query(Uri.parse(uri), new String[]{"is_pending"},
-                null, null, null)) {
-            if (c == null || !c.moveToFirst() || c.getColumnCount() != 1 || c.isNull(0) || c.getInt(0) != 0)
-                throw new IllegalStateException("unverified publication");
+        PublicationStoreSupport.ReceiptStatus st = store.receiptStatus();
+        if (st == PublicationStoreSupport.ReceiptStatus.PRESENT) {
+            markPublished(t, uri, name);
+            return true;
         }
-        markPublished(t, uri, name);
-        return true;
+        if (st == PublicationStoreSupport.ReceiptStatus.MISSING_AFTER_PUBLISH) {
+            markPublishedMissing(t, uri, name);
+            return true;
+        }
+        throw new IllegalStateException("unverified publication");
     }
 
     private void recoverPendingPublications() {
@@ -1213,7 +1353,7 @@ public final class GeneralDownloadManager {
             if (!Publication.journal(d).exists() && (task == null || ST_DONE.equals(task.status))) continue;
             try {
                 GeneralStore store = new GeneralStore(context, d.getName());
-                Publication.State recovered = Publication.recover(d, store);
+                Publication.State recovered = store.reconcile();
                 if (recovered == Publication.State.CHECK) {
                     lastPersistenceError = "部分任务的发布恢复未完成，请打开任务页核对成品。";
                 } else if (task != null && restoreIndex(task, store)) {

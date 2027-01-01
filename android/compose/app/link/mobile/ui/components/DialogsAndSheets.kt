@@ -319,7 +319,7 @@ internal fun LinkDialogsAndSheets(
                         ) {
                             val tq = curCard?.multiTargetQuality ?: 0
                             Text("批量画质:", style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
-                            listOf(0, 80, 64, 32).forEach { q ->
+                            listOf(0, 120, 116, 112, 80, 64, 32).forEach { q ->
                                 val label = BiliMultiSelect.TargetQuality(q).shortLabel()
                                 LumaPickerChip(
                                     selected = tq == q,

@@ -13,8 +13,16 @@ public final class BiliPgcPlanChecks {
     public static void main(String[] args) throws Exception {
         String url = PublicMedia.pgcRequestUrl(12345L, 67890L, "BV1xx411c7mD", 80);
         check(url.contains("ep_id=12345") && url.contains("cid=67890")
-                && url.contains("bvid=BV1xx411c7mD") && url.contains("fnval=16"),
-                "requestUrl carries ep/cid/bvid/fnval");
+                && url.contains("bvid=BV1xx411c7mD") && url.contains("qn=80")
+                && url.contains("fnver=0") && url.contains("fnval=144") && url.contains("fourk=1"),
+                "requestUrl carries ep/cid/bvid/qn/fnver/fnval/fourk");
+        String urlAuto = PublicMedia.pgcRequestUrl(12345L, 67890L, "BV1xx411c7mD", 0);
+        check(urlAuto.contains("qn=120") && urlAuto.contains("fnver=0")
+                && urlAuto.contains("fnval=144") && urlAuto.contains("fourk=1"),
+                "requestUrl auto defaults to qn=120 with 4K dash flags");
+        String url4k = PublicMedia.pgcRequestUrl(12345L, 67890L, "BV1xx411c7mD", 120);
+        check(url4k.contains("qn=120") && url4k.contains("fnval=144") && url4k.contains("fourk=1"),
+                "requestUrl carries qn=120");
         check("https://www.bilibili.com/bangumi/play/ep12345".equals(PublicMedia.pgcReferer(12345L)),
                 "referer is bangumi play url");
 
@@ -80,6 +88,37 @@ public final class BiliPgcPlanChecks {
                 "PGC RecoveryPlan encode/read round-trip and identity");
         check(RecoveryPlan.read("1:PGC:12345:64:bad", false, false).kind
                         == RecoveryPlan.Kind.UNKNOWN, "malformed PGC plan rejected");
+
+        JSONObject videoInfo4k = new JSONObject()
+                .put("quality", 120)
+                .put("dash", new JSONObject()
+                        .put("duration", 100)
+                        .put("video", new org.json.JSONArray()
+                                .put(new JSONObject().put("id", 120).put("codecs", "hev1.1.6.L150.90")
+                                        .put("bandwidth", 8000000)
+                                        .put("baseUrl", "https://upos-sz-mirror.cos.bilivideo.com/4k.m4s"))
+                                .put(new JSONObject().put("id", 80).put("codecs", "avc1.640028")
+                                        .put("bandwidth", 2500000)
+                                        .put("baseUrl", "https://upos-sz-mirror.cos.bilivideo.com/1080.m4s")))
+                        .put("audio", new org.json.JSONArray()
+                                .put(new JSONObject().put("id", 30280).put("codecs", "mp4a.40.2")
+                                        .put("bandwidth", 192000)
+                                        .put("baseUrl", "https://upos-sz-mirror.cos.bilivideo.com/a.m4s"))));
+        JSONObject shape4k = new JSONObject().put("code", 0).put("result",
+                new JSONObject().put("video_info", videoInfo4k).put("play_video_type", "whole"));
+        PublicMedia.Stream s4k = new PublicMedia.Stream(PublicMedia.pgcVideoInfo(shape4k), 0);
+        check(s4k.quality == 120 && s4k.url.endsWith("/4k.m4s") && "超清 4K".equals(s4k.choices.get(120))
+                && s4k.size == -1L && "H.265".equals(s4k.videoCodec),
+                "PGC 4K HEVC auto-selected with fallback label and codec metadata");
+        PublicMedia.Stream s4kSwitched = s4k.switchQuality(80, s4k.fetchedAtMs + 1000L);
+        check(s4kSwitched != null && s4kSwitched != s4k && s4kSwitched.quality == 80
+                && "H.264".equals(s4kSwitched.videoCodec) && s4kSwitched.size == -1L,
+                "PGC DASH instant switchQuality returns immutable H.264 stream");
+        RecoveryPlan rp4k = RecoveryPlan.pgc(12345L, 120, true);
+        RecoveryPlan rp4kRoundTrip = RecoveryPlan.read(rp4k.encode(), false, false);
+        check(rp4kRoundTrip.kind == RecoveryPlan.Kind.PGC && rp4kRoundTrip.epId == 12345L
+                && rp4kRoundTrip.quality == 120 && rp4kRoundTrip.separateAudio,
+                "PGC 4K RecoveryPlan encode/read round-trip");
 
         System.out.println("PASS " + passed + " BiliPgcPlanChecks");
     }

@@ -142,7 +142,7 @@ public class PublicationChecks implements Publication.Store {
             check(Publication.recover(folder,this)==Publication.State.SAVED && releases==1);
         }
     }
-    static void movedAfterIndex(File folder,boolean keepSource)throws Exception {
+    static void indexedRecoveryProtectsSource(File folder,boolean keepSource)throws Exception {
         PublicationChecks store=new PublicationChecks(){
             public String indexedUri(){return indexed;}
             public String indexedName(){return "sample (1).mp4";}
@@ -152,18 +152,32 @@ public class PublicationChecks implements Publication.Store {
             new Publication(folder,"sample.mp4").create(store,out->out.write(DATA));
             throw new AssertionError("expected interrupted cleanup");
         } catch(IOException expected){check(store.committed);}
+        ByteArrayOutputStream original=store.bytes;
         store.bytes=null;
         if(keepSource)Files.write(folder.toPath().resolve("primary"),DATA);
         store.indexed=URI+"/other";
         check(Publication.recover(folder,store)==Publication.State.CHECK);
         store.indexed=URI;
+        if(keepSource) {
+            for(String fault:new String[]{"missing","changed","nullIn","permission"}) {
+                store.fault=fault;
+                if(fault.equals("changed")) {
+                    store.bytes=new ByteArrayOutputStream();
+                    store.bytes.write(new byte[]{9,8,6});
+                } else if(!fault.equals("missing"))store.bytes=original;
+                check(Publication.recover(folder,store)==Publication.State.CHECK);
+                check(store.staged && Publication.journal(folder).exists() && store.openInputs==0);
+                check(Arrays.equals(DATA,Files.readAllBytes(folder.toPath().resolve("primary"))));
+                check(store.inserts==1 && store.releases==1);
+            }
+        }
         store.fault="commitMemory";
         check(Publication.recover(folder,store)==Publication.State.CHECK && !store.committed);
         check(Publication.journal(folder).exists() && store.staged==keepSource);
         store.fault="";
         check(Publication.recover(folder,store)==Publication.State.SAVED);
         check(store.committed && !store.staged && store.inserts==1 && store.releases==1);
-        check(!Publication.journal(folder).exists() && store.bytes==null);
+        check(!Publication.journal(folder).exists() && store.bytes==(keepSource?original:null));
     }
 
     static void indexOutage(File folder)throws Exception {
@@ -268,7 +282,7 @@ public class PublicationChecks implements Publication.Store {
         File outage=Files.createTempDirectory(Paths.get(args[0]),"indexOutage").toFile();
         indexOutage(outage);
         for(boolean keep:new boolean[]{true,false})
-            movedAfterIndex(Files.createTempDirectory(Paths.get(args[0]),"moved").toFile(),keep);
+            indexedRecoveryProtectsSource(Files.createTempDirectory(Paths.get(args[0]),"moved").toFile(),keep);
         File broken=Files.createTempDirectory(Paths.get(args[0]),"broken").toFile();
         Files.write(Publication.journal(broken).toPath(),new byte[]{1,2});
         PublicationChecks store=new PublicationChecks();

@@ -192,9 +192,10 @@ final class ComicPublishBridge {
                 .toString().replace("-", "");
         ComicStore store = new ComicStore(context, id);
         File folder = store.folder;
-        if (Publication.recover(folder, store) == Publication.State.CHECK)
+        if (store.reconcile() == Publication.State.CHECK)
             throw new IOException("上次发布尚待核对");
-        if (store.publishedUri() == null) {
+        boolean alreadyIndexed = store.indexedUri() != null;
+        if (!alreadyIndexed) {
             Publication.require(archive.isFile());
             if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("无法创建发布目录");
             File primary = new File(folder, "primary");
@@ -207,9 +208,18 @@ final class ComicPublishBridge {
             p.create(store, out -> Files.copy(primary.toPath(), out));
         }
         // Publication.create returns a display name. Only the committed index supplies the URI.
-        String uri = store.publishedUri();
-        String name = store.publishedName();
+        String uri = store.indexedUri();
+        String name = store.indexedName();
         Publication.require(uri != null && name != null);
+        if (alreadyIndexed) {
+            PublicationStoreSupport.ReceiptStatus st = store.receiptStatus();
+            if (st == PublicationStoreSupport.ReceiptStatus.MISSING_AFTER_PUBLISH) {
+                throw new IOException("成品已发布，但文件已被移动或删除");
+            }
+            if (st == PublicationStoreSupport.ReceiptStatus.UNAVAILABLE) {
+                throw new IOException("存储提供方暂时不可用，请稍后重试");
+            }
+        }
         try (InputStream in = store.input(uri)) {
             Publication.require(digest.equals(ComicPlan.sha256Stream(in)));
         }

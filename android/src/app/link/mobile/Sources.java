@@ -337,7 +337,8 @@ final class Sources {
         if("https://www.douyin.com/".equals(referer)) {
             return h.equals("aweme.snssdk.com") || h.equals("byteimg.com") || h.endsWith(".byteimg.com")
                 || h.equals("douyinpic.com") || h.endsWith(".douyinpic.com")
-                || h.equals("douyinvod.com") || h.endsWith(".douyinvod.com");
+                || h.equals("douyinvod.com") || h.endsWith(".douyinvod.com")
+                || h.equals("365yg.com") || h.endsWith(".365yg.com");
         }
         if("https://www.xiaohongshu.com/".equals(referer)) {
             return h.equals("ci.xiaohongshu.com") || h.endsWith(".xhscdn.com");

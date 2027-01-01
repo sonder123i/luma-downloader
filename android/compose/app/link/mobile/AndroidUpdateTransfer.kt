@@ -33,6 +33,7 @@ internal data class AndroidUpdateTransferSnapshot(
 internal class AndroidUpdateTransferException(
     message: String,
     val retryable: Boolean,
+    val needsFullStream: Boolean = false,
 ) : IOException(message)
 
 /**
@@ -51,7 +52,22 @@ internal class AndroidUpdateTransfer {
     private val calls = ConcurrentHashMap.newKeySet<Call>()
     @Volatile private var cancelled = false
 
-    private val client by lazy {
+    private var wifiClient: OkHttpClient? = null
+    private val client get() = wifiClient ?: defaultClient
+
+    fun bindWifi(network: android.net.Network?) {
+        wifiClient = network?.let {
+            defaultClient.newBuilder()
+                .socketFactory(it.socketFactory)
+                .dns(object : okhttp3.Dns {
+                    override fun lookup(hostname: String) = it.getAllByName(hostname).toList()
+                })
+                .connectionPool(okhttp3.ConnectionPool())
+                .build()
+        }
+    }
+
+    private val defaultClient by lazy {
         OkHttpClient.Builder()
             .followRedirects(true)
             .followSslRedirects(true)
@@ -68,13 +84,11 @@ internal class AndroidUpdateTransfer {
             .build()
     }
 
-    private val probeClient by lazy {
-        client.newBuilder()
-            .callTimeout(5, TimeUnit.SECONDS)
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(4, TimeUnit.SECONDS)
-            .build()
-    }
+    private val probeClient get() = client.newBuilder()
+        .callTimeout(5, TimeUnit.SECONDS)
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .build()
 
     fun resetCancellation() {
         cancelled = false
@@ -85,6 +99,18 @@ internal class AndroidUpdateTransfer {
         calls.toList().forEach { it.cancel() }
     }
 
+    fun fullStream(part: File, meta: File, manifest: AndroidUpdateManifest) {
+        RandomAccessFile(part, "rw").use { it.setLength(manifest.size) }
+        saveSegments(meta, manifest.size, manifest.sha256, listOf(Segment(0, manifest.size, 0)))
+    }
+
+    fun seed(base: File, part: File, meta: File, manifest: AndroidUpdateManifest): Long {
+        val rows = manifest.delta.seed(base, part, manifest.size) { cancelled }
+        val segments = rows.map { Segment(it[0], it[1], it[2]) }
+        saveSegments(meta, manifest.size, manifest.sha256, segments)
+        return segments.sumOf { it.done }
+    }
+
     fun inspect(
         part: File,
         meta: File,
@@ -93,7 +119,7 @@ internal class AndroidUpdateTransfer {
     ): AndroidUpdateTransferSnapshot {
         val segments = loadSegments(meta, expectedSize, expectedSha256)
             ?: return AndroidUpdateTransferSnapshot(0, expectedSize)
-        if (!part.isFile) return AndroidUpdateTransferSnapshot(0, expectedSize)
+        if (!part.isFile || part.length() != expectedSize) return AndroidUpdateTransferSnapshot(0, expectedSize)
         return AndroidUpdateTransferSnapshot(segments.sumOf { it.done }, expectedSize)
     }
 
@@ -168,6 +194,8 @@ internal class AndroidUpdateTransfer {
         var lastReportedBytes = totalDone.get()
         var lastReportedAt = SystemClock.elapsedRealtime()
         var lastSpeed = 0L
+        var sampleStarted = false
+        var lastProgressEmitAt = 0L
 
         fun persist(forceFile: Boolean) {
             if (forceFile) {
@@ -191,25 +219,49 @@ internal class AndroidUpdateTransfer {
                                 manifest = manifest,
                                 output = output,
                                 fileLock = fileLock,
+                                onSwitch = {
+                                    synchronized(stateLock) {
+                                        lastSpeed = 0L
+                                        sampleStarted = false
+                                        lastReportedAt = SystemClock.elapsedRealtime()
+                                        lastReportedBytes = totalDone.get()
+                                        onStatus("已切换下载线路")
+                                    }
+                                },
                                 onChunk = { count ->
-                                    val done = synchronized(stateLock) {
+                                    synchronized(stateLock) {
                                         segment.done += count
-                                        val current = totalDone.addAndGet(count.toLong())
+                                        val done = totalDone.addAndGet(count.toLong())
                                         val now = SystemClock.elapsedRealtime()
                                         if (now - lastPersist >= 1500L) {
                                             lastPersist = now
                                             saveSegments(meta, total, manifest.sha256, segments)
                                         }
-                                        current
-                                    }
-                                    val now = SystemClock.elapsedRealtime()
-                                    val elapsed = now - lastReportedAt
-                                    if (elapsed >= 250L) {
-                                        val delta = (done - lastReportedBytes).coerceAtLeast(0L)
-                                        lastSpeed = delta * 1000L / elapsed
-                                        lastReportedBytes = done
-                                        lastReportedAt = now
-                                        onProgress(done, total, lastSpeed)
+                                        // Start the speed clock on the first received byte so TLS/connect
+                                        // latency does not produce absurdly low initial speeds and ETAs.
+                                        if (!sampleStarted) {
+                                            sampleStarted = true
+                                            lastReportedAt = now
+                                            lastReportedBytes = done
+                                            lastProgressEmitAt = now
+                                            onProgress(done, total, 0L)
+                                            return@synchronized
+                                        }
+                                        val elapsed = now - lastReportedAt
+                                        val delta = done - lastReportedBytes
+                                        if ((lastSpeed == 0L && ((elapsed >= 800L && delta >= 8192L) || elapsed >= 1500L)) ||
+                                            (lastSpeed > 0L && elapsed >= 500L)
+                                        ) {
+                                            val speed = if (elapsed > 0L) delta * 1000L / elapsed else 0L
+                                            lastSpeed = if (lastSpeed == 0L) speed else (lastSpeed * 3 + speed) / 4
+                                            lastReportedBytes = done
+                                            lastReportedAt = now
+                                            lastProgressEmitAt = now
+                                            onProgress(done, total, lastSpeed)
+                                        } else if (now - lastProgressEmitAt >= 500L) {
+                                            lastProgressEmitAt = now
+                                            onProgress(done, total, lastSpeed)
+                                        }
                                     }
                                 },
                             )
@@ -236,6 +288,7 @@ internal class AndroidUpdateTransfer {
         manifest: AndroidUpdateManifest,
         output: RandomAccessFile,
         fileLock: Any,
+        onSwitch: () -> Unit,
         onChunk: (Int) -> Unit,
     ) {
         var cursor = mirrorOffset % mirrors.size
@@ -265,11 +318,12 @@ internal class AndroidUpdateTransfer {
                 failures = 0
             } else {
                 failures++
-                cursor++
             }
             if (failures >= mirrors.size * 2) {
                 throw lastFailure
             }
+            cursor++
+            if (mirrors.size > 1) onSwitch()
         }
     }
 
@@ -306,6 +360,7 @@ internal class AndroidUpdateTransfer {
                 } else if (response.code == 200 && absoluteStart == 0L && segment.end == manifest.size) {
                     // A single-stream fallback is safe only when this is the complete APK from byte zero.
                 } else {
+                    if (response.code == 200) throw AndroidUpdateTransferException("线路不支持分段下载。", false, needsFullStream = true)
                     val retryable = response.code == 408 || response.code == 429 || response.code in 500..599
                     throw AndroidUpdateTransferException(
                         when (response.code) {
@@ -331,7 +386,7 @@ internal class AndroidUpdateTransfer {
                     if (read < 0) break
                     if (read == 0) continue
                     synchronized(fileLock) {
-                        output.seek(absoluteStart + segment.done)
+                        output.seek(segment.start + segment.done)
                         output.write(buffer, 0, read)
                     }
                     onChunk(read)
@@ -351,7 +406,7 @@ internal class AndroidUpdateTransfer {
     ): List<Segment> {
         part.parentFile?.mkdirs()
         val restored = loadSegments(meta, total, sha256)
-        if (restored != null && part.isFile) return restored
+        if (restored != null && part.isFile && part.length() == total) return restored
         meta.delete()
         val count = if (total >= 8L * 1024L * 1024L) 4 else 1
         val segments = (0 until count).map { index ->

@@ -867,7 +867,8 @@ final class SegmentedRangeDownloader {
         }
 
         boolean sleepRetry(int attempt) {
-            long retryDeadline=System.nanoTime()+RETRY_DELAY_MS*attempt*1_000_000L;
+            long delayMs=RetryBudget.computeBackoffMs(attempt,0L,500L,2_400L);
+            long retryDeadline=System.nanoTime()+delayMs*1_000_000L;
             while(!stop.get()) {
                 if(hook.cancelled() || Thread.currentThread().isInterrupted())return false;
                 long leftRetry=(retryDeadline-System.nanoTime())/1_000_000L;

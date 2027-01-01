@@ -206,6 +206,68 @@ public final class CnMediaChecks {
                 + "\"item_list\":[{\"aweme_id\":\"7123456789012345681\",\"desc\":\"公开视频\",\"video\":{\"duration\":12000,\"play_addr\":{\"url_list\":[\"https://v3.douyinvod.com/v.mp4\"]}}}]}}}}</script>";
         Post vp = CnMediaParser.parseDouyinHtml(ref, videoHtml, null, () -> false);
         check(vp.type == PostType.VIDEO && vp.items.size() == 1 && "00:12".equals(vp.durationLabel()), "dy video");
+
+        // Slidesinfo enrichment when /share/video/ omits live-photo video entries
+        String staticOnlyHtml = "<script>window._ROUTER_DATA = {\"loaderData\":{\"note_page\":{\"videoInfoRes\":{"
+                + "\"item_list\":[{\"aweme_id\":\"7123456789012345681\",\"desc\":\"完整标题不含截断\",\"author\":{\"nickname\":\"作者A\"},"
+                + "\"images\":["
+                + "{\"uri\":\"img1\",\"width\":1080,\"height\":1440,\"url_list\":[\"https://p3.douyinpic.com/a1.jpg\"]},"
+                + "{\"uri\":\"img2\",\"width\":1080,\"height\":1440,\"url_list\":[\"https://p3.douyinpic.com/a2.jpg\"]}"
+                + "]}]}}}}</script>";
+        String slidesJson = "{\"aweme_details\":[{\"aweme_id\":\"7123456789012345681\",\"desc\":\"截断……版本过低\",\"images\":["
+                + "{\"uri\":\"img1\",\"clip_type\":2,\"url_list\":[\"https://p3.douyinpic.com/a1.jpg\"]},"
+                + "{\"uri\":\"img2\",\"clip_type\":4,\"url_list\":[\"https://p3.douyinpic.com/a2.jpg\"],"
+                + "\"video\":{\"play_addr\":{\"uri\":\"lv_s2\",\"url_list\":[\"https://api-play-hl.amemv.com/aweme/v1/play/\",\"https://v5-default.365yg.com/live2.mp4?sig=ok\"]}}}"
+                + "]}]}";
+        AtomicInteger slidesCalls = new AtomicInteger();
+        Transport slidesTx = (u, h, c) -> {
+            slidesCalls.incrementAndGet();
+            check(u.contains("/web/api/v2/aweme/slidesinfo/"), "slidesinfo endpoint called: " + u);
+            return fakeResp(200, slidesJson.getBytes(StandardCharsets.UTF_8), "application/json; charset=utf-8");
+        };
+        Post enriched = CnMediaParser.parseDouyinHtml(ref, staticOnlyHtml, slidesTx, () -> false);
+        check(slidesCalls.get() == 1, "slidesinfo called once");
+        check("完整标题不含截断".equals(enriched.title), "full share-page title preserved");
+        check(enriched.items.size() == 3, "2 static + 1 live=" + enriched.items.size());
+        check(enriched.items.get(2).kind == MediaKind.LIVE && enriched.items.get(2).ordinal == 2, "live ordinal 2");
+        check(enriched.items.get(2).candidates.size() == 1
+                && enriched.items.get(2).candidates.get(0).startsWith("https://v5-default.365yg.com/live2.mp4"),
+                "only trusted 365yg candidate kept");
+
+        // play_addr_h264 fallback when play_addr has only non-whitelisted hosts
+        String h264Json = "{\"aweme_details\":[{\"aweme_id\":\"7123456789012345681\",\"images\":["
+                + "{\"uri\":\"img1\"},"
+                + "{\"uri\":\"img2\",\"video\":{\"play_addr\":{\"uri\":\"lv_p\",\"url_list\":[\"https://api-play-hl.amemv.com/aweme/v1/play/\"]},"
+                + "\"play_addr_h264\":{\"uri\":\"lv_h264\",\"url_list\":[\"https://v11-default.365yg.com/live2-h264.mp4\"]}}}"
+                + "]}]}";
+        Post h264Post = CnMediaParser.parseDouyinHtml(ref, staticOnlyHtml,
+                (u, h, c) -> fakeResp(200, h264Json.getBytes(StandardCharsets.UTF_8), "application/json"), () -> false);
+        check(h264Post.items.size() == 3 && h264Post.items.get(2).candidates.get(0).contains("v11-default.365yg.com"),
+                "play_addr_h264 fallback works");
+
+        // Mismatched aweme_id in slidesinfo degrades silently to static images
+        String wrongSlides = slidesJson.replace("7123456789012345681", "9999999999999999999");
+        Post degradedId = CnMediaParser.parseDouyinHtml(ref, staticOnlyHtml,
+                (u, h, c) -> fakeResp(200, wrongSlides.getBytes(StandardCharsets.UTF_8), "application/json"), () -> false);
+        check(degradedId.items.size() == 2, "mismatched slidesinfo aweme_id ignored");
+
+        // HTTP 500 or non-JSON slidesinfo degrades silently to static images
+        Post degradedErr = CnMediaParser.parseDouyinHtml(ref, staticOnlyHtml,
+                (u, h, c) -> fakeResp(500, "<html>err</html>".getBytes(StandardCharsets.UTF_8), "text/html"), () -> false);
+        check(degradedErr.items.size() == 2, "failed slidesinfo degrades silently");
+
+        // HTTP 429 from slidesinfo must propagate RATE_LIMITED
+        checkThrows(Code.RATE_LIMITED, () -> CnMediaParser.parseDouyinHtml(ref, staticOnlyHtml,
+                (u, h, c) -> fakeResp(429, new byte[0], headersOf("Retry-After", "12")), () -> false),
+                "slidesinfo 429 propagated");
+
+        // Share page that already has live video must not call slidesinfo
+        AtomicInteger skippedSlides = new AtomicInteger();
+        CnMediaParser.parseDouyinHtml(ref, galleryHtml, (u, h, c) -> {
+            skippedSlides.incrementAndGet();
+            return fakeResp(500, new byte[0], "text/plain");
+        }, () -> false);
+        check(skippedSlides.get() == 0, "slidesinfo skipped when video already present");
     }
 
     private static void testXiaohongshuParsing() throws Exception {
@@ -397,6 +459,15 @@ public final class CnMediaChecks {
         check(CnMediaGuard.isBlockedHostLiteral("192.168.1.1"), "lan blocked");
         check(CnMediaGuard.isBlockedHostLiteral("localhost"), "localhost blocked");
         check(!CnMediaGuard.isAllowedMediaHost(Site.XIAOHONGSHU, "xhscdn.com.evil.org"), "pseudo cdn blocked");
+        check(CnMediaGuard.isAllowedMediaHost(Site.DOUYIN, "v5-default.365yg.com"), "dy 365yg allowed");
+        check(!CnMediaGuard.isAllowedMediaHost(Site.DOUYIN, "365yg.com.evil.org"), "dy pseudo 365yg blocked");
+        check(!CnMediaGuard.isAllowedMediaHost(Site.DOUYIN, "not365yg.com"), "dy suffix 365yg blocked");
+        check(Sources.trustedCnCdn(java.net.URI.create("https://v5-se-ex-mc-default.365yg.com/live.mp4"),
+                "https://www.douyin.com/"), "TransferService trustedCnCdn allows 365yg for douyin");
+        check(!Sources.trustedCnCdn(java.net.URI.create("https://v5-default.365yg.com/live.mp4"),
+                "https://www.xiaohongshu.com/"), "TransferService blocks cross-site 365yg referer");
+        check(!Sources.trustedCnCdn(java.net.URI.create("https://365yg.com.evil.org/live.mp4"),
+                "https://www.douyin.com/"), "TransferService blocks pseudo 365yg");
     }
 
     private static void deleteRecursive(File f) {

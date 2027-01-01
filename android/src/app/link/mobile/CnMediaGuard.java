@@ -65,7 +65,7 @@ public final class CnMediaGuard {
             "douyin.com", "www.douyin.com", "m.douyin.com",
             "iesdouyin.com", "www.iesdouyin.com");
     public static final List<String> DOUYIN_MEDIA_DOMAINS =
-            Arrays.asList("byteimg.com", "douyinpic.com", "douyinvod.com");
+            Arrays.asList("byteimg.com", "douyinpic.com", "douyinvod.com", "365yg.com");
     public static final Set<String> DOUYIN_REDIRECT_MEDIA_HOSTS = setOf("aweme.snssdk.com");
 
     public static final Set<String> XHS_PAGE_HOSTS = setOf(

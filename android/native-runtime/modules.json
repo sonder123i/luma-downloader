@@ -5,7 +5,7 @@
     "arm64-v8a": {
       "Cryptodome/Cipher/_ARC4.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -29,7 +29,7 @@
       },
       "Cryptodome/Cipher/_Salsa20.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -54,7 +54,7 @@
       },
       "Cryptodome/Cipher/_chacha20.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -78,7 +78,7 @@
       },
       "Cryptodome/Cipher/_pkcs1_decode.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -102,7 +102,7 @@
       },
       "Cryptodome/Cipher/_raw_aes.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -126,7 +126,7 @@
       },
       "Cryptodome/Cipher/_raw_arc2.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -150,7 +150,7 @@
       },
       "Cryptodome/Cipher/_raw_blowfish.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -174,7 +174,7 @@
       },
       "Cryptodome/Cipher/_raw_cast.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -198,7 +198,7 @@
       },
       "Cryptodome/Cipher/_raw_cbc.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -222,7 +222,7 @@
       },
       "Cryptodome/Cipher/_raw_cfb.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -246,7 +246,7 @@
       },
       "Cryptodome/Cipher/_raw_ctr.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -270,7 +270,7 @@
       },
       "Cryptodome/Cipher/_raw_des.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -295,7 +295,7 @@
       },
       "Cryptodome/Cipher/_raw_des3.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -320,7 +320,7 @@
       },
       "Cryptodome/Cipher/_raw_ecb.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -344,7 +344,7 @@
       },
       "Cryptodome/Cipher/_raw_eksblowfish.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -368,7 +368,7 @@
       },
       "Cryptodome/Cipher/_raw_ocb.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -392,7 +392,7 @@
       },
       "Cryptodome/Cipher/_raw_ofb.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -416,7 +416,7 @@
       },
       "Cryptodome/Hash/_BLAKE2b.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -440,7 +440,7 @@
       },
       "Cryptodome/Hash/_BLAKE2s.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -464,7 +464,7 @@
       },
       "Cryptodome/Hash/_MD2.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -488,7 +488,7 @@
       },
       "Cryptodome/Hash/_MD4.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -512,7 +512,7 @@
       },
       "Cryptodome/Hash/_MD5.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -536,7 +536,7 @@
       },
       "Cryptodome/Hash/_RIPEMD160.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -560,7 +560,7 @@
       },
       "Cryptodome/Hash/_SHA1.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -584,7 +584,7 @@
       },
       "Cryptodome/Hash/_SHA224.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -608,7 +608,7 @@
       },
       "Cryptodome/Hash/_SHA256.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -632,7 +632,7 @@
       },
       "Cryptodome/Hash/_SHA384.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -656,7 +656,7 @@
       },
       "Cryptodome/Hash/_SHA512.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -680,7 +680,7 @@
       },
       "Cryptodome/Hash/_ghash_portable.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -704,7 +704,7 @@
       },
       "Cryptodome/Hash/_keccak.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -728,7 +728,7 @@
       },
       "Cryptodome/Hash/_poly1305.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -752,7 +752,7 @@
       },
       "Cryptodome/Math/_modexp.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -777,7 +777,7 @@
       },
       "Cryptodome/Protocol/_scrypt.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -801,7 +801,7 @@
       },
       "Cryptodome/PublicKey/_curve25519.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -825,7 +825,7 @@
       },
       "Cryptodome/PublicKey/_curve448.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -850,7 +850,7 @@
       },
       "Cryptodome/PublicKey/_ec_ws.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -878,7 +878,7 @@
       },
       "Cryptodome/PublicKey/_ed25519.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -902,7 +902,7 @@
       },
       "Cryptodome/PublicKey/_ed448.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -927,7 +927,7 @@
       },
       "Cryptodome/Util/_cpuid_c.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -951,7 +951,7 @@
       },
       "Cryptodome/Util/_strxor.abi3.so": {
         "args": [
-          "--target=aarch64-linux-android31",
+          "--target=aarch64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -977,7 +977,7 @@
     "armeabi-v7a": {
       "Cryptodome/Cipher/_ARC4.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1000,7 +1000,7 @@
       },
       "Cryptodome/Cipher/_Salsa20.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1024,7 +1024,7 @@
       },
       "Cryptodome/Cipher/_chacha20.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1047,7 +1047,7 @@
       },
       "Cryptodome/Cipher/_pkcs1_decode.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1070,7 +1070,7 @@
       },
       "Cryptodome/Cipher/_raw_aes.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1093,7 +1093,7 @@
       },
       "Cryptodome/Cipher/_raw_arc2.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1116,7 +1116,7 @@
       },
       "Cryptodome/Cipher/_raw_blowfish.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1139,7 +1139,7 @@
       },
       "Cryptodome/Cipher/_raw_cast.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1162,7 +1162,7 @@
       },
       "Cryptodome/Cipher/_raw_cbc.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1185,7 +1185,7 @@
       },
       "Cryptodome/Cipher/_raw_cfb.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1208,7 +1208,7 @@
       },
       "Cryptodome/Cipher/_raw_ctr.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1231,7 +1231,7 @@
       },
       "Cryptodome/Cipher/_raw_des.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1255,7 +1255,7 @@
       },
       "Cryptodome/Cipher/_raw_des3.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1279,7 +1279,7 @@
       },
       "Cryptodome/Cipher/_raw_ecb.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1302,7 +1302,7 @@
       },
       "Cryptodome/Cipher/_raw_eksblowfish.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1325,7 +1325,7 @@
       },
       "Cryptodome/Cipher/_raw_ocb.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1348,7 +1348,7 @@
       },
       "Cryptodome/Cipher/_raw_ofb.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1371,7 +1371,7 @@
       },
       "Cryptodome/Hash/_BLAKE2b.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1394,7 +1394,7 @@
       },
       "Cryptodome/Hash/_BLAKE2s.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1417,7 +1417,7 @@
       },
       "Cryptodome/Hash/_MD2.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1440,7 +1440,7 @@
       },
       "Cryptodome/Hash/_MD4.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1463,7 +1463,7 @@
       },
       "Cryptodome/Hash/_MD5.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1486,7 +1486,7 @@
       },
       "Cryptodome/Hash/_RIPEMD160.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1509,7 +1509,7 @@
       },
       "Cryptodome/Hash/_SHA1.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1532,7 +1532,7 @@
       },
       "Cryptodome/Hash/_SHA224.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1555,7 +1555,7 @@
       },
       "Cryptodome/Hash/_SHA256.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1578,7 +1578,7 @@
       },
       "Cryptodome/Hash/_SHA384.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1601,7 +1601,7 @@
       },
       "Cryptodome/Hash/_SHA512.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1624,7 +1624,7 @@
       },
       "Cryptodome/Hash/_ghash_portable.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1647,7 +1647,7 @@
       },
       "Cryptodome/Hash/_keccak.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1670,7 +1670,7 @@
       },
       "Cryptodome/Hash/_poly1305.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1693,7 +1693,7 @@
       },
       "Cryptodome/Math/_modexp.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1717,7 +1717,7 @@
       },
       "Cryptodome/Protocol/_scrypt.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1740,7 +1740,7 @@
       },
       "Cryptodome/PublicKey/_curve25519.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1763,7 +1763,7 @@
       },
       "Cryptodome/PublicKey/_curve448.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1787,7 +1787,7 @@
       },
       "Cryptodome/PublicKey/_ec_ws.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1814,7 +1814,7 @@
       },
       "Cryptodome/PublicKey/_ed25519.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1837,7 +1837,7 @@
       },
       "Cryptodome/PublicKey/_ed448.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1861,7 +1861,7 @@
       },
       "Cryptodome/Util/_cpuid_c.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1884,7 +1884,7 @@
       },
       "Cryptodome/Util/_strxor.abi3.so": {
         "args": [
-          "--target=armv7a-linux-androideabi31",
+          "--target=armv7a-linux-androideabi29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1909,7 +1909,7 @@
     "x86": {
       "Cryptodome/Cipher/_ARC4.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1936,7 +1936,7 @@
       },
       "Cryptodome/Cipher/_Salsa20.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1964,7 +1964,7 @@
       },
       "Cryptodome/Cipher/_chacha20.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -1991,7 +1991,7 @@
       },
       "Cryptodome/Cipher/_pkcs1_decode.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2018,7 +2018,7 @@
       },
       "Cryptodome/Cipher/_raw_aes.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2045,7 +2045,7 @@
       },
       "Cryptodome/Cipher/_raw_aesni.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2073,7 +2073,7 @@
       },
       "Cryptodome/Cipher/_raw_arc2.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2100,7 +2100,7 @@
       },
       "Cryptodome/Cipher/_raw_blowfish.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2127,7 +2127,7 @@
       },
       "Cryptodome/Cipher/_raw_cast.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2154,7 +2154,7 @@
       },
       "Cryptodome/Cipher/_raw_cbc.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2181,7 +2181,7 @@
       },
       "Cryptodome/Cipher/_raw_cfb.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2208,7 +2208,7 @@
       },
       "Cryptodome/Cipher/_raw_ctr.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2235,7 +2235,7 @@
       },
       "Cryptodome/Cipher/_raw_des.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2263,7 +2263,7 @@
       },
       "Cryptodome/Cipher/_raw_des3.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2291,7 +2291,7 @@
       },
       "Cryptodome/Cipher/_raw_ecb.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2318,7 +2318,7 @@
       },
       "Cryptodome/Cipher/_raw_eksblowfish.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2345,7 +2345,7 @@
       },
       "Cryptodome/Cipher/_raw_ocb.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2372,7 +2372,7 @@
       },
       "Cryptodome/Cipher/_raw_ofb.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2399,7 +2399,7 @@
       },
       "Cryptodome/Hash/_BLAKE2b.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2426,7 +2426,7 @@
       },
       "Cryptodome/Hash/_BLAKE2s.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2453,7 +2453,7 @@
       },
       "Cryptodome/Hash/_MD2.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2480,7 +2480,7 @@
       },
       "Cryptodome/Hash/_MD4.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2507,7 +2507,7 @@
       },
       "Cryptodome/Hash/_MD5.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2534,7 +2534,7 @@
       },
       "Cryptodome/Hash/_RIPEMD160.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2561,7 +2561,7 @@
       },
       "Cryptodome/Hash/_SHA1.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2588,7 +2588,7 @@
       },
       "Cryptodome/Hash/_SHA224.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2615,7 +2615,7 @@
       },
       "Cryptodome/Hash/_SHA256.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2642,7 +2642,7 @@
       },
       "Cryptodome/Hash/_SHA384.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2669,7 +2669,7 @@
       },
       "Cryptodome/Hash/_SHA512.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2696,7 +2696,7 @@
       },
       "Cryptodome/Hash/_ghash_clmul.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2727,7 +2727,7 @@
       },
       "Cryptodome/Hash/_ghash_portable.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2754,7 +2754,7 @@
       },
       "Cryptodome/Hash/_keccak.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2781,7 +2781,7 @@
       },
       "Cryptodome/Hash/_poly1305.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2808,7 +2808,7 @@
       },
       "Cryptodome/Math/_modexp.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2836,7 +2836,7 @@
       },
       "Cryptodome/Protocol/_scrypt.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2863,7 +2863,7 @@
       },
       "Cryptodome/PublicKey/_curve25519.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2890,7 +2890,7 @@
       },
       "Cryptodome/PublicKey/_curve448.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2918,7 +2918,7 @@
       },
       "Cryptodome/PublicKey/_ec_ws.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2949,7 +2949,7 @@
       },
       "Cryptodome/PublicKey/_ed25519.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -2976,7 +2976,7 @@
       },
       "Cryptodome/PublicKey/_ed448.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3004,7 +3004,7 @@
       },
       "Cryptodome/Util/_cpuid_c.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3031,7 +3031,7 @@
       },
       "Cryptodome/Util/_strxor.abi3.so": {
         "args": [
-          "--target=i686-linux-android31",
+          "--target=i686-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3060,7 +3060,7 @@
     "x86_64": {
       "Cryptodome/Cipher/_ARC4.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3088,7 +3088,7 @@
       },
       "Cryptodome/Cipher/_Salsa20.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3117,7 +3117,7 @@
       },
       "Cryptodome/Cipher/_chacha20.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3145,7 +3145,7 @@
       },
       "Cryptodome/Cipher/_pkcs1_decode.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3173,7 +3173,7 @@
       },
       "Cryptodome/Cipher/_raw_aes.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3201,7 +3201,7 @@
       },
       "Cryptodome/Cipher/_raw_aesni.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3230,7 +3230,7 @@
       },
       "Cryptodome/Cipher/_raw_arc2.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3258,7 +3258,7 @@
       },
       "Cryptodome/Cipher/_raw_blowfish.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3286,7 +3286,7 @@
       },
       "Cryptodome/Cipher/_raw_cast.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3314,7 +3314,7 @@
       },
       "Cryptodome/Cipher/_raw_cbc.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3342,7 +3342,7 @@
       },
       "Cryptodome/Cipher/_raw_cfb.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3370,7 +3370,7 @@
       },
       "Cryptodome/Cipher/_raw_ctr.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3398,7 +3398,7 @@
       },
       "Cryptodome/Cipher/_raw_des.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3427,7 +3427,7 @@
       },
       "Cryptodome/Cipher/_raw_des3.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3456,7 +3456,7 @@
       },
       "Cryptodome/Cipher/_raw_ecb.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3484,7 +3484,7 @@
       },
       "Cryptodome/Cipher/_raw_eksblowfish.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3512,7 +3512,7 @@
       },
       "Cryptodome/Cipher/_raw_ocb.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3540,7 +3540,7 @@
       },
       "Cryptodome/Cipher/_raw_ofb.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3568,7 +3568,7 @@
       },
       "Cryptodome/Hash/_BLAKE2b.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3596,7 +3596,7 @@
       },
       "Cryptodome/Hash/_BLAKE2s.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3624,7 +3624,7 @@
       },
       "Cryptodome/Hash/_MD2.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3652,7 +3652,7 @@
       },
       "Cryptodome/Hash/_MD4.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3680,7 +3680,7 @@
       },
       "Cryptodome/Hash/_MD5.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3708,7 +3708,7 @@
       },
       "Cryptodome/Hash/_RIPEMD160.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3736,7 +3736,7 @@
       },
       "Cryptodome/Hash/_SHA1.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3764,7 +3764,7 @@
       },
       "Cryptodome/Hash/_SHA224.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3792,7 +3792,7 @@
       },
       "Cryptodome/Hash/_SHA256.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3820,7 +3820,7 @@
       },
       "Cryptodome/Hash/_SHA384.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3848,7 +3848,7 @@
       },
       "Cryptodome/Hash/_SHA512.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3876,7 +3876,7 @@
       },
       "Cryptodome/Hash/_ghash_clmul.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3908,7 +3908,7 @@
       },
       "Cryptodome/Hash/_ghash_portable.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3936,7 +3936,7 @@
       },
       "Cryptodome/Hash/_keccak.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3964,7 +3964,7 @@
       },
       "Cryptodome/Hash/_poly1305.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -3992,7 +3992,7 @@
       },
       "Cryptodome/Math/_modexp.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -4021,7 +4021,7 @@
       },
       "Cryptodome/Protocol/_scrypt.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -4049,7 +4049,7 @@
       },
       "Cryptodome/PublicKey/_curve25519.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -4077,7 +4077,7 @@
       },
       "Cryptodome/PublicKey/_curve448.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -4106,7 +4106,7 @@
       },
       "Cryptodome/PublicKey/_ec_ws.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -4138,7 +4138,7 @@
       },
       "Cryptodome/PublicKey/_ed25519.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -4166,7 +4166,7 @@
       },
       "Cryptodome/PublicKey/_ed448.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -4195,7 +4195,7 @@
       },
       "Cryptodome/Util/_cpuid_c.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",
@@ -4223,7 +4223,7 @@
       },
       "Cryptodome/Util/_strxor.abi3.so": {
         "args": [
-          "--target=x86_64-linux-android31",
+          "--target=x86_64-linux-android29",
           "-shared",
           "-fPIC",
           "-O2",

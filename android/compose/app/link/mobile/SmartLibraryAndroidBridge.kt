@@ -192,8 +192,8 @@ class SmartLibraryAndroidBridge(private val context: Context) {
             val args = batch.map { it.toString() }.toTypedArray()
             val where = MediaColumns._ID + " IN (" + batch.joinToString(",") { "?" } + ") AND " +
                 MediaColumns.IS_PENDING + "=0"
-            checkNotNull(appContext.contentResolver.query(merged, arrayOf(MediaColumns._ID, MediaColumns.VOLUME_NAME),
-                where, args, null)).use { cursor ->
+            appContext.contentResolver.query(merged, arrayOf(MediaColumns._ID, MediaColumns.VOLUME_NAME),
+                where, args, null)?.use { cursor ->
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(0)
                     if (cursor.getString(1) == MediaStore.VOLUME_EXTERNAL_PRIMARY && "$primary/$id" in knownLocators)
